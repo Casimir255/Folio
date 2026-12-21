@@ -105,6 +105,7 @@ public class RecapService(ApplicationDbContext db, ITextGenerator ai, AiSettings
     /// <summary>Summarizes parts of a book that have no summary yet, up to <paramref name="upTo"/> (inclusive).</summary>
     public async Task SummarizeAsync(Guid bookId, int? upTo, JobContext? context, bool yieldToReaders, CancellationToken ct)
     {
+        await DropStaleAsync(bookId, ct);
         var parts = await PartsAsync(bookId, ct);
         var last = Math.Min(parts.Count - 1, upTo ?? parts.Count - 1);
         var done = (await db.ChapterSummaries.Where(s => s.BookId == bookId).Select(s => s.Ordinal).ToListAsync(ct)).ToHashSet();
@@ -145,6 +146,7 @@ public class RecapService(ApplicationDbContext db, ITextGenerator ai, AiSettings
     /// <summary>The recap for a reader at a spot: what happened before it, and nothing after.</summary>
     public async Task<RecapResult> RecapAsync(Guid bookId, ReaderSpot spot, JobContext? context, CancellationToken ct)
     {
+        await DropStaleAsync(bookId, ct);
         var parts = await PartsAsync(bookId, ct);
         if (parts.Count == 0) throw new InvalidOperationException("This book has no text to recap yet. Try again once it's indexed.");
         var at = PartIndexFor(parts, spot.Href);
@@ -194,6 +196,13 @@ public class RecapService(ApplicationDbContext db, ITextGenerator ai, AiSettings
             "\n\nWrite a recap in 4 to 7 sentences that reminds the reader who the main characters are and what just happened before they stopped, with the most recent events in the most detail. Start with \"Previously:\".",
             320, ct);
         return new RecapResult(recap, current.Title, notes.Count);
+    }
+
+    /// <summary>Summaries made by a different model (the admin switched models) are thrown away and made again.</summary>
+    private async Task DropStaleAsync(Guid bookId, CancellationToken ct)
+    {
+        var model = (await settings.GetAsync()).ModelName;
+        await db.ChapterSummaries.Where(s => s.BookId == bookId && s.Model != model).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>Characters of the part before the reader's spot. For PDFs, every page before the reader's page counts too.</summary>

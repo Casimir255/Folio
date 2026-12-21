@@ -152,7 +152,8 @@ public static class JobEndpoints
 
             // The spot, rounded so tiny moves reuse the same recap.
             var spot = new ReaderSpot(body.Href.Split('#')[0], body.Offset / 500 * 500, body.Quote);
-            var input = JsonSerializer.Serialize(new { spot.Href, spot.Offset }, Json);
+            // The model is part of the key, so switching models doesn't serve an old model's recap.
+            var input = JsonSerializer.Serialize(new { spot.Href, spot.Offset, Model = config.ModelName }, Json);
             if (!body.Refresh)
             {
                 var prefix = input[..^1];
@@ -161,7 +162,7 @@ public static class JobEndpoints
                 if (recent?.Result is { } cached)
                     return Results.Ok(new { id = recent.Id, status = "done", progress = 1.0, result = JsonSerializer.Deserialize<RecapResult>(cached, Json) });
             }
-            var full = JsonSerializer.Serialize(spot, Json);
+            var full = JsonSerializer.Serialize(new { spot.Href, spot.Offset, Model = config.ModelName, spot.Quote }, Json);
             var job = await queue.EnqueueAsync(JobKinds.Recap, id, userId, full, JobQueue.Urgent);
             return Results.Accepted($"/api/jobs/{job.Id}", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress });
         });
