@@ -73,4 +73,27 @@ public class CastTests
         Assert.Equal(HttpStatusCode.NotFound, (await me.GetAsync($"/api/books/{Guid.NewGuid()}/cast")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync($"/api/books/{id}/cast")).StatusCode);
     }
+
+    [Fact]
+    public async Task Listening_defaults_follow_the_account()
+    {
+        using var factory = new FolioFactory { AllowRegistration = true };
+        var me = await SignedIn(factory, "me@example.com");
+        var other = await SignedIn(factory, "other@example.com");
+
+        Assert.Equal("{}", await me.GetStringAsync("/api/me/listen"));
+        (await me.PutAsync("/api/me/listen", Body("""{"voice":"k:bm_george","speed":1.25,"castOn":true}"""))).EnsureSuccessStatusCode();
+
+        // A new sign-in (another device) sees the same defaults; other people don't.
+        var login = await factory.CreateClient().PostAsJsonAsync("/api/auth/login", new { email = "me@example.com", password = "Correct-horse-1" });
+        var again = factory.CreateClient();
+        again.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", (await login.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString());
+        var d = JsonDocument.Parse(await again.GetStringAsync("/api/me/listen")).RootElement;
+        Assert.Equal("k:bm_george", d.GetProperty("voice").GetString());
+        Assert.Equal(1.25, d.GetProperty("speed").GetDouble());
+        Assert.Equal("{}", await other.GetStringAsync("/api/me/listen"));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await me.PutAsync("/api/me/listen", Body("\"text\""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await me.PutAsync("/api/me/listen", Body("{\"x\":\"" + new string('a', 20_000) + "\"}"))).StatusCode);
+    }
 }

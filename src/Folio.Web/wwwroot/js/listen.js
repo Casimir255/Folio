@@ -179,26 +179,14 @@ window.FolioSpeechText = (() => {
     // ---------- character voices ----------
     // Saved per book on the server: { enabled, dialogue, characters: { name: voice }, fixes: { quoteKey: name }, scan: { name: lines } }.
     // In fixes, '' means "read by the narrator" and '?' means "unknown speaker".
-    let cast = { enabled: false, dialogue: null, characters: {}, fixes: {}, scan: {} };
+    let cast = { enabled: false, narrator: null, dialogue: null, characters: {}, fixes: {}, scan: {}, gender: {} };
     let castLoaded = null;
     let kokoroDown = false;        // the server voice failed: use the narrator's device voice for everyone
     function loadCast() {
-        castLoaded ??= folio.api(`/api/books/${bookId}/cast`)
-            .then(r => r.ok ? r.json() : {})
-            .then(c => { cast = Object.assign(cast, c ?? {}); cast.characters ??= {}; cast.fixes ??= {}; cast.scan ??= {}; cast.gender ??= {}; })
-            .catch(() => { });
+        castLoaded ??= FolioVoices.getCast(bookId).then(c => { cast = c; }).catch(() => { });
         return castLoaded;
     }
-    let saveTimer;
-    function saveCast() {
-        clearTimeout(saveTimer);
-        saveTimer = setTimeout(() => {
-            folio.api(`/api/books/${bookId}/cast`, {
-                method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cast),
-            }).then(r => { if (!r.ok) FolioReader.toast("Character voices couldn't be saved."); })
-              .catch(() => FolioReader.toast("Character voices couldn't be saved (offline?)."));
-        }, 500);
-    }
+    function saveCast() { FolioVoices.saveCast(bookId, cast, () => FolioReader.toast("Character voices couldn't be saved.")); }
     const knownVoice = v => !!v && [...voiceSelect.options].some(o => o.value === v) && !(kokoroDown && v.startsWith('k:'));
 
     // Who says this passage: a name, '' for the narrator, or null when nobody knows.
@@ -216,7 +204,8 @@ window.FolioSpeechText = (() => {
         if (knownVoice(own)) return own;
         const automatic = who ? autoVoice(who) : null;
         if (knownVoice(automatic)) return automatic;
-        if (knownVoice(cast.dialogue)) return cast.dialogue;
+        const dialogue = FolioVoices.dialogueFor(cast, voiceList);
+        if (knownVoice(dialogue)) return dialogue;
         return prefs.voice;
     }
     function prefetchAhead(list) {
@@ -246,44 +235,19 @@ window.FolioSpeechText = (() => {
         if ('mediaSession' in navigator) navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
     }
 
-    function fillVoices() {
-        const lang = (adapter?.speech.language?.() || document.documentElement.lang || navigator.language || 'en').slice(0, 2).toLowerCase();
-        voiceSelect.replaceChildren();
-        const group = (label, options) => {
-            if (!options.length) return;
-            const g = document.createElement('optgroup');
-            g.label = label;
-            for (const [value, text] of options) {
-                const o = document.createElement('option');
-                o.value = value; o.textContent = text;
-                g.appendChild(o);
-            }
-            voiceSelect.appendChild(g);
-        };
-        if (server.available) {
-            group('Folio server (Kokoro)', server.voices.map(v => [`k:${v.id}`, `${v.name} · ${v.language}${v.gender ? `, ${v.gender}` : ''}`]));
-        }
-        const local = device.voices()
-            .slice().sort((a, b) => (b.lang.toLowerCase().startsWith(lang) - a.lang.toLowerCase().startsWith(lang)) || a.name.localeCompare(b.name));
-        group('This device', local.map(v => [`d:${v.voiceURI}`, `${v.name} · ${v.lang}${v.localService ? '' : ' (online)'}`]));
-
-        const values = [...voiceSelect.options].map(o => o.value);
-        if (!values.length) {
-            const o = document.createElement('option');
-            o.textContent = 'No voices available';
-            voiceSelect.appendChild(o);
+    let voiceList = [];            // every voice a reader can pick (FolioVoices.options)
+    const bookLang = () => (adapter?.speech.language?.() || document.documentElement.lang || navigator.language || 'en').slice(0, 2).toLowerCase();
+    async function fillVoices() {
+        voiceList = await FolioVoices.options(bookLang());
+        if (!voiceList.length) {
+            voiceSelect.replaceChildren(Object.assign(document.createElement('option'), { textContent: 'No voices available' }));
             voiceSelect.disabled = true;
             return;
         }
         voiceSelect.disabled = false;
-        let pick = values.includes(prefs.voice) ? prefs.voice : null;
-        if (!pick && server.available && server.defaultVoice) pick = `k:${server.defaultVoice}`;
-        if (!pick) {
-            const match = local.find(v => v.lang.toLowerCase().startsWith(lang) && v.default) ?? local.find(v => v.lang.toLowerCase().startsWith(lang)) ?? local[0];
-            pick = match ? `d:${match.voiceURI}` : values[0];
-        }
-        voiceSelect.value = pick;
-        prefs.voice = pick;
+        // The narrator: this book's choice, else your default (saved to your account), else the server's.
+        prefs.voice = FolioVoices.narratorFor(cast, voiceList, server.defaultVoice);
+        FolioVoices.fillSelect(voiceSelect, voiceList, prefs.voice);
     }
 
     let voicesLoaded = null;
@@ -292,11 +256,11 @@ window.FolioSpeechText = (() => {
         return voicesLoaded;
     }
     async function fetchServerVoices() {
-        try {
-            const res = await folio.api('/api/tts');
-            if (res.ok) server = await res.json();
-        } catch { /* offline: device voices only */ }
-        fillVoices();
+        server = await FolioVoices.server();
+        const d = await FolioVoices.getDefaults();
+        if (d.speed && SPEEDS.includes(String(d.speed))) { prefs.speed = Number(d.speed); speedSelect.value = String(prefs.speed); audio.playbackRate = prefs.speed; }
+        await loadCast();
+        await fillVoices();
     }
     synth?.addEventListener?.('voiceschanged', fillVoices);
 
@@ -480,18 +444,24 @@ window.FolioSpeechText = (() => {
     $('listen-prev').addEventListener('click', () => skip(-1));
     $('listen-next').addEventListener('click', () => skip(1));
 
+    const SPEEDS = [...speedSelect.options].map(o => o.value);
     speedSelect.value = String(prefs.speed);
     if (speedSelect.value !== String(prefs.speed)) { prefs.speed = 1; speedSelect.value = '1'; }
     speedSelect.addEventListener('change', () => {
         prefs.speed = Number(speedSelect.value);
         savePrefs();
+        FolioVoices.setDefaults({ speed: prefs.speed });
         kokoro.setSpeed(prefs.speed);
         if (engineFor(currentVoice ?? prefs.voice) === device) restartCurrent();
     });
     voiceSelect.addEventListener('change', () => {
         prefs.voice = voiceSelect.value;
         kokoroDown = false;
+        cast.narrator = prefs.voice;
+        saveCast();
+        if (!FolioVoices.defaults().voice) FolioVoices.setDefaults({ voice: prefs.voice });
         savePrefs();
+        if (castBody && !castBody.closest('.panel').hidden) renderCast();
         if (playing) restartCurrent(); else stopSound();
     });
     sleepSelect.addEventListener('change', () => {
@@ -605,201 +575,30 @@ window.FolioSpeechText = (() => {
 
     // ---------- the character voices panel ----------
     const castBody = $('cast-body');
-    let scanning = null;
-    const MAX_CHARACTERS = 500;
 
-    function voiceLabel(v) { return [...voiceSelect.options].find(o => o.value === v)?.textContent ?? 'none'; }
-    function voiceOptions(select, blankLabel, value) {
-        select.replaceChildren();
-        const blank = document.createElement('option');
-        blank.value = ''; blank.textContent = blankLabel;
-        select.appendChild(blank);
-        for (const g of voiceSelect.querySelectorAll('optgroup')) select.appendChild(g.cloneNode(true));
-        select.value = value && [...select.options].some(o => o.value === value) ? value : '';
-    }
-
-    // Automatic voices. Every character without a voice of the reader's choosing gets one from a
-    // hash of their name, so it stays the same from visit to visit. The busiest speakers get voices
-    // of their own (no two alike while there are enough), matched to gender when the book makes it
-    // clear; people with only a line or two share a few background voices.
-    const BACKGROUND_PER_GENDER = 2, MAIN_LINES = 3;
-    const voiceGender = v => {
-        if (v.startsWith('k:')) return { f: 'f', m: 'm' }[v[3]] ?? null;
-        const name = voiceLabel(v).toLowerCase();
-        return /female|woman|girl|samantha|zira|victoria|karen|moira|tessa|fiona|susan|hazel|aria|jenny/.test(name) ? 'f'
-            : /\bmale\b|\bman\b|daniel|david|mark|alex|fred|george|guy|ryan|james/.test(name) ? 'm' : null;
-    };
-    let autoCache = { key: null, map: new Map(), background: { m: [], f: [], x: [] } };
-    function ranked() {
-        const names = new Set([...Object.keys(cast.characters), ...Object.keys(cast.scan ?? {})]);
-        return [...names].sort((a, b) => ((cast.scan?.[b] ?? 0) - (cast.scan?.[a] ?? 0)) || a.localeCompare(b));
-    }
-    function computeAuto() {
-        const options = [...voiceSelect.options].map(o => o.value).filter(v => v && v.includes(':') && !(kokoroDown && v.startsWith('k:')));
-        const key = JSON.stringify([options.length, kokoroDown, prefs.voice, cast.dialogue, cast.characters, cast.scan, cast.gender]);
-        if (autoCache.key === key) return autoCache;
-        const lang = (adapter?.speech.language?.() || document.documentElement.lang || 'en').slice(0, 2).toLowerCase();
-        const kokoroLang = { en: 'ab', es: 'e', fr: 'f', hi: 'h', it: 'i', ja: 'j', pt: 'p', zh: 'z' }[lang] ?? '';
-        const devLang = v => [...voiceSelect.options].find(o => o.value === v)?.textContent.includes(`· ${lang}`);
-        const serverVoices = options.filter(v => v.startsWith('k:'));
-        let pool = serverVoices.length ? serverVoices : options;
-        const fits = pool.filter(v => v.startsWith('k:') ? (!kokoroLang || kokoroLang.includes(v[2])) : devLang(v));
-        if (fits.length) pool = fits;
-        const others = pool.filter(v => v !== prefs.voice && v !== cast.dialogue);
-        if (others.length) pool = others;
-        const by = g => pool.filter(v => voiceGender(v) === g);
-        const background = { m: by('m').slice(-BACKGROUND_PER_GENDER), f: by('f').slice(-BACKGROUND_PER_GENDER) };
-        background.x = [...background.m, ...background.f];
-        if (!background.x.length) background.x = pool.slice(-BACKGROUND_PER_GENDER);
-        // With only a handful of voices, everyone shares the whole set instead.
-        const reserved = new Set(pool.length >= 8 ? background.x : []);
-        const main = pool.filter(v => !reserved.has(v));
-        const mainBy = g => main.filter(v => voiceGender(v) === g);
-        const used = new Set(Object.values(cast.characters).filter(Boolean));
-        const map = new Map();
-        for (const name of ranked()) {
-            if (cast.characters[name]) continue;
-            const g = cast.gender?.[name] ?? null;
-            const lines = cast.scan?.[name] ?? 0;
-            if (lines >= MAIN_LINES) {
-                let list = g ? mainBy(g) : main;
-                if (!list.length) list = main.length ? main : pool;
-                if (!list.length) continue;
-                const startAt = FolioSpeakers.hash(name) % list.length;
-                let pick = list[startAt];
-                for (let i = 0; i < list.length; i++) {
-                    const v = list[(startAt + i) % list.length];
-                    if (!used.has(v)) { pick = v; break; }
-                }
-                used.add(pick);
-                map.set(name, pick);
-            } else {
-                const list = (g && background[g].length ? background[g] : background.x);
-                if (list.length) map.set(name, list[FolioSpeakers.hash(name) % list.length]);
-            }
-        }
-        autoCache = { key, map, background };
-        return autoCache;
-    }
     function autoVoice(name) {
-        const a = computeAuto();
-        if (a.map.has(name)) return a.map.get(name);
-        // Someone the scan didn't find: a background voice.
-        const g = FolioSpeakers.gender(name, null);
-        const list = g && a.background[g].length ? a.background[g] : a.background.x;
-        return list.length ? list[FolioSpeakers.hash(name) % list.length] : null;
+        return FolioVoices.autoVoices(cast, voiceList, prefs.voice, bookLang(), kokoroDown).voiceFor(name);
     }
-
-    async function scanBook() {
-        if (scanning || !adapter?.speech.scanSpeakers) return;
-        scanning = adapter.speech.scanSpeakers(f => {
-            const progress = castBody.querySelector('.cast-progress');
-            if (progress) progress.textContent = `Reading the book for speakers… ${Math.round(f * 100)}%`;
-        });
-        renderCast();
-        try {
-            const tally = await scanning;
-            const found = [...tally].filter(([, t]) => t.tagged >= 1)
-                .sort((a, b) => b[1].lines - a[1].lines).slice(0, MAX_CHARACTERS);
-            cast.scan = Object.fromEntries(found.map(([name, t]) => [name, t.lines]));
-            for (const name of Object.keys(cast.characters)) cast.scan[name] ??= tally.get(name)?.lines ?? 0;
-            cast.gender = Object.fromEntries(found.map(([name, t]) => [name, FolioSpeakers.gender(name, t)]).filter(([, g]) => g));
-            cast.scanned = new Date().toISOString();
-            saveCast();
-            FolioReader.toast(found.length ? `Found ${found.length} character${found.length === 1 ? '' : 's'}.` : 'No named speakers found.');
-        } catch (e) {
-            console.warn(e);
-            FolioReader.toast("Couldn't read the whole book for speakers.");
-        } finally { scanning = null; renderCast(); }
-    }
-
-    let showAll = false, filter = '';
-    const TOP = 10;
+    const ranked = () => FolioVoices.ranked(cast);
+    let editorHandle = null;
     function renderCast() {
         if (!castBody) return;
-        castBody.replaceChildren();
-        const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-
-        const toggle = el('label', 'cast-toggle');
-        const box = el('input'); box.type = 'checkbox'; box.checked = !!cast.enabled; box.id = 'cast-enabled';
-        toggle.append(box, el('span', null, 'Give characters their own voices'));
-        box.addEventListener('change', () => {
-            cast.enabled = box.checked;
-            if (cast.enabled && !Object.keys(cast.scan ?? {}).length && !scanning) scanBook();
-            saveCast(); renderCast(); showSpeaker(items[index]);
-            if (playing) restartCurrent();
+        editorHandle = FolioVoices.editor(castBody, {
+            cast, list: voiceList, serverDefault: server.defaultVoice, lang: bookLang(),
+            save: saveCast, toast: FolioReader.toast,
+            scan: adapter?.speech.scanSpeakers ? f => adapter.speech.scanSpeakers(f) : null,
+            changed(what) {
+                if (what === 'narrator' || what === 'default') {
+                    prefs.voice = FolioVoices.narratorFor(cast, voiceList, server.defaultVoice);
+                    voiceSelect.value = prefs.voice;
+                }
+                showSpeaker(items[index]);
+                if (playing) restartCurrent();
+            },
         });
-        castBody.appendChild(toggle);
-
-        castBody.appendChild(el('p', 'cast-note', `Narrator: ${voiceLabel(prefs.voice)}. Change it with the voice menu in the listen bar.`));
-
-        const row = (label, select) => { const r = el('label', 'cast-row'); r.append(el('span', 'cast-name', label), select); return r; };
-        const dialogue = el('select'); dialogue.id = 'cast-dialogue';
-        voiceOptions(dialogue, 'Same as narrator', cast.dialogue);
-        dialogue.addEventListener('change', () => { cast.dialogue = dialogue.value || null; saveCast(); renderCast(); if (playing) restartCurrent(); });
-        castBody.appendChild(row('Unknown speakers', dialogue));
-
-        const names = ranked();
-        castBody.appendChild(el('div', 'panel-head', names.length ? `Characters (${names.length})` : 'Characters'));
-        if (scanning) castBody.appendChild(el('p', 'cast-note cast-progress', 'Reading the book for speakers…'));
-        if (!names.length && !scanning) castBody.appendChild(el('p', 'cast-note', 'No characters yet. Find them in the book, or tap the speaker name while listening to add one.'));
-
-        if (names.length > TOP) {
-            const search = el('input', 'cast-search'); search.type = 'search'; search.placeholder = 'Find a character…'; search.value = filter;
-            search.setAttribute('aria-label', 'Find a character');
-            search.addEventListener('input', () => { filter = search.value; drawList(); });
-            castBody.appendChild(search);
-        }
-        const list = el('div', 'cast-list');
-        castBody.appendChild(list);
-        const more = el('button', 'cast-btn cast-more'); more.type = 'button';
-        more.addEventListener('click', () => { showAll = !showAll; drawList(); });
-        castBody.appendChild(more);
-
-        function drawList() {
-            list.replaceChildren();
-            const q = filter.trim().toLowerCase();
-            const matching = q ? names.filter(n => n.toLowerCase().includes(q)) : names;
-            const shown = q || showAll ? matching : matching.slice(0, TOP);
-            const auto = computeAuto().map;
-            for (const name of shown) {
-                const sel = el('select'); sel.dataset.character = name;
-                voiceOptions(sel, `Automatic (${voiceLabel(auto.get(name) ?? autoVoice(name)).split(' · ')[0]})`, cast.characters[name]);
-                sel.addEventListener('change', () => {
-                    if (sel.value) cast.characters[name] = sel.value; else delete cast.characters[name];
-                    saveCast();
-                    drawList();
-                    if (playing && speakerOf(items[index]) === name) restartCurrent();
-                });
-                const lines = cast.scan?.[name];
-                const r = row(name, sel);
-                const g = cast.gender?.[name];
-                const info = [lines ? `${lines} line${lines === 1 ? '' : 's'}` : null, g === 'm' ? 'he' : g === 'f' ? 'she' : null].filter(Boolean).join(' · ');
-                if (info) r.querySelector('.cast-name').append(el('small', 'muted', info));
-                list.appendChild(r);
-            }
-            if (q && !matching.length) list.appendChild(el('p', 'cast-note', 'Nobody by that name.'));
-            more.hidden = !!q || names.length <= TOP;
-            more.textContent = showAll ? 'Show fewer' : `Show all ${names.length}`;
-        }
-        drawList();
-
-        const actions = el('div', 'cast-actions');
-        const scanBtn = el('button', 'cast-btn', Object.keys(cast.scan ?? {}).length ? 'Find characters again' : 'Find characters');
-        scanBtn.type = 'button'; scanBtn.id = 'cast-scan'; scanBtn.disabled = !!scanning;
-        scanBtn.addEventListener('click', scanBook);
-        actions.append(scanBtn);
-        if (Object.keys(cast.characters).length) {
-            const reset = el('button', 'cast-btn', 'Use automatic voices for everyone');
-            reset.type = 'button'; reset.id = 'cast-reset';
-            reset.addEventListener('click', () => { cast.characters = {}; saveCast(); renderCast(); if (playing) restartCurrent(); });
-            actions.append(reset);
-        }
-        castBody.appendChild(actions);
-        castBody.appendChild(el('p', 'cast-note', 'Busy characters get their own voice automatically; people with a line or two share a few background voices. Pick a voice to override. If a line has the wrong speaker, tap the name above the text to fix it; Folio remembers.'));
     }
     $('listen-cast')?.addEventListener('click', async () => {
-        await Promise.all([loadServerVoices(), loadCast()]);
+        await loadServerVoices();
         renderCast();
     });
 

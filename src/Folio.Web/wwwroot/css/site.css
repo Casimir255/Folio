@@ -502,3 +502,40 @@ a.shelf-name:hover { color: var(--accent); }
 .finished-book img, .finished-blank { width: 78px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; display: block; box-shadow: 0 3px 8px rgba(0,0,0,.2); }
 .finished-blank { display: flex; align-items: center; justify-content: center; padding: .3rem; background: #2d3b4e; color: #f3efe6; font-family: Georgia, serif; font-size: .7rem; overflow: hidden; }
 .finished-book small { display: block; margin-top: .25rem; font-size: .72rem; }
+
+/* listening voices on the book page (same editor as the reader) */
+.book-voices { --line: #e5e1d8; --chrome: #fff; }
+.book-voices .cast-editor { background: #fff; border-radius: 12px; padding: .75rem 1rem; max-width: 640px; }
+.book-voices .panel-head { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: .7rem 0 .3rem; }
+.voices-toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: #1f2a37; color: #fff; padding: .45rem 1rem; border-radius: 999px; font-size: .85rem; z-index: 50; }
+.voices-toast[hidden] { display: none; }
+.book-voices .cast-toggle { display: flex; gap: .5rem; align-items: center; font-weight: 600; padding: .25rem 0; }
+.book-voices .cast-note { font-size: .78rem; color: var(--muted); margin: .4rem 0; }
+.book-voices .cast-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: .5rem; align-items: center; padding: .25rem 0; }
+.book-voices .cast-name { overflow: hidden; text-overflow: ellipsis; font-size: .88rem; }
+.book-voices .cast-name small { display: block; font-size: .7rem; }
+.book-voices .cast-row select {
+    height: 32px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit;
+    font: inherit; font-size: .78rem; padding: 0 .3rem;
+}
+.book-voices .cast-row select option, .cast-row select optgroup { color: #1d1d1f; }
+.book-voices .cast-search { width: 100%; margin: .1rem 0 .35rem; display: block; }
+.book-voices .cast-more { margin: .25rem 0; }
+.book-voices .cast-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+@media (max-width: 600px) {
+    .listen-bar { gap: .35rem; }
+    .listen-controls { width: 100%; flex-wrap: nowrap; }
+    .listen-controls .icon-btn { min-width: 36px; }
+    #listen-speed { flex: none; width: 4.2rem; }
+    #listen-voice { flex: 1 1 0; min-width: 0; max-width: none; }
+    #listen-sleep { display: none; }
+    .reader-bar .icon-btn { min-width: 34px; }
+}
+.book-voices .cast-btn {
+    border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit;
+    font-size: .8rem; padding: .3rem .65rem; cursor: pointer;
+}
+.book-voices .cast-btn:disabled { opacity: .5; cursor: default; }
+.tts-voices-list { max-height: 320px; overflow: auto; }
+.tts-voice-group { border: 0; margin: 0 0 .5rem; padding: 0; }
+.tts-voice-group legend { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: .1rem; }
