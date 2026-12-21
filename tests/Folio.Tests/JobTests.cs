@@ -11,7 +11,7 @@ namespace Folio.Tests;
 public class JobTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const string ModelUrl = "https://models.example/tiny-model.gguf";
+    internal const string ModelUrl = "https://models.example/tiny-model.gguf";
 
     private static async Task<HttpClient> SignedIn(FolioFactory factory, string email)
     {
@@ -50,7 +50,7 @@ public class JobTests
         return ms.ToArray();
     }
 
-    private static HttpResponseMessage ModelServer(HttpRequestMessage req) =>
+    internal static HttpResponseMessage ModelServer(HttpRequestMessage req) =>
         req.RequestUri!.ToString() == ModelUrl
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes("GGUF" + new string('x', 5000))) }
             : new HttpResponseMessage(HttpStatusCode.NotFound);
