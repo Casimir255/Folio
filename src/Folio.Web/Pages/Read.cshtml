@@ -175,6 +175,13 @@
                     </div>
                 </div>
             </div>
+            <div class="speed-control volume-control">
+                <button class="icon-btn" id="listen-volume" type="button" title="Volume" aria-label="Volume" aria-haspopup="true" aria-expanded="false">🔊</button>
+                <div class="speed-pop volume-pop" id="volume-pop" hidden>
+                    <input type="range" id="listen-volume-range" min="0" max="1" step="0.05" value="1" aria-label="Volume" />
+                    <div class="speed-presets"><span class="muted" id="listen-volume-label">100%</span><button type="button" id="listen-mute">Mute</button></div>
+                </div>
+            </div>
             <select id="listen-voice" aria-label="Voice" title="Voice"></select>
             <select id="listen-sleep" aria-label="Sleep timer" title="Sleep timer">
                 <option value="off">No sleep timer</option>

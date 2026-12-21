@@ -286,3 +286,10 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
 .styled-slider { display: flex; align-items: center; gap: .4rem; min-width: 0; }
 .styled-slider input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
 .styled-value { flex: none; width: 4.2rem; text-align: right; font-size: .75rem; font-variant-numeric: tabular-nums; opacity: .8; }
+@media (max-width: 600px) {
+    .volume-pop { left: auto; right: -40px; transform: none; width: 200px; }
+}
+/* On a phone the narrator is picked in 🎭; the bar keeps play, speed and volume. */
+@media (max-width: 480px) {
+    #listen-voice { display: none; }
+}
