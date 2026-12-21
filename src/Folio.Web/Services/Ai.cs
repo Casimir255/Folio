@@ -1,0 +1,187 @@
+using System.Text;
+using Folio.Web.Data;
+using Folio.Web.Domain;
+using LLama;
+using LLama.Common;
+using LLama.Sampling;
+using Microsoft.Extensions.Options;
+
+namespace Folio.Web.Services;
+
+public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd)
+{
+    public string ModelName => Path.GetFileNameWithoutExtension(ModelPath);
+}
+
+/// <summary>AI settings: appsettings first, then what an admin changed on the admin page.</summary>
+public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
+{
+    public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd";
+
+    public async Task<AiConfig> GetAsync()
+    {
+        var o = options.Value.Ai;
+        var enabled = await settings.GetAsync(EnabledKey) is { } e ? e == "true" : o.Enabled;
+        var url = await settings.GetAsync(ModelUrlKey) ?? o.ModelUrl;
+        var gpu = int.TryParse(await settings.GetAsync(GpuLayersKey), out var g) ? g : o.GpuLayers;
+        var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd);
+    }
+
+    public string ModelPathFor(string url)
+    {
+        var name = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? Path.GetFileName(uri.AbsolutePath) : "model.gguf";
+        if (string.IsNullOrWhiteSpace(name) || !name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase)) name = "model.gguf";
+        name = string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_' ? c : '_'));
+        return Path.Combine(Path.GetFullPath(options.Value.DataPath), "models", name);
+    }
+
+    public static bool ValidUrl(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.AbsolutePath.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>Text in, text out. The real one runs a local model; tests use a fake.</summary>
+public interface ITextGenerator
+{
+    /// <summary>Writes a reply to one instruction. Throws <see cref="AiNotReadyException"/> when there's no model yet.</summary>
+    Task<string> CompleteAsync(string system, string prompt, int maxTokens, CancellationToken ct);
+    /// <summary>Roughly how many tokens a text is, to keep prompts inside the model's window.</summary>
+    int CountTokens(string text);
+}
+
+public class AiNotReadyException(string message) : Exception(message);
+
+/// <summary>
+/// Runs a GGUF model in-process with LLamaSharp: no separate server or app. The model is loaded the
+/// first time it's needed and kept in memory; one request runs at a time.
+/// </summary>
+public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<LlamaTextGenerator> logger) : ITextGenerator, IDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private LLamaWeights? _weights;
+    private ModelParams? _params;
+    private string? _loadedKey;
+
+    private async Task<(LLamaWeights, ModelParams)> LoadAsync(CancellationToken ct)
+    {
+        AiConfig config;
+        using (var scope = scopes.CreateScope()) config = await scope.ServiceProvider.GetRequiredService<AiSettings>().GetAsync();
+        if (!config.Enabled) throw new AiNotReadyException("AI features are turned off. An admin can turn them on in Server admin.");
+        if (!File.Exists(config.ModelPath)) throw new AiNotReadyException("The AI model hasn't been downloaded yet. An admin can download it in Server admin.");
+
+        var key = $"{config.ModelPath}|{config.GpuLayers}|{config.ContextSize}|{config.Threads}";
+        if (_weights is not null && _loadedKey == key) return (_weights, _params!);
+        _weights?.Dispose();
+        _weights = null;
+        var p = new ModelParams(config.ModelPath)
+        {
+            ContextSize = (uint)Math.Max(1024, config.ContextSize),
+            GpuLayerCount = config.GpuLayers,
+        };
+        if (config.Threads > 0) p.Threads = config.Threads;
+        else p.Threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
+        logger.LogInformation("Loading AI model {Model}", config.ModelPath);
+        _weights = await LLamaWeights.LoadFromFileAsync(p, ct);
+        _params = p;
+        _loadedKey = key;
+        return (_weights, p);
+    }
+
+    public async Task<string> CompleteAsync(string system, string prompt, int maxTokens, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var (weights, p) = await LoadAsync(ct);
+            var template = new LLamaTemplate(weights) { AddAssistant = true };
+            template.Add("system", system);
+            template.Add("user", prompt);
+            var text = Encoding.UTF8.GetString(template.Apply());
+
+            var executor = new StatelessExecutor(weights, p);
+            var inference = new InferenceParams
+            {
+                MaxTokens = maxTokens,
+                SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0.3f, TopP = 0.9f, RepeatPenalty = 1.1f },
+                AntiPrompts = ["<|im_end|>", "<|eot_id|>", "<end_of_turn>", "</s>"],
+            };
+            var output = new StringBuilder();
+            await foreach (var piece in executor.InferAsync(text, inference, ct)) output.Append(piece);
+            var result = output.ToString();
+            foreach (var stop in inference.AntiPrompts) result = result.Replace(stop, "");
+            return result.Trim();
+        }
+        finally { _gate.Release(); }
+    }
+
+    public int CountTokens(string text)
+    {
+        var w = _weights;
+        if (w is null) return text.Length / 4 + 1;
+        try { return w.Tokenize(text, false, false, Encoding.UTF8).Length; } catch { return text.Length / 4 + 1; }
+    }
+
+    /// <summary>Frees the model's memory, e.g. after an admin turns AI off or changes the model.</summary>
+    public async Task UnloadAsync()
+    {
+        await _gate.WaitAsync();
+        try { _weights?.Dispose(); _weights = null; _loadedKey = null; }
+        finally { _gate.Release(); }
+    }
+
+    public void Dispose() => _weights?.Dispose();
+}
+
+/// <summary>Downloads the model file, with progress, resuming a partial download when the server allows it.</summary>
+public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<DownloadModelJob> logger) : IJobHandler
+{
+    public const string ClientName = "ModelDownload";
+    public string Kind => JobKinds.DownloadModel;
+    public JobLane Lane => JobLane.General;
+
+    public async Task<string?> RunAsync(Job job, JobContext context, CancellationToken ct)
+    {
+        var config = await ai.GetAsync();
+        if (!AiSettings.ValidUrl(config.ModelUrl)) throw new InvalidOperationException("The model address must be an https link to a .gguf file.");
+        if (File.Exists(config.ModelPath)) return "Already downloaded.";
+        Directory.CreateDirectory(Path.GetDirectoryName(config.ModelPath)!);
+        var part = config.ModelPath + ".part";
+
+        var client = http.CreateClient(ClientName);
+        var have = File.Exists(part) ? new FileInfo(part).Length : 0;
+        using var request = new HttpRequestMessage(HttpMethod.Get, config.ModelUrl);
+        if (have > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(have, null);
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"The download server answered {(int)response.StatusCode}.");
+        if (response.StatusCode != System.Net.HttpStatusCode.PartialContent) have = 0; // no resume: start over
+        var total = have + (response.Content.Headers.ContentLength ?? 0);
+
+        await using (var file = new FileStream(part, have > 0 ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
+        await using (var stream = await response.Content.ReadAsStreamAsync(ct))
+        {
+            var buffer = new byte[1 << 16];
+            long done = have;
+            int read;
+            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            {
+                await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                done += read;
+                if (total > 0) await context.ReportAsync((double)done / total, $"{done / 1048576} of {total / 1048576} MB");
+            }
+        }
+        // A model file starts with "GGUF"; anything else (an error page) is thrown away.
+        await using (var check = File.OpenRead(part))
+        {
+            var magic = new byte[4];
+            if (await check.ReadAsync(magic, ct) < 4 || Encoding.ASCII.GetString(magic) != "GGUF")
+            {
+                check.Close();
+                File.Delete(part);
+                throw new InvalidOperationException("That address didn't give a GGUF model file.");
+            }
+        }
+        File.Move(part, config.ModelPath, overwrite: true);
+        logger.LogInformation("Downloaded AI model to {Path}", config.ModelPath);
+        return "Downloaded.";
+    }
+}

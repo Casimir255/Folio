@@ -176,3 +176,22 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
     #listen-sleep { display: none; }
     .reader-bar .icon-btn { min-width: 34px; }
 }
+
+/* previously on… */
+.recap-panel .recap-body { padding: 0 1rem .75rem; }
+.recap-text { font-family: Georgia, serif; font-size: .95rem; line-height: 1.5; margin: .25rem 0 .6rem; }
+.recap-note { font-size: .75rem; color: var(--muted); margin: .4rem 0 0; }
+.recap-error { font-size: .88rem; margin: .4rem 0; }
+.recap-wait { font-size: .88rem; margin: .5rem 0 .4rem; }
+.recap-bar { height: 5px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.recap-bar > div { height: 100%; background: var(--accent); transition: width .5s; }
+.recap-spinner { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: recap-spin .8s linear infinite; margin-top: .5rem; }
+@keyframes recap-spin { to { transform: rotate(360deg); } }
+.recap-offer {
+    position: fixed; z-index: 25; left: 50%; transform: translateX(-50%); bottom: 4.5rem;
+    display: flex; align-items: center; gap: .6rem; padding: .5rem .6rem .5rem 1rem; border-radius: 999px;
+    background: var(--chrome); border: 1px solid var(--line); box-shadow: 0 10px 30px rgba(0,0,0,.18); font-size: .88rem; max-width: calc(100vw - 1.5rem);
+}
+.recap-offer[hidden] { display: none; }
+.recap-offer button { border: 0; border-radius: 999px; padding: .3rem .8rem; font: inherit; cursor: pointer; background: transparent; color: inherit; }
+.recap-offer #recap-offer-yes { background: var(--accent); color: #fff; }

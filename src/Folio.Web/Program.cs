@@ -33,7 +33,22 @@ builder.Services.AddSingleton<IFormatHandler, PdfHandler>();
 builder.Services.AddSingleton<IFormatHandler, CbzHandler>();
 builder.Services.AddSingleton<FormatRegistry>();
 builder.Services.AddScoped<SearchIndex>();
-builder.Services.AddHostedService<SearchBackfillService>();
+// Background jobs and the local AI model (runs in-process with LLamaSharp; nothing leaves the server).
+builder.Services.AddSingleton<JobRunner>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<JobRunner>());
+builder.Services.AddScoped<JobQueue>();
+builder.Services.AddScoped<IJobHandler, IndexJob>();
+builder.Services.AddScoped<IJobHandler, SummarizeJob>();
+builder.Services.AddScoped<IJobHandler, RecapJob>();
+builder.Services.AddScoped<IJobHandler, DownloadModelJob>();
+builder.Services.AddScoped<AiSettings>();
+builder.Services.AddScoped<RecapService>();
+builder.Services.AddSingleton<ITextGenerator, LlamaTextGenerator>();
+builder.Services.AddHttpClient(DownloadModelJob.ClientName, c =>
+{
+    c.Timeout = Timeout.InfiniteTimeSpan;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Folio/1.0 (self-hosted ebook library)");
+});
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient<OpenLibraryClient>(c =>
 {

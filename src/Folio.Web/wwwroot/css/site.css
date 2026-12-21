@@ -502,3 +502,12 @@ a.shelf-name:hover { color: var(--accent); }
 .finished-book img, .finished-blank { width: 78px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 3px; display: block; box-shadow: 0 3px 8px rgba(0,0,0,.2); }
 .finished-blank { display: flex; align-items: center; justify-content: center; padding: .3rem; background: #2d3b4e; color: #f3efe6; font-family: Georgia, serif; font-size: .7rem; overflow: hidden; }
 .finished-book small { display: block; margin-top: .25rem; font-size: .72rem; }
+
+/* background jobs */
+.job-bar { height: 6px; border-radius: 3px; background: #e9e6e1; overflow: hidden; }
+.job-bar > div { height: 100%; background: var(--accent, #b5562f); transition: width .4s; }
+.pill.job-running { background: #e7f0ff; color: #1d4ea8; }
+.pill.job-queued { background: #f1efe9; color: #6b6256; }
+.pill.job-done { background: #e6f4ea; color: #1e6b34; }
+.pill.job-failed { background: #fde8e6; color: #a2281d; }
+.pill.job-canceled { background: #f1efe9; color: #8a8278; }

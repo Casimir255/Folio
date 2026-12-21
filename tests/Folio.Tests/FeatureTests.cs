@@ -202,6 +202,7 @@ public class FeatureTests
         var client = await SignedIn(factory);
         var epub = await Add(client, TestEpub.Create("Quiet Book", "A"), "a.epub");
         var pdf = await Add(client, TestFiles.Pdf("Tide Tables", "first page about harbors", "the zeppelin landed on page two"), "t.pdf");
+        await factory.WaitForJobsAsync(); // books are indexed in the background
 
         var hits = (await client.GetFromJsonAsync<List<SearchResultBook>>("/api/search?q=quiet morning", Json))!;
         Assert.Equal(epub.Id, Assert.Single(hits).Book.Id);

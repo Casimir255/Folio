@@ -15,6 +15,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
     public DbSet<ReadingDay> ReadingDays => Set<ReadingDay>();
+    public DbSet<Job> Jobs => Set<Job>();
+    public DbSet<ChapterSummary> ChapterSummaries => Set<ChapterSummary>();
     public DbSet<DismissedDuplicate> DismissedDuplicates => Set<DismissedDuplicate>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -93,6 +95,22 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             x.HasKey(d => new { d.UserId, d.Date, d.BookId });
             x.Property(d => d.Date).HasMaxLength(10);
             x.HasOne(d => d.Book).WithMany().HasForeignKey(d => d.BookId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<Job>(x =>
+        {
+            x.HasIndex(j => new { j.Status, j.Priority, j.Id });
+            x.HasIndex(j => new { j.Kind, j.BookId });
+            x.Property(j => j.Kind).HasMaxLength(40);
+            x.Property(j => j.Status).HasConversion<string>().HasMaxLength(12);
+            x.Property(j => j.CreatedAt).HasConversion(Ticks);
+            x.Property(j => j.StartedAt).HasConversion(NullableTicks);
+            x.Property(j => j.FinishedAt).HasConversion(NullableTicks);
+        });
+        builder.Entity<ChapterSummary>(x =>
+        {
+            x.HasKey(c => new { c.BookId, c.Ordinal });
+            x.HasOne(c => c.Book).WithMany().HasForeignKey(c => c.BookId).OnDelete(DeleteBehavior.Cascade);
+            x.Property(c => c.CreatedAt).HasConversion(Ticks);
         });
         builder.Entity<DismissedDuplicate>(x => { x.HasKey(d => new { d.OwnerId, d.Key }); x.Property(d => d.Key).HasMaxLength(600); });
     }

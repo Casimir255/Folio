@@ -323,8 +323,29 @@
         language: () => book.packaging?.metadata?.language || null,
     };
 
+    // Where the reader is, for "Previously on…": the chapter file, how far into its text, and the words just before.
+    function recapSpot() {
+        const loc = rendition.currentLocation();
+        const start = loc?.start;
+        if (!start) return null;
+        const norm = t => t.replace(/\s+/g, ' ');
+        try {
+            const contents = rendition.getContents().find(c => c.sectionIndex === start.index) ?? rendition.getContents()[0];
+            const doc = contents.document;
+            const at = contents.range(start.cfi);
+            const before = doc.createRange();
+            before.setStart(doc.body, 0);
+            before.setEnd(at.startContainer, at.startOffset);
+            const text = norm(before.toString()).trimStart();
+            return { href: start.href, offset: text.length, quote: text.slice(-80).trim() || null };
+        } catch {
+            return { href: start.href, offset: 0, quote: null };
+        }
+    }
+
     const adapter = {
         speech,
+        recapSpot,
         async open(c) {
             ctx = c;
             settings = c.settings;

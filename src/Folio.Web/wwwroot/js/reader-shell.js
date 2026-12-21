@@ -457,6 +457,7 @@ window.FolioReader = (() => {
             const res = await folio.api(`/api/books/${bookId}/progress`);
             if (res.ok) saved = await res.json();
         } catch { /* open from the start */ }
+        savedAtOpen = saved;
         try {
             await adapter.open({
                 bookId, settings, saved, at: body.dataset.at || null, q: body.dataset.q || null,
@@ -473,13 +474,15 @@ window.FolioReader = (() => {
         resolveReady(adapter);
     }
 
-    let resolveReady;
+    let resolveReady, savedAtOpen = null;
     const ready = new Promise(r => { resolveReady = r; });
 
     function scrubberReady() { scrubber.disabled = false; }
 
     return {
         start, scrubberReady, settings, esc, toast, ready,
+        /** Reading progress as it was when the book was opened (before this visit moved it). */
+        savedAtOpen: () => savedAtOpen,
         onRelocated: fn => relocateListeners.push(fn),
         closePanels,
     };

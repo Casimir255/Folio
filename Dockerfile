@@ -8,7 +8,9 @@ RUN dotnet publish src/Folio.Web/Folio.Web.csproj -c Release -o /app --no-restor
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app .
-RUN mkdir -p /data && chown $APP_UID /data
+# libgomp: the local AI model (llama.cpp) uses OpenMP threads.
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /data && chown $APP_UID /data
 USER $APP_UID
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     Folio__DataPath=/data
