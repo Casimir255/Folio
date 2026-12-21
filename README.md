@@ -39,7 +39,7 @@ Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 ```bash
 dotnet run --project src/Folio.Web
 # then open the URL it prints, e.g. http://localhost:5203
-dotnet test   # 38 tests
+dotnet test   # 28 tests
 ```
 
 ## Settings
