@@ -92,6 +92,40 @@ window.FolioVoices = (() => {
     // enough), matched to gender when the book makes it clear; people with a line or two share a few
     // background voices.
     const BACKGROUND_PER_GENDER = 2, MAIN_LINES = 3;
+    // ---------- the server's AI notes on a book (speakers, moods, character voices, pronunciations) ----------
+    // Attached to the cast as cast._ai (not saved with it): { lines: { quoteKey: [speaker, tone] }, characters, pronounce, complete }.
+    async function getAi(bookId) {
+        const res = await folio.api(`/api/books/${bookId}/listen-ai`).catch(() => null);
+        return res?.ok ? res.json() : null;
+    }
+    function attachAi(cast, state) {
+        Object.defineProperty(cast, '_ai', { value: state?.result ?? null, enumerable: false, configurable: true, writable: true });
+        Object.defineProperty(cast, '_aiState', { value: state ?? null, enumerable: false, configurable: true, writable: true });
+        return cast;
+    }
+    const aiTraits = (cast, name) => cast._ai?.characters?.find(c => c.name === name) ?? null;
+    const aiLines = (cast, name) => cast.scan?.[name] ?? aiTraits(cast, name)?.lines ?? 0;
+
+    // How some Kokoro voices sound, roughly, so a "gruff old sailor" gets a deeper, older voice.
+    // Only a hint: voices not listed still get picked, by name.
+    const KOKORO_TRAITS = {
+        am_onyx: 'deep', am_fenrir: 'deep gravelly harsh', bm_george: 'old deep warm', bm_lewis: 'deep husky', am_santa: 'old warm gentle',
+        bm_daniel: 'crisp adult', am_michael: 'warm adult', am_adam: 'adult', am_eric: 'crisp adult', am_echo: 'soft gentle',
+        am_puck: 'young bright', am_liam: 'young bright', bm_fable: 'young bright',
+        af_heart: 'warm gentle', af_bella: 'bright', af_nicole: 'soft husky whisper', af_sky: 'young bright', af_sarah: 'warm',
+        af_river: 'soft gentle', af_kore: 'crisp', af_aoede: 'soft', af_jessica: 'bright young', af_nova: 'bright', af_alloy: 'crisp',
+        bf_emma: 'warm adult', bf_isabella: 'crisp', bf_alice: 'crisp adult', bf_lily: 'young soft',
+    };
+    function traitScore(o, t) {
+        if (!t || !o.value.startsWith('k:')) return 0;
+        const words = KOKORO_TRAITS[o.value.slice(2)] ?? '';
+        let score = 0;
+        if (t.age && words.includes(t.age)) score += 2;
+        if (t.age === 'child' && words.includes('young')) score += 2;
+        for (const w of (t.voice ?? '').split(/[\s,]+/)) if (w && words.includes(w)) score += 1;
+        return score;
+    }
+
     function voiceGender(o) {
         if (!o) return null;
         if (o.value.startsWith('k:')) return { f: 'f', m: 'm' }[o.value[3]] ?? null;
@@ -100,12 +134,12 @@ window.FolioVoices = (() => {
             : /\bmale\b|\bman\b|daniel|david|mark|alex|fred|george|guy|ryan|james/.test(name) ? 'm' : null;
     }
     function ranked(cast) {
-        const names = new Set([...Object.keys(cast.characters ?? {}), ...Object.keys(cast.scan ?? {})]);
-        return [...names].sort((a, b) => ((cast.scan?.[b] ?? 0) - (cast.scan?.[a] ?? 0)) || a.localeCompare(b));
+        const names = new Set([...Object.keys(cast.characters ?? {}), ...Object.keys(cast.scan ?? {}), ...(cast._ai?.characters ?? []).map(c => c.name)]);
+        return [...names].sort((a, b) => (aiLines(cast, b) - aiLines(cast, a)) || a.localeCompare(b));
     }
     const autoCache = new WeakMap();
     function autoVoices(cast, list, narrator, lang = 'en', excludeServer = false) {
-        const key = JSON.stringify([list.length, excludeServer, narrator, dialogueFor(cast, list), cast.characters, cast.scan, cast.gender]);
+        const key = JSON.stringify([list.length, excludeServer, narrator, dialogueFor(cast, list), cast.characters, cast.scan, cast.gender, cast._ai?.characters]);
         const hit = autoCache.get(cast);
         if (hit?.key === key) return hit;
         const usable = list.filter(o => !(excludeServer && o.value.startsWith('k:')));
@@ -128,14 +162,18 @@ window.FolioVoices = (() => {
         const map = new Map();
         for (const name of ranked(cast)) {
             if (cast.characters?.[name]) continue;
-            const g = cast.gender?.[name] ?? null;
-            if ((cast.scan?.[name] ?? 0) >= MAIN_LINES) {
+            const traits = aiTraits(cast, name);
+            const g = cast.gender?.[name] ?? ({ male: 'm', female: 'f' }[traits?.gender] ?? null);
+            if (aiLines(cast, name) >= MAIN_LINES) {
                 let l = g ? mainBy(g) : main;
                 if (!l.length) l = main.length ? main : pool;
                 if (!l.length) continue;
                 const start = FolioSpeakers.hash(name) % l.length;
-                let pick = l[start];
-                for (let i = 0; i < l.length; i++) { const o = l[(start + i) % l.length]; if (!used.has(o.value)) { pick = o; break; } }
+                // In name order from a fixed start; the AI's description of the character can move a better fit to the front.
+                const order = l.map((_, i) => l[(start + i) % l.length]);
+                if (traits) order.sort((a, b) => traitScore(b, traits) - traitScore(a, traits));
+                let pick = order[0];
+                for (const o of order) if (!used.has(o.value)) { pick = o; break; }
                 used.add(pick.value);
                 map.set(name, pick.value);
             } else {
@@ -206,6 +244,15 @@ window.FolioVoices = (() => {
         }
         return mix >= 0.5 ? other : base;
     }
+    // Moods the AI heard in a line. Kokoro has no emotion control, so it's speed, volume and a touch of effect.
+    const MOODS = {
+        angry: { speed: 0.06, volume: 1.15, effect: 'none' }, shouting: { speed: 0.04, volume: 1.3, effect: 'none' },
+        whisper: { speed: -0.06, volume: 0.7, effect: 'soft' }, excited: { speed: 0.08, volume: 1.1, effect: 'none' },
+        sad: { speed: -0.08, volume: 0.85, effect: 'none' }, fearful: { speed: 0.05, volume: 0.9, effect: 'none' },
+        laughing: { speed: 0.03, volume: 1.05, effect: 'none' },
+    };
+    const moodsOn = () => defaults?.moods !== false;
+    function moodFor(tone) { return moodsOn() && MOODS[tone] ? { voice: '', mix: 0, ...MOODS[tone] } : null; }
     const clampRate = r => Math.min(3.5, Math.max(0.4, r));
     function rateFor(speed, style) { return clampRate(speed * (1 + (style ? Number(style.speed) || 0 : 0))); }
 
@@ -406,7 +453,10 @@ window.FolioVoices = (() => {
                     sel.id = `cast-char-${FolioSpeakers.hash(name).toString(36)}`;
                     const r = row(name, sel, sampleButton(effective(sel, () => auto.voiceFor(name)), () => `“Hello. My name is ${name}.”`, `Hear ${name}`));
                     const lines = cast.scan?.[name], g = cast.gender?.[name];
-                    const info = [lines ? `${lines} line${lines === 1 ? '' : 's'}` : null, g === 'm' ? 'he' : g === 'f' ? 'she' : null].filter(Boolean).join(' · ');
+                    const t = aiTraits(cast, name);
+                    const sound = t ? [t.age, t.voice].filter(Boolean).join(', ') : '';
+                    const n = lines ?? t?.lines;
+                    const info = [n ? `${n} line${n === 1 ? '' : 's'}` : null, g === 'm' ? 'he' : g === 'f' ? 'she' : null, sound ? `sounds ${sound}` : null].filter(Boolean).join(' · ');
                     if (info) r.querySelector('.cast-name').append(el('small', 'muted', info));
                     listEl.append(r);
                 }
@@ -440,9 +490,57 @@ window.FolioVoices = (() => {
             actions.append(keep);
             container.append(actions);
             container.append(el('p', 'cast-note', 'Busy characters get their own voice automatically; people with a line or two share a few background voices. Pick a voice to override. If a line has the wrong speaker, tap the name above the text while listening; Folio remembers. Saved to your account.'));
+            drawAi();
             drawPronunciations(narrVoice);
             drawStyled(narrVoice);
         };
+        // The server's local AI: finds speakers the rules missed, the mood of each line, what main characters
+        // sound like, and names that need a respelling. Runs in the background on the server.
+        let aiTimer = null;
+        function drawAi() {
+            const st = cast._aiState;
+            if (!ctx.bookId || !st?.ai?.enabled) return;
+            const box = el('div', 'cast-ai');
+            box.append(el('div', 'panel-head cast-head', 'AI help'));
+            const job = st.job, res = st.result;
+            const running = job && (job.status === 'queued' || job.status === 'running');
+            const n = Object.keys(res?.lines ?? {}).length;
+            let note;
+            if (!st.ai.ready) note = 'The AI model is still downloading on the server.';
+            else if (running) note = job.status === 'queued' ? 'Waiting its turn on the server…' : `${job.message ?? 'Working…'} ${Math.round((job.progress ?? 0) * 100)}%`;
+            else if (job?.status === 'failed') note = `It stopped: ${job.error ?? 'something went wrong'}.`;
+            else if (res?.complete) note = `Done: ${n} line${n === 1 ? '' : 's'} labelled in ${res.chapters} chapter${res.chapters === 1 ? '' : 's'}${res.characters?.length ? `, ${res.characters.length} character voices described` : ''}.`;
+            else note = 'Let the server read the book to work out who says the lines the rules miss, how each line is said, and what the main characters sound like. It runs in the background (a novel can take an hour or more); you can keep reading.';
+            box.append(el('p', 'cast-note', note));
+            if (st.ai.ready && !running) {
+                const b = el('button', 'cast-btn', res?.complete ? 'Run again on new chapters' : 'Find speakers and moods');
+                b.type = 'button'; b.id = 'cast-ai-run';
+                b.addEventListener('click', async () => {
+                    b.disabled = true;
+                    const r = await folio.api(`/api/books/${ctx.bookId}/listen-ai`, { method: 'POST' }).catch(() => null);
+                    if (!r?.ok) ctx.toast?.((await r?.json().catch(() => null))?.error ?? "Couldn't start it.");
+                    await refreshAi();
+                });
+                box.append(b);
+            }
+            if (n) {
+                const toggle = el('label', 'cast-toggle');
+                const on = el('input'); on.type = 'checkbox'; on.id = 'cast-moods'; on.checked = moodsOn();
+                on.addEventListener('change', async () => { await setDefaults({ moods: on.checked }); ctx.changed?.('moods'); });
+                toggle.append(on, el('span', null, 'Match the mood of each line (angry, whispered…)'));
+                box.append(toggle);
+            }
+            container.append(box);
+            clearTimeout(aiTimer);
+            if (running) aiTimer = setTimeout(() => container.isConnected && refreshAi(), 5000);
+        }
+        async function refreshAi() {
+            const before = cast._ai?.chapters ?? 0, wasComplete = !!cast._ai?.complete;
+            attachAi(cast, await getAi(ctx.bookId));
+            if ((cast._ai?.chapters ?? 0) !== before || !!cast._ai?.complete !== wasComplete) ctx.changed?.('ai');
+            draw();
+        }
+
         // Names the voices get wrong: "Hermione" → "Her-my-oh-nee" or IPA in slashes.
         function drawPronunciations(narrVoice) {
             cast.pronounce ??= [];
@@ -468,6 +566,25 @@ window.FolioVoices = (() => {
                 return word;
             };
             cast.pronounce.forEach(addRow);
+            const have = new Set(cast.pronounce.map(p => (p.word ?? '').toLowerCase()));
+            const tips = (cast._ai?.pronounce ?? []).filter(t => !have.has(t.word.toLowerCase()) && !(cast.dismissedTips ?? []).includes(t.word));
+            if (tips.length) {
+                const sug = el('div', 'pron-suggest');
+                sug.append(el('div', 'cast-note', 'Suggested by AI. Listen, then add the ones that sound right:'));
+                for (const t of tips) {
+                    const r = el('div', 'pron-row');
+                    r.append(el('span', null, t.word), el('span', 'muted', t.say),
+                        sampleButton(narrVoice, () => `${t.word} looked up and smiled.`, `Hear ${t.word}`, () => ({ pronounce: [t] })));
+                    const add = el('button', 'cast-sample', '+'); add.type = 'button'; add.title = 'Add'; add.setAttribute('aria-label', `Add ${t.word}`);
+                    add.addEventListener('click', () => { cast.pronounce.push({ word: t.word, say: t.say }); ctx.save(); draw(); });
+                    const no = el('button', 'cast-sample', '×'); no.type = 'button'; no.title = 'Not needed'; no.setAttribute('aria-label', `Dismiss ${t.word}`);
+                    no.addEventListener('click', () => { (cast.dismissedTips ??= []).push(t.word); ctx.save(); draw(); });
+                    r.append(add, no);
+                    sug.append(r);
+                }
+                box.append(sug);
+                if (!box.open && tips.length) box.querySelector('summary').textContent += ` · ${tips.length} suggested`;
+            }
             const add = el('button', 'cast-btn', '+ Add a pronunciation'); add.type = 'button'; add.id = 'pron-add';
             add.addEventListener('click', () => { const p = { word: '', say: '' }; cast.pronounce.push(p); addRow(p).focus(); });
             box.append(listEl, add);
@@ -541,10 +658,12 @@ window.FolioVoices = (() => {
             } finally { scanning = false; draw(); }
         }
         draw();
+        if (ctx.bookId && cast._aiState === undefined) getAi(ctx.bookId).then(st => { attachAi(cast, st); if (st?.result?.chapters) ctx.changed?.('ai'); draw(); });
         return { redraw: draw, scan };
     }
 
     return {
+        getAi, attachAi, moodFor, moodsOn,
         sample, stopSample, styled, styleFor, mixVoice, rateFor, pronounce, applyEffect,
         server, options, deviceVoices, fillSelect, labelOf,
         getDefaults, setDefaults, defaults: () => defaults ?? {},

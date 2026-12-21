@@ -11,9 +11,9 @@ namespace Folio.Tests;
 public class JobTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const string ModelUrl = "https://models.example/tiny-model.gguf";
+    internal const string ModelUrl = "https://models.example/tiny-model.gguf";
 
-    private static async Task<HttpClient> SignedIn(FolioFactory factory, string email)
+    internal static async Task<HttpClient> SignedIn(FolioFactory factory, string email)
     {
         var client = factory.CreateClient();
         (await client.PostAsJsonAsync("/api/auth/register", new { email, password = "Correct-horse-1" })).EnsureSuccessStatusCode();
@@ -23,7 +23,7 @@ public class JobTests
         return client;
     }
 
-    private static async Task<Guid> Add(HttpClient client, byte[] file, string name)
+    internal static async Task<Guid> Add(HttpClient client, byte[] file, string name)
     {
         var form = new MultipartFormDataContent { { new ByteArrayContent(file), "files", name } };
         var res = await (await client.PostAsync("/api/books", form)).Content.ReadFromJsonAsync<List<JsonElement>>(Json);
@@ -50,7 +50,7 @@ public class JobTests
         return ms.ToArray();
     }
 
-    private static HttpResponseMessage ModelServer(HttpRequestMessage req) =>
+    internal static HttpResponseMessage ModelServer(HttpRequestMessage req) =>
         req.RequestUri!.ToString() == ModelUrl
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes("GGUF" + new string('x', 5000))) }
             : new HttpResponseMessage(HttpStatusCode.NotFound);

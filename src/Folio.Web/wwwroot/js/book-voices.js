@@ -35,7 +35,7 @@
             return;
         }
         FolioVoices.editor(body, {
-            cast, list, serverDefault: server.defaultVoice, lang, toast,
+            cast, bookId, list, serverDefault: server.defaultVoice, lang, toast,
             save: () => FolioVoices.saveCast(bookId, cast, () => toast("Couldn't save the voices.")),
             scan: format === 'Epub' && window.ePub ? scan : null,
         });

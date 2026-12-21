@@ -41,3 +41,18 @@ public class ChapterSummary
     public required string Model { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
+
+/// <summary>
+/// Something the local model worked out about a book, shared by all its readers: e.g. who speaks each line
+/// of a chapter (Kind "speakers", Key = the chapter file). Json holds the details.
+/// </summary>
+public class BookInsight
+{
+    public Guid BookId { get; set; }
+    public Book? Book { get; set; }
+    public required string Kind { get; set; }
+    public required string Key { get; set; }
+    public required string Json { get; set; }
+    public required string Model { get; set; }
+    public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
+}
