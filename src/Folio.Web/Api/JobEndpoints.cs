@@ -1,0 +1,191 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Folio.Web.Data;
+using Folio.Web.Domain;
+using Folio.Web.Services;
+using Microsoft.EntityFrameworkCore;
+
+namespace Folio.Web.Api;
+
+public record JobDto(long Id, string Kind, string Title, Guid? BookId, string? BookTitle, string Status, double Progress,
+    string? Message, string? Error, int Attempts, DateTimeOffset CreatedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt);
+
+public record RecapRequest(string Href, int Offset, string? Quote, bool Refresh = false);
+
+/// <summary>The background job queue (admin), the local AI settings (admin), and "Previously on…" (readers).</summary>
+public static class JobEndpoints
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static void MapJobApi(this IEndpointRouteBuilder app)
+    {
+        var admin = app.MapGroup("/api/admin")
+            .RequireAuthorization(AuthSetup.AdminPolicy)
+            .AddEndpointFilter<CookieAntiforgeryFilter>()
+            .DisableAntiforgery();
+
+        admin.MapGet("/jobs", async (ApplicationDbContext db, JobRunner runner, string? status, int? take) =>
+        {
+            var q = db.Jobs.AsQueryable();
+            if (Enum.TryParse<JobStatus>(status, true, out var s)) q = q.Where(j => j.Status == s);
+            var jobs = await q.OrderBy(j => j.Status == JobStatus.Running ? 0 : j.Status == JobStatus.Queued ? 1 : 2)
+                .ThenBy(j => j.Status == JobStatus.Queued ? j.Priority : 0)
+                .ThenByDescending(j => j.Status == JobStatus.Queued ? -j.Id : j.Id)
+                .Take(Math.Clamp(take ?? 200, 1, 500)).ToListAsync();
+            var bookIds = jobs.Where(j => j.BookId != null).Select(j => j.BookId!.Value).Distinct().ToList();
+            var titles = await db.Books.Where(b => bookIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.Title);
+            var counts = await db.Jobs.GroupBy(j => j.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync();
+            return Results.Ok(new
+            {
+                paused = runner.Paused,
+                counts = Enum.GetValues<JobStatus>().ToDictionary(x => x.ToString().ToLowerInvariant(), x => counts.FirstOrDefault(c => c.Key == x)?.Count ?? 0),
+                jobs = jobs.Select(j => ToDto(j, j.BookId is { } b ? titles.GetValueOrDefault(b) : null)),
+            });
+        });
+        admin.MapPost("/jobs/pause", async (JobRunner runner) => { await runner.SetPausedAsync(true); return Results.NoContent(); });
+        admin.MapPost("/jobs/resume", async (JobRunner runner) => { await runner.SetPausedAsync(false); return Results.NoContent(); });
+        admin.MapPost("/jobs/{id:long}/cancel", async (long id, ApplicationDbContext db, JobRunner runner) =>
+        {
+            var job = await db.Jobs.FindAsync(id);
+            if (job is null) return Results.NotFound();
+            if (job.Status == JobStatus.Running) { runner.Cancel(id); return Results.Accepted(); }
+            if (job.Status != JobStatus.Queued) return Results.Conflict(new { error = "That job has already finished." });
+            job.Status = JobStatus.Canceled; job.FinishedAt = DateTimeOffset.UtcNow; job.Error = "Canceled.";
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        });
+        admin.MapPost("/jobs/{id:long}/rerun", async (long id, ApplicationDbContext db, JobQueue queue) =>
+        {
+            var job = await db.Jobs.FindAsync(id);
+            if (job is null) return Results.NotFound();
+            if (job.Status is JobStatus.Queued or JobStatus.Running) return Results.Conflict(new { error = "That job is already waiting or running." });
+            if (job.Kind == JobKinds.Summarize && job.BookId is { } bookId)
+                await db.ChapterSummaries.Where(c => c.BookId == bookId).ExecuteDeleteAsync(); // start the summaries afresh
+            var again = await queue.EnqueueAsync(job.Kind, job.BookId, job.UserId, job.Input, JobQueue.Normal);
+            return Results.Ok(new { id = again.Id });
+        });
+        admin.MapDelete("/jobs/finished", async (ApplicationDbContext db) =>
+        {
+            var n = await db.Jobs.Where(j => j.Status == JobStatus.Done || j.Status == JobStatus.Canceled || j.Status == JobStatus.Failed).ExecuteDeleteAsync();
+            return Results.Ok(new { removed = n });
+        });
+        // Index every book again (after an upgrade, say), and summarize them all if AI is on.
+        admin.MapPost("/jobs/index-all", async (ApplicationDbContext db, JobQueue queue) =>
+        {
+            var ids = await db.Books.Select(b => b.Id).ToListAsync();
+            foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Index, id, priority: JobQueue.Low);
+            return Results.Ok(new { queued = ids.Count });
+        });
+        admin.MapPost("/jobs/summarize-all", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
+        {
+            if (!(await ai.GetAsync()).Enabled) return Results.Conflict(new { error = "Turn AI on first." });
+            var ids = await db.Books.Where(b => b.Format != BookFormat.Cbz).Select(b => b.Id).ToListAsync();
+            foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Summarize, id, priority: JobQueue.Low);
+            return Results.Ok(new { queued = ids.Count });
+        });
+
+        // ---- local AI ----
+        admin.MapGet("/ai", async (AiSettings ai, ApplicationDbContext db) => Results.Ok(await AiStatusAsync(ai, db)));
+        admin.MapPut("/ai", async (AiSettingsDto body, ServerSettings settings, AiSettings ai, ApplicationDbContext db, ITextGenerator generator, JobQueue queue) =>
+        {
+            if (body.ModelUrl is { Length: > 0 } url && !AiSettings.ValidUrl(url))
+                return Results.BadRequest(new { error = "The model address must be an https link to a .gguf file." });
+            if (body.GpuLayers is < 0 or > 999) return Results.BadRequest(new { error = "GPU layers must be between 0 and 999." });
+            var before = await ai.GetAsync();
+            if (body.Enabled is { } e) await settings.SetAsync(AiSettings.EnabledKey, e ? "true" : "false");
+            if (body.ModelUrl is not null) await settings.SetAsync(AiSettings.ModelUrlKey, body.ModelUrl.Length == 0 ? null : body.ModelUrl.Trim());
+            if (body.GpuLayers is { } g) await settings.SetAsync(AiSettings.GpuLayersKey, g.ToString());
+            if (body.SummarizeOnAdd is { } a) await settings.SetAsync(AiSettings.SummarizeOnAddKey, a ? "true" : "false");
+            var after = await ai.GetAsync();
+            if (generator is LlamaTextGenerator llama && (!after.Enabled || after.ModelPath != before.ModelPath || after.GpuLayers != before.GpuLayers))
+                await llama.UnloadAsync();
+            // Turning AI on fetches the model straight away.
+            if (after.Enabled && !File.Exists(after.ModelPath)) await queue.EnqueueAsync(JobKinds.DownloadModel, priority: JobQueue.Normal);
+            return Results.Ok(await AiStatusAsync(ai, db));
+        });
+        admin.MapPost("/ai/download", async (JobQueue queue, AiSettings ai) =>
+        {
+            if (!AiSettings.ValidUrl((await ai.GetAsync()).ModelUrl)) return Results.BadRequest(new { error = "Set an https link to a .gguf file first." });
+            var job = await queue.EnqueueAsync(JobKinds.DownloadModel, priority: JobQueue.Normal);
+            return Results.Ok(new { id = job.Id });
+        });
+        admin.MapPost("/ai/test", async (ITextGenerator generator, CancellationToken ct) =>
+        {
+            try
+            {
+                var started = DateTimeOffset.UtcNow;
+                var reply = await generator.CompleteAsync("You are a helpful assistant. Answer in one short sentence.", "Say hello to a reader who loves books.", 40, ct);
+                return Results.Ok(new { reply, seconds = Math.Round((DateTimeOffset.UtcNow - started).TotalSeconds, 1) });
+            }
+            catch (AiNotReadyException ex) { return Results.Conflict(new { error = ex.Message }); }
+            catch (Exception ex) { return Results.Problem($"The model couldn't run: {ex.Message}", statusCode: 500); }
+        });
+
+        // ---- readers ----
+        var api = app.MapApi("/api");
+        api.MapGet("/jobs/{id:long}", async (long id, ClaimsPrincipal user, ApplicationDbContext db) =>
+        {
+            var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id && j.UserId == user.UserId());
+            if (job is null) return Results.NotFound();
+            object? result = job.Kind == JobKinds.Recap && job.Result is { } r ? JsonSerializer.Deserialize<RecapResult>(r, Json) : null;
+            return Results.Ok(new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error, result });
+        });
+
+        api.MapGet("/ai", async (AiSettings ai) =>
+        {
+            var c = await ai.GetAsync();
+            return Results.Ok(new { enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath) });
+        });
+
+        // Ask for a recap: answers at once from a recent one for the same spot, or queues the work and gives a job to watch.
+        api.MapPost("/books/{id:guid}/recap", async (Guid id, RecapRequest body, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
+        {
+            var userId = user.UserId();
+            var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared));
+            if (book is null) return Results.NotFound();
+            if (book.Format == BookFormat.Cbz) return Results.BadRequest(new { error = "Comics have no text to recap." });
+            if (string.IsNullOrWhiteSpace(body.Href) || body.Href.Length > 500 || body.Quote is { Length: > 500 })
+                return Results.BadRequest(new { error = "Say where you are in the book." });
+            var config = await ai.GetAsync();
+            if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
+            if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded. Check Server admin → Background jobs.", setup = true });
+
+            // The spot, rounded so tiny moves reuse the same recap.
+            var spot = new ReaderSpot(body.Href.Split('#')[0], body.Offset / 500 * 500, body.Quote);
+            // The model is part of the key, so switching models doesn't serve an old model's recap.
+            var input = JsonSerializer.Serialize(new { spot.Href, spot.Offset, Model = config.ModelName }, Json);
+            if (!body.Refresh)
+            {
+                var prefix = input[..^1];
+                var recent = await db.Jobs.Where(j => j.Kind == JobKinds.Recap && j.BookId == id && j.UserId == userId && j.Status == JobStatus.Done && j.Input!.StartsWith(prefix))
+                    .OrderByDescending(j => j.Id).FirstOrDefaultAsync();
+                if (recent?.Result is { } cached)
+                    return Results.Ok(new { id = recent.Id, status = "done", progress = 1.0, result = JsonSerializer.Deserialize<RecapResult>(cached, Json) });
+            }
+            var full = JsonSerializer.Serialize(new { spot.Href, spot.Offset, Model = config.ModelName, spot.Quote }, Json);
+            var job = await queue.EnqueueAsync(JobKinds.Recap, id, userId, full, JobQueue.Urgent);
+            return Results.Accepted($"/api/jobs/{job.Id}", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress });
+        });
+    }
+
+    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd);
+
+    private static async Task<object> AiStatusAsync(AiSettings ai, ApplicationDbContext db)
+    {
+        var c = await ai.GetAsync();
+        var file = new FileInfo(c.ModelPath);
+        var download = await db.Jobs.Where(j => j.Kind == JobKinds.DownloadModel).OrderByDescending(j => j.Id).FirstOrDefaultAsync();
+        var summaries = await db.ChapterSummaries.CountAsync();
+        var books = await db.ChapterSummaries.Select(s => s.BookId).Distinct().CountAsync();
+        return new
+        {
+            enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, summarizeOnAdd = c.SummarizeOnAdd,
+            downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
+            download = download is null ? null : ToDto(download, null),
+            summaries, summarizedBooks = books,
+        };
+    }
+
+    private static JobDto ToDto(Job j, string? bookTitle) => new(j.Id, j.Kind, JobKinds.Describe(j.Kind), j.BookId, bookTitle,
+        j.Status.ToString().ToLowerInvariant(), j.Progress, j.Message, j.Error, j.Attempts, j.CreatedAt, j.StartedAt, j.FinishedAt);
+}

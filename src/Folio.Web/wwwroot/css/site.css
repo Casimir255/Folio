@@ -539,3 +539,11 @@ a.shelf-name:hover { color: var(--accent); }
 .tts-voices-list { max-height: 320px; overflow: auto; }
 .tts-voice-group { border: 0; margin: 0 0 .5rem; padding: 0; }
 .tts-voice-group legend { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: .1rem; }
+/* background jobs */
+.job-bar { height: 6px; border-radius: 3px; background: #e9e6e1; overflow: hidden; }
+.job-bar > div { height: 100%; background: var(--accent, #b5562f); transition: width .4s; }
+.pill.job-running { background: #e7f0ff; color: #1d4ea8; }
+.pill.job-queued { background: #f1efe9; color: #6b6256; }
+.pill.job-done { background: #e6f4ea; color: #1e6b34; }
+.pill.job-failed { background: #fde8e6; color: #a2281d; }
+.pill.job-canceled { background: #f1efe9; color: #8a8278; }

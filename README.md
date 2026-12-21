@@ -20,6 +20,8 @@ Upload your EPUBs, browse them as a cover grid, and read them in the browser. Yo
   Works for EPUB and PDF (comics have no text to read). A spinner on the play button shows while the first audio is on its way.
 - **Character voices.** Tap 🎭 in the listen bar to give each character their own voice. Folio splits the text into narration and dialogue and works out who's speaking from speech tags ("said Anna", "Tom asked", "Martha sighed. “…”") and the back-and-forth of a two-person conversation. "Find characters" reads the whole book and lists everyone who speaks, busiest first (top 10, then Show all and search). Each character gets an automatic voice picked from their name, so it stays the same every time, matched to he/she when titles or pronouns make it clear; minor characters share a few background voices, and unknown speakers use the "Unknown speakers" voice (or the narrator). Pick any voice to override. While listening, the speaker's name shows above the text: tap it to say who really said a line, and Folio remembers. Settings are saved per book and per reader.
 - **Voice settings that follow you.** Each book remembers its own narrator and character voices. Your defaults (narrator, speed, unknown-speaker voice, character voices on or off) are saved to your account, so they come back on any device and after signing out. The book's page has the same voice settings as the reader, so you can set a book up before you open it. Admins can turn Kokoro voices off (Server admin → Narration → Voices readers can use); hidden voices disappear from every menu and from automatic character voices.
+- **Background jobs.** New books are indexed for search in the background, so uploads are quick. Jobs are saved in the database and pick up where they left off after a restart. Admins get a jobs page (Server admin → Background jobs & AI) with progress, pause/resume, cancel and run again.
+- **"Previously on…" (local AI).** Tap ↺ in the reader for a short recap of the story up to where you are, and never past it. Coming back to a book after a few days, Folio offers one. The AI runs inside Folio itself with [LLamaSharp](https://github.com/SciSharp/LLamaSharp) (llama.cpp): no separate app, nothing sent to the cloud. An admin turns it on and Folio downloads a small GGUF model once (Qwen2.5 1.5B Instruct by default, about 1 GB; any GGUF works). It runs on the CPU; GPU layers can be set for a GPU build. Chapter summaries are made once per book in the background (for books people are reading, or every book if you choose) and saved, so recaps get quick; a reader waiting on a recap always goes ahead of background summaries.
 - **Reading progress.** Saved to the server as you read and restored on any device.
 - **Shelf decor and Shelf shuffle.** Each shelf can wear decorations: holiday lights, snow, flowers, plants, autumn pumpkins, candles, or "Seasonal", which changes with the month. Shelf shuffle (on the Shelves page, each shelf, and the library ⋯ menu) runs a light along your shelves and picks a random unread book.
 - **Reading stats and goals.** From Folio's own data only: time with a book open (counted while you're active), page turns, books finished, a yearly goal with an on-pace marker, current and best streaks, minutes per day for the last 30 days, a calendar of the whole year, and most-read authors and tags.
@@ -70,6 +72,12 @@ Set in `appsettings.json` or as environment variables (`Folio__DataPath` etc.).
 | `Folio:Tts:DefaultVoice` | `af_heart` | Kokoro voice used until a reader picks one |
 | `Folio:Tts:CacheMb` | `1024` | Space for saved narration audio; the least recently played is removed first |
 | `Folio:Tts:MaxConcurrent` | `2` | Passages Kokoro works on at once |
+| `Folio:Ai:Enabled` | `false` | Local AI for recaps. The admin page can change it |
+| `Folio:Ai:ModelUrl` | Qwen2.5 1.5B Instruct Q4_K_M | https link to a GGUF model, downloaded into `DataPath/models` |
+| `Folio:Ai:ContextSize` | `4096` | Tokens the model reads at once |
+| `Folio:Ai:GpuLayers` | `0` | Layers on the GPU (0 = CPU only) |
+| `Folio:Ai:Threads` | `0` | CPU threads (0 = automatic) |
+| `Folio:Ai:SummarizeOnAdd` | `false` | Summarize every new book, not just the ones being read |
 | `Folio:Smtp:Host`, `Port`, `Username`, `Password`, `From` | empty | Mail server for password-reset emails. Without it, the admin resets passwords instead |
 
 `Folio:AllowRegistration` is only the starting value: the admin page can open or close sign-up at any time.
@@ -87,6 +95,8 @@ All endpoints need a signed-in user: either the website cookie (writes also need
 | Stats | `POST /api/books/{id}/activity` (`{seconds, pages, date}`), `GET /api/stats?year=&tz=`, `PUT /api/stats/goal` |
 | Tools | `POST /api/books/bulk`, `GET /api/duplicates`, `POST /api/duplicates/merge`, `POST /api/duplicates/dismiss`, `GET /api/export.zip` |
 | Character voices | `GET/PUT /api/books/{id}/cast` (your own settings for a book, as JSON), `GET/PUT /api/me/listen` (your listening defaults); admin `PUT /api/admin/tts` takes `hiddenVoices` |
+| Jobs & AI | admin: `GET /api/admin/jobs`, `POST /api/admin/jobs/{pause,resume,index-all,summarize-all}`, `POST /api/admin/jobs/{id}/{cancel,rerun}`, `DELETE /api/admin/jobs/finished`, `GET/PUT /api/admin/ai`, `POST /api/admin/ai/{download,test}` |
+| Recaps | `POST /api/books/{id}/recap` (`{href, offset, quote}` → a finished recap, or a job to watch), `GET /api/jobs/{id}`, `GET /api/ai` |
 | Narration | `GET /api/tts` (Kokoro status and voices), `POST /api/tts/speech` (`{text, voice}` → MP3), admin: `GET/PUT /api/admin/tts`, `POST /api/admin/tts/test`, `DELETE /api/admin/tts/cache` |
 | Admin | `GET/POST /api/admin/users`, `POST /users/{id}/reset-password`, `PUT /users/{id}/admin`, `PUT /users/{id}/lock`, `DELETE /users/{id}`, `GET/PUT /api/admin/settings`, `GET/POST /api/admin/backups`, `GET /api/admin/backup.zip` |
 | Other | `GET /api/search?q=`, `GET /api/tags`, `GET /api/metadata/search?title=&author=&isbn=`, `GET /api/dictionary/{word}` |

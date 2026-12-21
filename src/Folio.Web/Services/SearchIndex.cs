@@ -10,7 +10,7 @@ namespace Folio.Web.Services;
 public record SearchHit(Guid BookId, string Chapter, string Href, string SnippetHtml);
 
 /// <summary>Full-text search over the text of every book, using SQLite FTS5.</summary>
-public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookStorage storage, ILogger<SearchIndex> logger)
+public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookStorage storage)
 {
     private const int MaxChars = 200_000; // per section; keeps very long chapters from bloating the index
 
@@ -47,26 +47,6 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
     public async Task RemoveAsync(Guid bookId)
     {
         await db.Database.ExecuteSqlAsync($"DELETE FROM BookText WHERE BookId = {bookId.ToString()}");
-    }
-
-    /// <summary>Indexes books that were added before search existed, or whose indexing failed.</summary>
-    public async Task<int> IndexPendingAsync(CancellationToken ct)
-    {
-        var pending = await db.Books.Where(b => b.IndexedAt == null).OrderBy(b => b.AddedAt).Take(20).ToListAsync(ct);
-        foreach (var book in pending)
-        {
-            try
-            {
-                await IndexAsync(book, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Could not index {Book}", book.Id);
-                book.IndexedAt = DateTimeOffset.UtcNow; // don't retry forever
-                await db.SaveChangesAsync(ct);
-            }
-        }
-        return pending.Count;
     }
 
     public async Task<List<SearchHit>> SearchAsync(string ownerId, string query, int limit = 60, Guid? bookId = null)
@@ -147,28 +127,5 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
         p.ParameterName = name;
         p.Value = value ?? DBNull.Value;
         cmd.Parameters.Add(p);
-    }
-}
-
-/// <summary>Indexes older books in the background after startup.</summary>
-public class SearchBackfillService(IServiceScopeFactory scopes, ILogger<SearchBackfillService> logger) : BackgroundService
-{
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        await Task.Delay(TimeSpan.FromSeconds(3), stoppingToken);
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                using var scope = scopes.CreateScope();
-                var index = scope.ServiceProvider.GetRequiredService<SearchIndex>();
-                if (await index.IndexPendingAsync(stoppingToken) == 0) return;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                logger.LogWarning(ex, "Search backfill failed");
-                return;
-            }
-        }
     }
 }

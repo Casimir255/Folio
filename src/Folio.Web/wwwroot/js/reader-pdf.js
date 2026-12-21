@@ -167,6 +167,7 @@ const speech = {
 
 FolioReader.start({
     speech,
+    recapSpot: () => ({ href: `page:${page}`, offset: 0, quote: null }),
     async open(c) {
         ctx = c;
         settings = c.settings;

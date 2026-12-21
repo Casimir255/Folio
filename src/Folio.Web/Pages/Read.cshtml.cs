@@ -1,13 +1,14 @@
 using Folio.Web.Api;
 using Folio.Web.Data;
 using Folio.Web.Domain;
+using Folio.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Pages;
 
-public class ReadModel(ApplicationDbContext db) : PageModel
+public class ReadModel(ApplicationDbContext db, AiSettings ai, JobQueue jobs) : PageModel
 {
     public Guid BookId { get; private set; }
     public string Title { get; private set; } = "";
@@ -26,6 +27,13 @@ public class ReadModel(ApplicationDbContext db) : PageModel
             .Select(b => new { b.Id, b.Title, b.Authors, b.Format }).FirstOrDefaultAsync();
         if (book is null) return NotFound();
         (BookId, Title, Authors, Format) = (book.Id, book.Title, book.Authors, book.Format);
+
+        // Someone is reading this book: get its chapter summaries ready in the background, so a
+        // "Previously on…" later is quick. Skipped when every part already has one.
+        if (Format != BookFormat.Cbz && (await ai.GetAsync()).Enabled
+            && !await db.ChapterSummaries.AnyAsync(s => s.BookId == id && s.CreatedAt > DateTimeOffset.UtcNow.AddDays(-1))
+            && !await db.Jobs.AnyAsync(j => j.Kind == JobKinds.Summarize && j.BookId == id && j.Status == JobStatus.Done && j.FinishedAt > DateTimeOffset.UtcNow.AddDays(-1)))
+            await jobs.EnqueueAsync(JobKinds.Summarize, id, priority: JobQueue.Low);
         return Page();
     }
 }

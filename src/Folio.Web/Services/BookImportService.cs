@@ -15,7 +15,7 @@ public class BookImportService(
     ApplicationDbContext db,
     BookStorage storage,
     FormatRegistry formats,
-    SearchIndex search,
+    JobQueue jobs,
     IOptions<FolioOptions> options,
     ILogger<BookImportService> logger)
 {
@@ -101,15 +101,8 @@ public class BookImportService(
                 throw;
             }
 
-            try
-            {
-                await search.IndexAsync(book, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // The book is still usable; the background job will retry.
-                logger.LogWarning(ex, "Could not index {File} for search", fileName);
-            }
+            // Search indexing (and AI summaries, if on) happen in the background so uploads stay quick.
+            await jobs.EnqueueAsync(JobKinds.Index, book.Id);
 
             return new(fileName, ImportStatus.Added, book.Id, book.Title);
         }

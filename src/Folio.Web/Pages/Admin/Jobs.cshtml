@@ -1,0 +1,57 @@
+@page
+@{
+    ViewData["Title"] = "Background jobs";
+    ViewData["Nav"] = "admin";
+}
+
+<div class="library-toolbar">
+    <h1 class="h3 m-0">Background jobs &amp; AI</h1>
+    <a class="btn btn-light btn-sm ms-auto" href="/admin">← Server admin</a>
+</div>
+
+<section class="admin-card" id="ai-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Local AI</h2>
+        <label class="form-check form-switch ms-auto m-0"><input class="form-check-input" type="checkbox" id="ai-enabled" /> <span class="form-check-label">On</span></label>
+    </div>
+    <p class="small text-muted mt-2 mb-2">Powers “Previously on…” recaps. The model runs inside Folio on this server (CPU is fine, a GPU is faster). Nothing is sent to the cloud. Turning it on downloads the model once.</p>
+    <form id="ai-form" class="tts-form">
+        <label class="form-label small m-0" for="ai-url">Model (a GGUF file)</label>
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            <input class="form-control form-control-sm" id="ai-url" name="modelUrl" style="max-width:520px" placeholder="https://…/model.gguf" />
+            <button class="btn btn-sm btn-primary" type="submit">Save</button>
+        </div>
+        <div class="d-flex gap-3 flex-wrap mt-2 small align-items-center">
+            <label>GPU layers <input class="form-control form-control-sm d-inline-block" id="ai-gpu" type="number" min="0" max="999" style="width:5.5rem" /></label>
+            <label class="form-check m-0"><input class="form-check-input" type="checkbox" id="ai-onadd" /> <span class="form-check-label">Summarize every new book right away (otherwise only books people are reading)</span></label>
+        </div>
+        <p class="small mt-2 mb-0" id="ai-state" role="status"></p>
+        <div class="d-flex gap-2 flex-wrap mt-2">
+            <button type="button" class="btn btn-sm btn-light" id="ai-download">Download model</button>
+            <button type="button" class="btn btn-sm btn-light" id="ai-test">Try it</button>
+            <button type="button" class="btn btn-sm btn-light" id="ai-summarize-all">Summarize every book now</button>
+        </div>
+    </form>
+</section>
+
+<section class="admin-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Jobs <span class="count" id="jobs-summary"></span></h2>
+        <div class="ms-auto d-flex gap-2 flex-wrap">
+            <button class="btn btn-sm btn-light" id="jobs-pause">Pause all</button>
+            <button class="btn btn-sm btn-light" id="jobs-index-all">Index every book again</button>
+            <button class="btn btn-sm btn-light" id="jobs-clear">Clear finished</button>
+        </div>
+    </div>
+    <p class="small text-muted mt-2 mb-2">New books are indexed for search here. AI work runs one job at a time and steps aside when a reader is waiting for a recap.</p>
+    <div class="table-responsive">
+        <table class="table align-middle admin-table jobs-table">
+            <thead><tr><th>Job</th><th>Book</th><th>Status</th><th style="width:30%">Progress</th><th></th></tr></thead>
+            <tbody id="jobs-body"><tr><td colspan="5" class="text-muted">Loading…</td></tr></tbody>
+        </table>
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/js/jobs.js" asp-append-version="true"></script>
+}
