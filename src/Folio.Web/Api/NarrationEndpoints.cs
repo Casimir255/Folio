@@ -5,7 +5,7 @@ namespace Folio.Web.Api;
 
 public static partial class NarrationEndpoints
 {
-    public record TtsSettingsInput(string? KokoroUrl, string? DefaultVoice);
+    public record TtsSettingsInput(string? KokoroUrl, string? DefaultVoice, List<string>? HiddenVoices);
 
     [GeneratedRegex(@"^[A-Za-z0-9_+().\-]{1,120}$")]
     private static partial Regex VoicePattern();
@@ -26,6 +26,7 @@ public static partial class NarrationEndpoints
 
             var voice = string.IsNullOrWhiteSpace(body.Voice) ? await narration.DefaultVoiceAsync() : body.Voice.Trim();
             if (!VoicePattern().IsMatch(voice)) return Results.BadRequest(new { error = "Unknown voice." });
+            if ((await narration.HiddenVoicesAsync()).Contains(voice)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
             try
             {
                 var path = await narration.SpeechFileAsync(text, voice, ct);
@@ -68,9 +69,14 @@ public static partial class NarrationEndpoints
                 if (voice.Length > 0 && !VoicePattern().IsMatch(voice)) return Results.BadRequest(new { error = "Unknown voice." });
                 await settings.SetAsync(NarrationService.DefaultVoiceKey, voice.Length == 0 ? null : voice);
             }
-            return Results.Ok(await narration.StatusAsync(fresh: true));
+            if (body.HiddenVoices is not null)
+            {
+                if (body.HiddenVoices.Count > 2000 || body.HiddenVoices.Any(v => !VoicePattern().IsMatch(v))) return Results.BadRequest(new { error = "Unknown voice." });
+                await narration.SetHiddenVoicesAsync(body.HiddenVoices);
+            }
+            return Results.Ok(await narration.StatusAsync(fresh: true, all: true));
         });
-        admin.MapPost("/test", async (NarrationService narration) => Results.Ok(await narration.StatusAsync(fresh: true)));
+        admin.MapPost("/test", async (NarrationService narration) => Results.Ok(await narration.StatusAsync(fresh: true, all: true)));
         admin.MapDelete("/cache", (NarrationService narration) => { narration.ClearCache(); return Results.NoContent(); });
     }
 }

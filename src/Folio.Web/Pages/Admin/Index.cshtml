@@ -89,6 +89,12 @@
             <button type="button" class="btn btn-sm btn-light" id="tts-sample" disabled>▶ Hear it</button>
         </div>
         <p class="small mt-2 mb-0" id="tts-state" role="status"></p>
+        <details class="tts-voices mt-2" id="tts-voices" hidden>
+            <summary class="small">Voices readers can use <span id="tts-voices-count" class="text-muted"></span></summary>
+            <p class="small text-muted mb-1 mt-2">Untick a voice to hide it from every voice menu and from automatic character voices.</p>
+            <div class="d-flex gap-2 flex-wrap mb-2" id="tts-voices-quick"></div>
+            <div id="tts-voices-list" class="tts-voices-list"></div>
+        </details>
         <p class="small text-muted mb-0">Generated audio is saved so each passage is only made once. <span id="tts-cache"></span>
             <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="tts-clear">Clear saved audio</button></p>
     </form>

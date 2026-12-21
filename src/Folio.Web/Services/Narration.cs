@@ -8,7 +8,8 @@ using Microsoft.Extensions.Options;
 namespace Folio.Web.Services;
 
 public record VoiceInfo(string Id, string Name, string Language, string? Gender);
-public record NarrationStatus(bool Available, string? DefaultVoice, IReadOnlyList<VoiceInfo> Voices, string? Problem = null);
+public record NarrationStatus(bool Available, string? DefaultVoice, IReadOnlyList<VoiceInfo> Voices, string? Problem = null,
+    IReadOnlyList<string>? HiddenVoices = null);
 public record SpeechInput(string? Text, string? Voice);
 
 /// <summary>Talks to a Kokoro-FastAPI server (OpenAI-style /v1/audio/speech).</summary>
@@ -63,6 +64,8 @@ public class NarrationService(
 {
     public const string KokoroUrlKey = "Tts.KokoroUrl";
     public const string DefaultVoiceKey = "Tts.DefaultVoice";
+    /// <summary>Kokoro voices an admin turned off: comma-separated ids. Hidden from readers and refused for speech.</summary>
+    public const string HiddenVoicesKey = "Tts.HiddenVoices";
     public const int MaxTextLength = 2000;
 
     private static SemaphoreSlim? _gate;
@@ -83,7 +86,14 @@ public class NarrationService(
 
     public async Task<string> DefaultVoiceAsync() => await settings.GetAsync(DefaultVoiceKey) ?? Options.Tts.DefaultVoice;
 
-    public async Task<NarrationStatus> StatusAsync(bool fresh = false, CancellationToken ct = default)
+    public async Task<HashSet<string>> HiddenVoicesAsync() =>
+        (await settings.GetAsync(HiddenVoicesKey) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet();
+
+    public Task SetHiddenVoicesAsync(IEnumerable<string> ids) =>
+        settings.SetAsync(HiddenVoicesKey, string.Join(',', ids.Distinct()) is { Length: > 0 } v ? v : null);
+
+    /// <summary>What readers see: only the voices the admin left on. <paramref name="all"/> includes hidden ones (admin page).</summary>
+    public async Task<NarrationStatus> StatusAsync(bool fresh = false, CancellationToken ct = default, bool all = false)
     {
         var url = await KokoroUrlAsync();
         if (url is null) return new NarrationStatus(false, null, []);
@@ -98,10 +108,14 @@ public class NarrationService(
                 timeout.CancelAfter(TimeSpan.FromSeconds(8));
                 return await kokoro.VoicesAsync(url, timeout.Token);
             });
-            var list = voices!.Select(Describe).OrderBy(v => v.Language).ThenBy(v => v.Name).ToList();
+            var hidden = await HiddenVoicesAsync();
+            var every = voices!.Select(Describe).OrderBy(v => v.Language).ThenBy(v => v.Name).ToList();
+            var list = all ? every : every.Where(v => !hidden.Contains(v.Id)).ToList();
             var preferred = await DefaultVoiceAsync();
-            var def = list.Any(v => v.Id == preferred) ? preferred : list.FirstOrDefault()?.Id;
-            return new NarrationStatus(list.Count > 0, def, list, list.Count == 0 ? "The Kokoro server has no voices." : null);
+            var shown = every.Where(v => !hidden.Contains(v.Id)).ToList();
+            var def = shown.Any(v => v.Id == preferred) ? preferred : shown.FirstOrDefault()?.Id;
+            var problem = every.Count == 0 ? "The Kokoro server has no voices." : shown.Count == 0 ? "Every voice is turned off on the admin page." : null;
+            return new NarrationStatus(list.Count > 0, def, list, problem, all ? hidden.ToList() : null);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
         {

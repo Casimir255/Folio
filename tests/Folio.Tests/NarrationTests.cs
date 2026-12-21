@@ -132,4 +132,27 @@ public class NarrationTests
         var v = NarrationService.Describe(id);
         Assert.Equal((name, language, gender), (v.Name, v.Language, v.Gender));
     }
+
+    [Fact]
+    public async Task Admin_can_turn_voices_off_for_everyone()
+    {
+        var kokoro = new FakeKokoro();
+        using var factory = new FolioFactory { KokoroUrl = "http://kokoro:8880", Web = kokoro.Handle };
+        var admin = await SignedIn(factory);
+
+        var put = await admin.PutAsJsonAsync("/api/admin/tts", new { hiddenVoices = new[] { "bm_george", "zf_xiaoxiao" } });
+        put.EnsureSuccessStatusCode();
+        var adminView = (await put.Content.ReadFromJsonAsync<NarrationStatus>(Json))!;
+        Assert.Equal(3, adminView.Voices.Count);               // the admin still sees them all
+        Assert.Equal(2, adminView.HiddenVoices!.Count);
+
+        var readerView = (await admin.GetFromJsonAsync<NarrationStatus>("/api/tts", Json))!;
+        Assert.Equal(["af_heart"], readerView.Voices.Select(v => v.Id));
+        var refused = await admin.PostAsJsonAsync("/api/tts/speech", new { text = "Hello", voice = "bm_george" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Equal(0, kokoro.SpeechCalls);
+
+        (await admin.PutAsJsonAsync("/api/admin/tts", new { hiddenVoices = Array.Empty<string>() })).EnsureSuccessStatusCode();
+        Assert.Equal(3, (await admin.GetFromJsonAsync<NarrationStatus>("/api/tts", Json))!.Voices.Count);
+    }
 }

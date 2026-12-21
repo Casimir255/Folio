@@ -260,18 +260,6 @@
         return items;
     }
 
-    // Paragraph text of a section that isn't on screen (no layout, so go by element names).
-    function rawParagraphs(doc) {
-        const sel = 'p, div, li, blockquote, dd, dt, h1, h2, h3, h4, h5, h6, td, th, figcaption, pre';
-        const out = [];
-        for (const el of doc.querySelectorAll(sel)) {
-            if (el.querySelector(sel)) continue; // only the innermost blocks
-            const text = el.textContent;
-            if (/[\p{L}\p{N}]/u.test(text)) out.push({ text, segments: FolioSpeakers.segment(text) });
-        }
-        return out;
-    }
-
     const visible = cfiStr => {
         if (!lastLoc) return false;
         try { return cfi.compare(cfiStr, lastLoc.start.cfi) >= 0 && cfi.compare(cfiStr, lastLoc.end.cfi) <= 0; } catch { return false; }
@@ -319,21 +307,7 @@
             return { items, index: Math.max(0, index) };
         },
         // Every speaker in the book with how many lines they have, for the cast list.
-        async scanSpeakers(onProgress) {
-            const tally = new Map();
-            const items = book.spine.spineItems ?? [];
-            for (let i = 0; i < items.length; i++) {
-                const section = items[i];
-                try {
-                    const doc = await section.load(book.load.bind(book));
-                    const paras = FolioSpeakers.attribute(rawParagraphs(doc.ownerDocument ?? doc));
-                    FolioSpeakers.tally(paras, tally);
-                } catch (e) { console.warn('Could not scan a chapter', e); }
-                finally { try { section.unload(); } catch { } }
-                onProgress?.((i + 1) / items.length);
-            }
-            return tally;
-        },
+        scanSpeakers: onProgress => FolioSpeakers.scanEpub(book, onProgress),
         isVisible: item => visible(item.startCfi) || visible(item.endCfi),
         async show(item) {
             if (!speech.isVisible(item)) await rendition.display(item.startCfi);

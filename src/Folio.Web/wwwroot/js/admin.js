@@ -86,7 +86,9 @@
                 }
                 voiceSel.value = status.defaultVoice;
                 voiceSel.disabled = sample.disabled = false;
-                state.textContent = `✓ Connected. ${status.voices.length} voices available.`;
+                const hiddenCount = status.hiddenVoices?.length ?? 0;
+                state.textContent = `✓ Connected. ${status.voices.length - hiddenCount} of ${status.voices.length} voices on.`;
+                showVoices(status);
                 state.className = 'small mt-2 mb-0 text-success';
             } else {
                 const o = document.createElement('option');
@@ -97,6 +99,56 @@
                 state.className = 'small mt-2 mb-0 ' + (url ? 'text-danger' : 'text-muted');
             }
         };
+        // Which voices readers get: a tick list grouped by language.
+        const voicesBox = document.getElementById('tts-voices');
+        let hidden = new Set(), allVoices = [], saveTimer;
+        function saveHidden() {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(async () => {
+                const res = await folio.api('/api/admin/tts', json('PUT', { hiddenVoices: [...hidden] }));
+                if (res.ok) {
+                    const st = await res.json();
+                    state.textContent = `✓ Connected. ${st.voices.length - (st.hiddenVoices?.length ?? 0)} of ${st.voices.length} voices on.`;
+                }
+            }, 500);
+            document.getElementById('tts-voices-count').textContent = `(${allVoices.length - hidden.size} of ${allVoices.length} on)`;
+        }
+        function showVoices(status) {
+            allVoices = status.voices;
+            hidden = new Set(status.hiddenVoices ?? []);
+            voicesBox.hidden = false;
+            const list = document.getElementById('tts-voices-list');
+            list.replaceChildren();
+            const byLang = new Map();
+            for (const v of allVoices) { if (!byLang.has(v.language)) byLang.set(v.language, []); byLang.get(v.language).push(v); }
+            for (const [lang, voices] of byLang) {
+                const group = document.createElement('fieldset');
+                group.className = 'tts-voice-group';
+                const legend = document.createElement('legend');
+                legend.textContent = lang;
+                group.append(legend);
+                for (const v of voices) {
+                    const label = document.createElement('label');
+                    label.className = 'form-check form-check-inline small';
+                    const box = document.createElement('input');
+                    box.type = 'checkbox'; box.className = 'form-check-input'; box.dataset.voice = v.id; box.checked = !hidden.has(v.id);
+                    box.addEventListener('change', () => { box.checked ? hidden.delete(v.id) : hidden.add(v.id); saveHidden(); });
+                    const span = document.createElement('span');
+                    span.className = 'form-check-label';
+                    span.textContent = `${v.name}${v.gender ? ` (${v.gender[0]})` : ''}`;
+                    label.append(box, span);
+                    group.append(label);
+                }
+                list.append(group);
+            }
+            const quick = document.getElementById('tts-voices-quick');
+            quick.replaceChildren();
+            const button = (text, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-light btn-sm'; b.textContent = text; b.addEventListener('click', () => { fn(); showVoices({ voices: allVoices, hiddenVoices: [...hidden] }); saveHidden(); }); quick.append(b); };
+            button('All on', () => hidden.clear());
+            for (const lang of byLang.keys()) button(`Only ${lang}`, () => { hidden = new Set(allVoices.filter(v => v.language !== lang).map(v => v.id)); });
+            document.getElementById('tts-voices-count').textContent = `(${allVoices.length - hidden.size} of ${allVoices.length} on)`;
+        }
+
         (async () => {
             const res = await folio.api('/api/admin/tts');
             if (!res.ok) return;

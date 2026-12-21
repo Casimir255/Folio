@@ -160,5 +160,33 @@ window.FolioSpeakers = (() => {
         return h >>> 0;
     }
 
-    return { segment, attribute, quoteKey, tally, gender, hash, isPronoun: w => PRONOUNS.test(w) };
+    // Paragraph text of a chapter that isn't on screen (no layout, so go by element names).
+    function rawParagraphs(doc) {
+        const sel = 'p, div, li, blockquote, dd, dt, h1, h2, h3, h4, h5, h6, td, th, figcaption, pre';
+        const out = [];
+        for (const el of doc.querySelectorAll(sel)) {
+            if (el.querySelector(sel)) continue; // only the innermost blocks
+            const text = el.textContent;
+            if (/[\p{L}\p{N}]/u.test(text)) out.push({ text, segments: segment(text) });
+        }
+        return out;
+    }
+
+    // Every speaker in an epub.js book, with how many lines they have: Map name -> tally.
+    async function scanEpub(book, onProgress) {
+        const result = new Map();
+        const items = book.spine.spineItems ?? [];
+        for (let i = 0; i < items.length; i++) {
+            const section = items[i];
+            try {
+                const doc = await section.load(book.load.bind(book));
+                tally(attribute(rawParagraphs(doc.ownerDocument ?? doc)), result);
+            } catch (e) { console.warn('Could not scan a chapter', e); }
+            finally { try { section.unload(); } catch { } }
+            onProgress?.((i + 1) / items.length);
+        }
+        return result;
+    }
+
+    return { segment, attribute, quoteKey, tally, gender, hash, rawParagraphs, scanEpub, isPronoun: w => PRONOUNS.test(w) };
 })();
