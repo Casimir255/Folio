@@ -24,6 +24,7 @@
             <div class="t">@Model.Title</div>
             <div class="a" id="chapter-label">@Model.Authors</div>
         </div>
+        <button class="icon-btn" id="listen-btn" title="Listen (read aloud)" aria-label="Listen" aria-pressed="false" hidden>🎧</button>
         <button class="icon-btn" id="bookmark-btn" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false">🔖</button>
         <button class="icon-btn" data-panel="notes-panel" title="Highlights and notes" aria-label="Highlights and notes">✎</button>
         <button class="icon-btn" data-panel="settings-panel" title="Display settings" aria-label="Display settings">Aa</button>
@@ -132,6 +133,34 @@
         <div class="loading" id="loading">Opening book…</div>
     </main>
 
+    <section class="listen-bar" id="listen-bar" aria-label="Listen mode" hidden>
+        <div class="listen-now">
+            <div class="listen-caption" id="listen-caption" aria-live="off"></div>
+            <div class="listen-status" id="listen-status" role="status" hidden></div>
+        </div>
+        <div class="listen-controls">
+            <button class="icon-btn" id="listen-prev" title="Previous passage" aria-label="Previous passage">⏮</button>
+            <button class="icon-btn listen-play" id="listen-play" title="Play (k)" aria-label="Play">▶</button>
+            <button class="icon-btn" id="listen-next" title="Next passage" aria-label="Next passage">⏭</button>
+            <select id="listen-speed" aria-label="Speed" title="Speed">
+                @foreach (var s in new[] { 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3 })
+                {
+                    <option value="@s.ToString(System.Globalization.CultureInfo.InvariantCulture)">@s.ToString(System.Globalization.CultureInfo.InvariantCulture)×</option>
+                }
+            </select>
+            <select id="listen-voice" aria-label="Voice" title="Voice"></select>
+            <select id="listen-sleep" aria-label="Sleep timer" title="Sleep timer">
+                <option value="off">No sleep timer</option>
+                <option value="15">Stop in 15 min</option>
+                <option value="30">Stop in 30 min</option>
+                <option value="45">Stop in 45 min</option>
+                <option value="60">Stop in 1 hour</option>
+                <option value="chapter">Stop at end of chapter</option>
+            </select>
+            <button class="icon-btn" id="listen-close" title="Close listen mode" aria-label="Close listen mode">✕</button>
+        </div>
+    </section>
+
     <footer class="reader-foot">
         <input type="range" id="scrubber" min="0" max="1000" value="0" aria-label="Position in book" disabled />
         <span id="percent">0%</span>
@@ -142,6 +171,7 @@
 
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/reader-shell.js" asp-append-version="true"></script>
+    <script src="~/js/listen.js" asp-append-version="true"></script>
     @if (Model.Format == Folio.Web.Domain.BookFormat.Epub)
     {
         <script src="~/lib/jszip/jszip.min.js"></script>

@@ -156,7 +156,147 @@
         }
     }
 
+
+    // ---- listen mode: the text of the shown section as speakable pieces ----
+    const speakingStyle = { fill: '#5b9bd5', 'fill-opacity': '0.28', 'mix-blend-mode': 'multiply' };
+    let speakingCfi = null;
+
+    function contentsFor(index) {
+        const all = rendition.getContents();
+        return all.find(c => c.sectionIndex === index) ?? null;
+    }
+
+    // Text nodes grouped into paragraphs by their nearest block-level element, so books that use
+    // <div> for paragraphs work as well as ones that use <p>.
+    function paragraphs(doc) {
+        const win = doc.defaultView;
+        const blockCache = new Map();
+        const isBlock = el => {
+            if (blockCache.has(el)) return blockCache.get(el);
+            const d = win.getComputedStyle(el).display;
+            const block = !(d === 'inline' || d.startsWith('inline') || d === 'contents' || d === 'ruby' || d.startsWith('ruby'));
+            blockCache.set(el, block);
+            return block;
+        };
+        const blockOf = node => {
+            for (let el = node.parentElement; el && el !== doc.body; el = el.parentElement) if (isBlock(el)) return el;
+            return doc.body;
+        };
+        const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+            acceptNode: n => {
+                const p = n.parentElement;
+                if (!p || p.closest('script, style, rt, rp, [hidden], [aria-hidden="true"]')) return NodeFilter.FILTER_REJECT;
+                return n.nodeValue.trim() || /\s/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+            },
+        });
+        const out = [];
+        let cur = null;
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            const block = blockOf(n);
+            if (!cur || cur.block !== block) { cur = { block, nodes: [], text: '' }; out.push(cur); }
+            cur.nodes.push({ node: n, at: cur.text.length });
+            cur.text += n.nodeValue;
+        }
+        return out.filter(p => /[\p{L}\p{N}]/u.test(p.text));
+    }
+
+    function rangeFor(doc, para, start, end) {
+        const pos = offset => {
+            let i = para.nodes.length - 1;
+            while (i > 0 && para.nodes[i].at > offset) i--;
+            const { node, at } = para.nodes[i];
+            return [node, Math.min(node.nodeValue.length, Math.max(0, offset - at))];
+        };
+        const r = doc.createRange();
+        r.setStart(...pos(start));
+        r.setEnd(...pos(end));
+        return r;
+    }
+
+    function sectionItems(contents, maxLen) {
+        const doc = contents.document;
+        const items = [];
+        for (const para of paragraphs(doc)) {
+            for (const piece of FolioSpeechText.split(para.text, maxLen)) {
+                try {
+                    const range = rangeFor(doc, para, piece.start, piece.end);
+                    const startRange = range.cloneRange(); startRange.collapse(true);
+                    const endRange = range.cloneRange(); endRange.collapse(false);
+                    items.push({
+                        text: piece.text,
+                        cfi: contents.cfiFromRange(range),
+                        startCfi: contents.cfiFromRange(startRange),
+                        endCfi: contents.cfiFromRange(endRange),
+                        section: contents.sectionIndex,
+                    });
+                } catch (e) { console.warn('Skipped a passage', e); }
+            }
+        }
+        return items;
+    }
+
+    const visible = cfiStr => {
+        if (!lastLoc) return false;
+        try { return cfi.compare(cfiStr, lastLoc.start.cfi) >= 0 && cfi.compare(cfiStr, lastLoc.end.cfi) <= 0; } catch { return false; }
+    };
+
+    const speech = {
+        // Pieces of the section on screen, starting with the one at the top of the page.
+        async fromHere(maxLen) {
+            // Right after a resize epub.js is still laying the section out again; wait for it.
+            let contents = null;
+            for (let i = 0; i < 20; i++) {
+                contents = contentsFor(lastLoc?.start.index);
+                if (contents?.document?.body) break;
+                await new Promise(r => setTimeout(r, 150));
+            }
+            if (!contents) return { items: [], index: 0 };
+            const items = sectionItems(contents, maxLen);
+            const start = lastLoc?.start.cfi;
+            let index = start ? items.findIndex(it => { try { return cfi.compare(it.endCfi, start) > 0; } catch { return false; } }) : 0;
+            if (index < 0) index = 0;
+            return { items, index };
+        },
+        // Opens the next section that has text and returns its pieces; null at the end of the book.
+        async nextSection(maxLen) {
+            let index = (lastLoc?.start.index ?? -1) + 1;
+            for (let tries = 0; tries < 20; tries++, index++) {
+                const section = book.spine.get(index);
+                if (!section) return null;
+                await rendition.display(section.href);
+                const contents = contentsFor(section.index);
+                const items = contents ? sectionItems(contents, maxLen) : [];
+                if (items.length) return items;
+            }
+            return null;
+        },
+        isVisible: item => visible(item.startCfi) || visible(item.endCfi),
+        async show(item) {
+            if (!speech.isVisible(item)) await rendition.display(item.startCfi);
+            speech.clear();
+            try {
+                rendition.annotations.highlight(item.cfi, {}, () => { }, 'speaking', speakingStyle);
+                speakingCfi = item.cfi;
+            } catch { }
+        },
+        // A long passage that runs onto the next page: turn once the voice is far enough through it.
+        // Returns true when it turned the page.
+        followAlong(item, fraction) {
+            if (settings.flow !== 'paginated' || !lastLoc || fraction < 0.6) return false;
+            if (!visible(item.startCfi) || visible(item.endCfi)) return false;
+            try {
+                if (cfi.compare(item.endCfi, lastLoc.end.cfi) > 0) { rendition.next(); return true; }
+            } catch { }
+            return false;
+        },
+        clear() {
+            if (speakingCfi) { try { rendition.annotations.remove(speakingCfi, 'highlight'); } catch { } speakingCfi = null; }
+        },
+        language: () => book.packaging?.metadata?.language || null,
+    };
+
     const adapter = {
+        speech,
         async open(c) {
             ctx = c;
             settings = c.settings;

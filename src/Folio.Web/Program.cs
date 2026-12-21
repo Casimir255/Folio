@@ -50,6 +50,8 @@ builder.Services.AddScoped<BookImportService>();
 builder.Services.AddScoped<Library>();
 builder.Services.AddScoped<ShelfQueries>();
 builder.Services.AddScoped<StatsService>();
+builder.Services.AddScoped<NarrationService>();
+builder.Services.AddHttpClient<KokoroClient>(c => c.Timeout = TimeSpan.FromMinutes(3));
 
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = (long)folio.MaxUploadMb * 1024 * 1024 * 20);

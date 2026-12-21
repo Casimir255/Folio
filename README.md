@@ -14,6 +14,10 @@ Upload your EPUBs, browse them as a cover grid, and read them in the browser. Yo
 - **Highlights, notes and bookmarks.** Select text for five highlight colours or a note, tap a highlight to change or delete it, bookmark any page, see them all in the reader or on the Notes page, and export as Markdown per book or all at once.
 - **Dictionary.** Double-click a word (or select it and tap Define) for its definition, from the Free Dictionary API.
 - **Full-text search.** Search the text of every EPUB and PDF in your library, or inside the book you're reading. Results jump to the passage.
+- **Listen mode.** Tap 🎧 in the reader and Folio reads the book aloud from the page you're on. The passage being read is highlighted and the pages turn by themselves; turn a page yourself and the voice follows. Play, pause, skip back or forward a passage, speed from 0.5× to 3× (pitch stays natural), a sleep timer, and lock-screen controls on phones. Two kinds of voices:
+  - **Kokoro (server):** natural AI voices from a self-hosted [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) server (included in docker-compose.yml). Folio prepares the next few passages ahead and saves the audio, so each passage is only made once.
+  - **This device:** the voices built into the phone, tablet or computer. No server needed, and it works offline. If Kokoro stops answering, Folio switches to a device voice so the reading carries on.
+  Works for EPUB and PDF (comics have no text to read).
 - **Reading progress.** Saved to the server as you read and restored on any device.
 - **Shelf decor and Shelf shuffle.** Each shelf can wear decorations: holiday lights, snow, flowers, plants, autumn pumpkins, candles, or "Seasonal", which changes with the month. Shelf shuffle (on the Shelves page, each shelf, and the library ⋯ menu) runs a light along your shelves and picks a random unread book.
 - **Reading stats and goals.** From Folio's own data only: time with a book open (counted while you're active), page turns, books finished, a yearly goal with an on-pace marker, current and best streaks, minutes per day for the last 30 days, a calendar of the whole year, and most-read authors and tags.
@@ -46,7 +50,7 @@ Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 ```bash
 dotnet run --project src/Folio.Web
 # then open the URL it prints, e.g. http://localhost:5203
-dotnet test   # 40 tests
+dotnet test   # 45 tests
 ```
 
 ## Settings
@@ -60,6 +64,10 @@ Set in `appsettings.json` or as environment variables (`Folio__DataPath` etc.).
 | `Folio:MaxUploadMb` | `200` | Largest book file accepted |
 | `Folio:Backups:IntervalHours` | `24` | How often the database is backed up automatically (0 turns it off) |
 | `Folio:Backups:Keep` | `14` | How many automatic backups to keep |
+| `Folio:Tts:KokoroUrl` | empty | Address of a Kokoro-FastAPI server, e.g. `http://kokoro:8880`. Empty: device voices only. The admin page can change it |
+| `Folio:Tts:DefaultVoice` | `af_heart` | Kokoro voice used until a reader picks one |
+| `Folio:Tts:CacheMb` | `1024` | Space for saved narration audio; the least recently played is removed first |
+| `Folio:Tts:MaxConcurrent` | `2` | Passages Kokoro works on at once |
 | `Folio:Smtp:Host`, `Port`, `Username`, `Password`, `From` | empty | Mail server for password-reset emails. Without it, the admin resets passwords instead |
 
 `Folio:AllowRegistration` is only the starting value: the admin page can open or close sign-up at any time.
@@ -76,6 +84,7 @@ All endpoints need a signed-in user: either the website cookie (writes also need
 | Notes | `GET/POST /api/books/{id}/annotations`, `PATCH/DELETE /api/annotations/{id}`, `GET /api/books/{id}/annotations.md`, `GET /api/annotations.md` |
 | Stats | `POST /api/books/{id}/activity` (`{seconds, pages, date}`), `GET /api/stats?year=&tz=`, `PUT /api/stats/goal` |
 | Tools | `POST /api/books/bulk`, `GET /api/duplicates`, `POST /api/duplicates/merge`, `POST /api/duplicates/dismiss`, `GET /api/export.zip` |
+| Narration | `GET /api/tts` (Kokoro status and voices), `POST /api/tts/speech` (`{text, voice}` → MP3), admin: `GET/PUT /api/admin/tts`, `POST /api/admin/tts/test`, `DELETE /api/admin/tts/cache` |
 | Admin | `GET/POST /api/admin/users`, `POST /users/{id}/reset-password`, `PUT /users/{id}/admin`, `PUT /users/{id}/lock`, `DELETE /users/{id}`, `GET/PUT /api/admin/settings`, `GET/POST /api/admin/backups`, `GET /api/admin/backup.zip` |
 | Other | `GET /api/search?q=`, `GET /api/tags`, `GET /api/metadata/search?title=&author=&isbn=`, `GET /api/dictionary/{word}` |
 
@@ -89,7 +98,7 @@ src/Folio.Web
   Services/     Import, EPUB/PDF/CBZ handlers, search index (SQLite FTS5), stats, backups and export,
                 library tools (bulk, duplicates), accounts and email, Open Library and dictionary clients
   Pages/        Library, Shelves, Books/Details, Notes, Search, Read, Stats, Duplicates, Admin, Identity UI
-  wwwroot/      CSS, JS (bookcase.js, shuffle.js, stats.js, offline.js, reader-shell.js + reader-epub/pdf/cbz.js),
+  wwwroot/      CSS, JS (bookcase.js, shuffle.js, stats.js, offline.js, listen.js, reader-shell.js + reader-epub/pdf/cbz.js),
                 sw.js + manifest (installable app), vendored epub.js, JSZip, pdf.js, qrcode-generator
 tests/Folio.Tests  Integration tests (WebApplicationFactory)
 ```
@@ -97,6 +106,5 @@ tests/Folio.Tests  Integration tests (WebApplicationFactory)
 ## Roadmap
 
 1. **Google library import.** Google Play Books has no API to download the files you uploaded there, so the reliable route is a Google Drive folder: connect Drive once (read-only), pick a folder, and Folio imports new EPUBs from it on a schedule. DRM-free books bought on Play can be downloaded as EPUB from the Play Books website and added the same way.
-2. **Listen mode (AI narration).** A self-hosted TTS server (Kokoro or Chatterbox, run in Docker next to Folio) turns each paragraph into audio. Folio splits chapters into paragraphs, asks for a few paragraphs ahead, caches the audio, and highlights the paragraph being read. Play, pause, skip by paragraph and change speed (0.5x to 3x) without changing pitch. Reading and listening share one position, so switching is instant.
-3. **Android app.** A .NET MAUI app (still C#) that signs in with the bearer-token API, downloads books for offline reading, and plays narration in the background with lock-screen controls. Published to Google Play.
-4. **Later ideas.** Accessibility pass, MOBI via optional Calibre conversion, CBR comics, OPDS feed for other reader apps, Send-to-Folio by email.
+2. **Android app.** A .NET MAUI app (still C#) that signs in with the bearer-token API, downloads books for offline reading, and plays narration in the background with lock-screen controls (Kokoro from the server, or Android's own voices). Published to Google Play.
+3. **Later ideas.** Accessibility pass, MOBI via optional Calibre conversion, CBR comics, OPDS feed for other reader apps, Send-to-Folio by email.

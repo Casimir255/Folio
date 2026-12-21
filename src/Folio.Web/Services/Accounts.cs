@@ -38,11 +38,19 @@ public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> opti
         return value is null ? options.Value.AllowRegistration : value == "true";
     }
 
-    public async Task SetAllowRegistrationAsync(bool allow)
+    public Task SetAllowRegistrationAsync(bool allow) => SetAsync(AllowRegistrationKey, allow ? "true" : "false");
+
+    /// <summary>A setting saved from the admin page, or null when it was never set there.</summary>
+    public Task<string?> GetAsync(string key) =>
+        db.AppSettings.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync();
+
+    /// <summary>Saves a setting; null removes it so the appsettings value applies again.</summary>
+    public async Task SetAsync(string key, string? value)
     {
-        var setting = await db.AppSettings.FindAsync(AllowRegistrationKey);
-        if (setting is null) db.AppSettings.Add(new AppSetting { Key = AllowRegistrationKey, Value = allow ? "true" : "false" });
-        else setting.Value = allow ? "true" : "false";
+        var setting = await db.AppSettings.FindAsync(key);
+        if (value is null) { if (setting is not null) db.AppSettings.Remove(setting); }
+        else if (setting is null) db.AppSettings.Add(new AppSetting { Key = key, Value = value });
+        else setting.Value = value;
         await db.SaveChangesAsync();
     }
 }

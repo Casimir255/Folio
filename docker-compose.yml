@@ -19,4 +19,23 @@ services:
       # Folio__Smtp__Username: ""
       # Folio__Smtp__Password: ""
       # Folio__Smtp__From: "Folio <folio@example.com>"
+      # Listen mode: AI voices from the Kokoro server below. Remove this line (and the
+      # kokoro service) to use only the voices built into each reader's device.
+      Folio__Tts__KokoroUrl: "http://kokoro:8880"
+      Folio__Tts__DefaultVoice: "af_heart"
+      Folio__Tts__CacheMb: "1024"
+    depends_on:
+      - kokoro
     restart: unless-stopped
+
+  # Self-hosted text-to-speech (https://github.com/remsky/Kokoro-FastAPI).
+  # Runs on the CPU; for an NVIDIA GPU use ghcr.io/remsky/kokoro-fastapi-gpu and add:
+  #   deploy: { resources: { reservations: { devices: [ { driver: nvidia, count: all, capabilities: [gpu] } ] } } }
+  # Pin a release tag instead of "latest" once it works for you.
+  kokoro:
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: folio-kokoro
+    restart: unless-stopped
+    # Not published to the network: only Folio talks to it. Uncomment to try its own web player on port 8880.
+    # ports:
+    #   - "8880:8880"

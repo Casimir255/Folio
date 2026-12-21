@@ -80,7 +80,7 @@ async function loadOutline() {
     outline = out;
 }
 
-const go = n => { if (n >= 1 && n <= pdf.numPages && n !== page) { page = n; render(); } };
+const go = n => { if (n >= 1 && n <= pdf.numPages && n !== page) { page = n; return render(); } return Promise.resolve(); };
 
 document.addEventListener('mouseup', e => {
     if (!viewer.contains(e.target)) return;
@@ -97,7 +97,38 @@ document.addEventListener('mouseup', e => {
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
 
+// ---- listen mode: page text as speakable pieces ----
+async function pageItems(n, maxLen) {
+    const p = await pdf.getPage(n);
+    const content = await p.getTextContent();
+    let text = '';
+    for (const item of content.items) {
+        if (!('str' in item)) continue;
+        text += item.str;
+        // Join hyphenated line breaks; otherwise a line break is a space.
+        if (item.hasEOL) text = /[A-Za-z]-$/.test(text) ? text.slice(0, -1) : text + ' ';
+    }
+    return FolioSpeechText.split(text, maxLen).map(piece => ({ text: piece.text, page: n }));
+}
+
+const speech = {
+    async fromHere(maxLen) { return { items: await pageItems(page, maxLen), index: 0 }; },
+    async nextSection(maxLen) {
+        for (let n = page + 1; n <= pdf.numPages; n++) {
+            const items = await pageItems(n, maxLen);
+            if (items.length) { await go(n); return items; }
+        }
+        return null;
+    },
+    isVisible: item => item.page === page,
+    async show(item) { if (item.page !== page) await go(item.page); },
+    followAlong() { return false; },
+    clear() { },
+    language: () => null,
+};
+
 FolioReader.start({
+    speech,
     async open(c) {
         ctx = c;
         settings = c.settings;

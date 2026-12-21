@@ -158,7 +158,9 @@ window.FolioReader = (() => {
         if (loc) adapter.goTo(loc);
     });
 
+    const relocateListeners = [];
     function relocated(state) {
+        queueMicrotask(() => relocateListeners.forEach(fn => { try { fn(state); } catch (e) { console.error(e); } }));
         if (current.location && state.location && state.location !== current.location) { pagesTurned++; touch(); }
         Object.assign(current, state);
         $('percent').textContent = `${Math.round(current.percent * 100)}%`;
@@ -460,9 +462,17 @@ window.FolioReader = (() => {
         $('loading').hidden = true;
         buildToc();
         loadAnnotations();
+        resolveReady(adapter);
     }
+
+    let resolveReady;
+    const ready = new Promise(r => { resolveReady = r; });
 
     function scrubberReady() { scrubber.disabled = false; }
 
-    return { start, scrubberReady, settings, esc };
+    return {
+        start, scrubberReady, settings, esc, toast, ready,
+        onRelocated: fn => relocateListeners.push(fn),
+        closePanels,
+    };
 })();

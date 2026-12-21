@@ -72,6 +72,27 @@
     }
 </section>
 
+<section class="admin-card" id="tts-card">
+    <h2 class="h5">Narration (listen mode)</h2>
+    <p class="small text-muted">Folio reads books aloud with voices built into each reader's device. For natural AI voices, run a
+        <a href="https://github.com/remsky/Kokoro-FastAPI" target="_blank" rel="noopener">Kokoro-FastAPI</a> server (it's in docker-compose.yml) and enter its address here.</p>
+    <form id="tts-form" class="tts-form">
+        <label class="form-label small m-0" for="tts-url">Kokoro address</label>
+        <div class="d-flex gap-2 flex-wrap">
+            <input class="form-control form-control-sm" id="tts-url" name="kokoroUrl" placeholder="http://kokoro:8880 (empty: device voices only)" style="max-width:340px" />
+            <button class="btn btn-sm btn-primary">Save and test</button>
+        </div>
+        <label class="form-label small mt-2 mb-0" for="tts-voice">Default voice</label>
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            <select class="form-select form-select-sm" id="tts-voice" name="defaultVoice" style="max-width:340px" disabled><option>Connect Kokoro to see its voices</option></select>
+            <button type="button" class="btn btn-sm btn-light" id="tts-sample" disabled>▶ Hear it</button>
+        </div>
+        <p class="small mt-2 mb-0" id="tts-state" role="status"></p>
+        <p class="small text-muted mb-0">Generated audio is saved so each passage is only made once. <span id="tts-cache"></span>
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="tts-clear">Clear saved audio</button></p>
+    </form>
+</section>
+
 <section class="admin-card">
     <div class="d-flex align-items-center gap-2 flex-wrap">
         <h2 class="h5 m-0">Backups</h2>

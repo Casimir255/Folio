@@ -11,8 +11,9 @@ public class FolioFactory : WebApplicationFactory<Program>
 {
     public string DataPath { get; } = Path.Combine(Path.GetTempPath(), "folio-tests-" + Guid.NewGuid().ToString("N"));
     public bool AllowRegistration { get; init; }
+    public string? KokoroUrl { get; init; }
 
-    /// <summary>Answers requests to Open Library and the dictionary instead of the real services.</summary>
+    /// <summary>Answers requests to Open Library, the dictionary and Kokoro instead of the real services.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage> Web { get; init; } = _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -20,10 +21,12 @@ public class FolioFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Testing");
         builder.UseSetting("Folio:DataPath", DataPath);
         builder.UseSetting("Folio:AllowRegistration", AllowRegistration.ToString());
+        if (KokoroUrl is not null) builder.UseSetting("Folio:Tts:KokoroUrl", KokoroUrl);
         builder.ConfigureTestServices(services =>
         {
             services.AddHttpClient<OpenLibraryClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
             services.AddHttpClient<DictionaryClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
+            services.AddHttpClient<KokoroClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
         });
     }
 
