@@ -1,0 +1,85 @@
+@page "/read/{id:guid}"
+@model ReadModel
+@inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@{
+    Layout = null;
+    var csrf = Antiforgery.GetAndStoreTokens(HttpContext).RequestToken;
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="csrf-token" content="@csrf" />
+    <title>@Model.Title · Folio</title>
+    <link rel="stylesheet" href="~/css/reader.css" asp-append-version="true" />
+</head>
+<body class="theme-light" data-book-id="@Model.BookId">
+    <header class="reader-bar" id="reader-bar">
+        <a class="icon-btn" href="/" title="Back to library" aria-label="Back to library">←</a>
+        <button class="icon-btn" id="toc-btn" title="Contents" aria-label="Contents" aria-expanded="false">☰</button>
+        <div class="reader-title">
+            <div class="t">@Model.Title</div>
+            <div class="a" id="chapter-label">@Model.Authors</div>
+        </div>
+        <button class="icon-btn" id="settings-btn" title="Display settings" aria-label="Display settings" aria-expanded="false">Aa</button>
+    </header>
+
+    <aside class="panel toc-panel" id="toc-panel" hidden>
+        <div class="panel-head">Contents</div>
+        <nav id="toc"></nav>
+    </aside>
+
+    <aside class="panel settings-panel" id="settings-panel" hidden>
+        <div class="panel-head">Display</div>
+        <div class="setting">
+            <span>Text size</span>
+            <div class="seg">
+                <button data-font="-1" aria-label="Smaller text">A−</button>
+                <output id="font-size">100%</output>
+                <button data-font="1" aria-label="Larger text">A+</button>
+            </div>
+        </div>
+        <div class="setting">
+            <span>Theme</span>
+            <div class="seg">
+                <button data-theme="light">Light</button>
+                <button data-theme="sepia">Sepia</button>
+                <button data-theme="dark">Dark</button>
+            </div>
+        </div>
+        <div class="setting">
+            <span>Layout</span>
+            <div class="seg">
+                <button data-flow="paginated">Pages</button>
+                <button data-flow="scrolled-doc">Scroll</button>
+            </div>
+        </div>
+        <div class="setting">
+            <span>Font</span>
+            <div class="seg">
+                <button data-family="publisher">Book</button>
+                <button data-family="serif">Serif</button>
+                <button data-family="sans">Sans</button>
+            </div>
+        </div>
+    </aside>
+
+    <main class="reader-stage">
+        <button class="page-zone prev" id="prev" aria-label="Previous page"><span>‹</span></button>
+        <div id="viewer" class="viewer"></div>
+        <button class="page-zone next" id="next" aria-label="Next page"><span>›</span></button>
+        <div class="loading" id="loading">Opening book…</div>
+    </main>
+
+    <footer class="reader-foot">
+        <input type="range" id="scrubber" min="0" max="1000" value="0" aria-label="Position in book" disabled />
+        <span id="percent">0%</span>
+    </footer>
+
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    <script src="~/lib/jszip/jszip.min.js"></script>
+    <script src="~/lib/epubjs/epub.min.js"></script>
+    <script src="~/js/reader.js" asp-append-version="true"></script>
+</body>
+</html>

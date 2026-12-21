@@ -1,0 +1,13 @@
+services:
+  folio:
+    build: .
+    container_name: folio
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      # Set to "true" to let more people create accounts. The first account can always be created.
+      Folio__AllowRegistration: "false"
+      Folio__MaxUploadMb: "200"
+    restart: unless-stopped

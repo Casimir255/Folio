@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Folio.Web/Folio.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Folio.Tests/Folio.Tests.csproj" />
+  </Folder>
+</Solution>
