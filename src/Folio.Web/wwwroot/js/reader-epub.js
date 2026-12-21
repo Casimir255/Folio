@@ -59,6 +59,23 @@
             // Double-click a word to look it up; also forward mousedown so popups close.
             contents.document.addEventListener('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));
             contents.document.addEventListener('dblclick', () => { wordLookup = true; });
+            // While listen mode is open, tapping a sentence reads from there.
+            contents.document.addEventListener('click', e => {
+                if (!window.folioListen?.isOpen() || e.detail > 1) return;
+                if (e.target.closest?.('a[href]')) return;
+                const sel = contents.window.getSelection();
+                if (sel && !sel.isCollapsed) return;
+                const doc = contents.document;
+                let range = null;
+                if (doc.caretRangeFromPoint) range = doc.caretRangeFromPoint(e.clientX, e.clientY);
+                else if (doc.caretPositionFromPoint) {
+                    const p = doc.caretPositionFromPoint(e.clientX, e.clientY);
+                    if (p) { range = doc.createRange(); range.setStart(p.offsetNode, p.offset); }
+                }
+                if (!range) return;
+                range.collapse(true);
+                try { window.folioListen.startAt({ location: contents.cfiFromRange(range) }); } catch (err) { console.warn(err); }
+            });
         });
         for (const id of drawn.keys()) drawn.delete(id);
     }
@@ -269,6 +286,17 @@
                 if (items.length) return items;
             }
             return null;
+        },
+        // Pieces of the section holding this location (a tapped spot or a selection), starting there.
+        async at(location, maxLen) {
+            let spinePos;
+            try { spinePos = new ePub.CFI(location).spinePos; } catch { return speech.fromHere(maxLen); }
+            let contents = contentsFor(spinePos);
+            if (!contents) { await rendition.display(location); contents = contentsFor(spinePos); }
+            if (!contents) return { items: [], index: 0 };
+            const items = sectionItems(contents, maxLen);
+            let index = items.findIndex(it => { try { return cfi.compare(it.endCfi, location) > 0; } catch { return false; } });
+            return { items, index: Math.max(0, index) };
         },
         isVisible: item => visible(item.startCfi) || visible(item.endCfi),
         async show(item) {

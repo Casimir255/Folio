@@ -94,6 +94,16 @@ document.addEventListener('mouseup', e => {
     }, 10);
 });
 
+// While listen mode is open, tapping a line of text reads from there.
+viewer.addEventListener('click', e => {
+    if (!window.folioListen?.isOpen() || e.detail > 1) return;
+    const sel = window.getSelection();
+    if (sel && !sel.isCollapsed) return;
+    const span = e.target.closest?.('.textLayer span');
+    if (!span?.textContent.trim()) return;
+    window.folioListen.startAt({ location: `page:${page}`, quote: span.textContent });
+});
+
 let resizeTimer;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 150); });
 
@@ -119,6 +129,15 @@ const speech = {
             if (items.length) { await go(n); return items; }
         }
         return null;
+    },
+    async at(location, maxLen, quote) {
+        const n = parsePage(location) ?? page;
+        if (n !== page) await go(n);
+        const items = await pageItems(n, maxLen);
+        const norm = t => t.replace(/\s+/g, ' ').trim().toLowerCase();
+        const needle = norm(quote ?? '').slice(0, 30);
+        const index = needle ? items.findIndex(it => norm(it.text).includes(needle)) : 0;
+        return { items, index: Math.max(0, index) };
     },
     isVisible: item => item.page === page,
     async show(item) { if (item.page !== page) await go(item.page); },

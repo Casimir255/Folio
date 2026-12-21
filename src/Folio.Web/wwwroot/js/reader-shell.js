@@ -316,6 +316,7 @@ window.FolioReader = (() => {
                 <button data-act="note">Note</button>
                 ${word ? '<button data-act="define">Define</button>' : ''}
                 <button data-act="copy">Copy</button>
+                ${adapter.speech ? '<button data-act="listen" title="Read aloud from here">🎧 Listen</button>' : ''}
             </div>
             <div class="pop-extra"></div>`;
         place(rect);
@@ -330,6 +331,7 @@ window.FolioReader = (() => {
                 <span class="sep"></span>
                 <button data-act="note">${annotation.note ? 'Edit note' : 'Note'}</button>
                 <button data-act="copy">Copy</button>
+                ${adapter.speech ? '<button data-act="listen" title="Read aloud from here">🎧</button>' : ''}
                 <button data-act="delete" class="danger">Delete</button>
             </div>
             ${annotation.note ? `<div class="pop-note">${esc(annotation.note)}</div>` : ''}
@@ -399,6 +401,12 @@ window.FolioReader = (() => {
             const text = p.annotation?.quote ?? p.quote;
             try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Could not copy'); }
             hidePop();
+        } else if (b.dataset.act === 'listen') {
+            const location = p.annotation?.location ?? p.location;
+            const quote = p.annotation?.quote ?? p.quote;
+            adapter.clearSelection?.();
+            hidePop();
+            window.folioListen?.startAt({ location, quote });
         } else if (b.dataset.act === 'delete') {
             await deleteAnnotation(p.annotation.id);
             hidePop();

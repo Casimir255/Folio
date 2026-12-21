@@ -380,6 +380,10 @@ window.FolioSpeechText = (() => {
     // ---------- controls ----------
     function openBar() {
         bar.hidden = false;
+        if (!localStorage.getItem('folio.listen.tipShown')) {
+            FolioReader.toast('Tip: tap any sentence to start reading from there.');
+            localStorage.setItem('folio.listen.tipShown', '1');
+        }
         FolioReader.closePanels();
         reflect();
         loadServerVoices();
@@ -447,6 +451,21 @@ window.FolioSpeechText = (() => {
         loadServerVoices();
     });
 
-    // For tests and debugging.
-    window.folioListen = { state: () => ({ playing, index, count: items.length, voice: prefs.voice, rate: audio.playbackRate, item: items[index]?.text ?? null }) };
+    // Start reading at a tapped or selected spot: { location, quote }.
+    async function startAt(target) {
+        if (!adapter?.speech || !target?.location) return;
+        if (bar.hidden) openBar();
+        await loadServerVoices();
+        if (voiceSelect.disabled) { setStatus('No voices: set up Kokoro on the admin page, or use a browser with built-in voices.'); return; }
+        stopSound();
+        playing = true;
+        reflect();
+        setMedia();
+        const here = await ownMove(() => adapter.speech.at(target.location, MAX_LEN, target.quote));
+        items = here.items; index = here.index;
+        loop(run);
+    }
+
+    // Used by the readers (tap to listen) and by tests.
+    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, rate: audio.playbackRate, item: items[index]?.text ?? null }) };
 })();
