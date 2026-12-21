@@ -167,6 +167,54 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
 .listen-controls select option, .listen-controls select optgroup { color: #1d1d1f; }
 .listen-play { background: var(--accent) !important; color: #fff; border-radius: 50%; min-width: 42px; font-size: .95rem; }
 #listen-btn[aria-pressed="true"] { background: var(--chrome); }
+.listen-play.loading { position: relative; color: transparent; }
+.listen-play.loading::after {
+    content: ""; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: listen-spin .8s linear infinite;
+}
+@keyframes listen-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .listen-play.loading::after { animation-duration: 2.4s; } }
+
+/* character voices */
+.speaker-chip {
+    border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--accent);
+    font: inherit; font-size: .72rem; font-weight: 600; padding: .05rem .55rem; margin-bottom: .15rem; cursor: pointer;
+}
+.speaker-chip.unknown { color: var(--muted); font-style: italic; }
+.speaker-menu {
+    position: fixed; z-index: 30; bottom: 70px; left: .75rem; width: min(280px, calc(100vw - 1.5rem));
+    max-height: 50vh; overflow: auto; background: var(--chrome); border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.2); padding: .35rem;
+}
+.speaker-menu[hidden] { display: none; }
+.speaker-menu-head { font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: .3rem .5rem; }
+.speaker-menu button[role="menuitem"] {
+    display: block; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; font: inherit;
+    font-size: .85rem; padding: .4rem .5rem; border-radius: 6px; cursor: pointer;
+}
+.speaker-menu button[role="menuitem"]:hover { background: rgba(127,127,127,.12); }
+.speaker-menu button.current { font-weight: 700; color: var(--accent); }
+.speaker-new { display: flex; gap: .3rem; padding: .35rem .25rem .15rem; }
+.speaker-new input, .cast-search {
+    flex: 1; min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
+    color: inherit; font: inherit; font-size: .85rem; padding: 0 .5rem;
+}
+.speaker-new button { border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: .8rem; padding: 0 .6rem; }
+.cast-panel #cast-body { padding: 0 1rem .5rem; }
+.cast-toggle { display: flex; gap: .5rem; align-items: center; font-weight: 600; padding: .25rem 0; }
+.cast-note { font-size: .78rem; color: var(--muted); margin: .4rem 0; }
+.cast-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: .5rem; align-items: center; padding: .25rem 0; }
+.cast-name { overflow: hidden; text-overflow: ellipsis; font-size: .88rem; }
+.cast-name small { display: block; font-size: .7rem; }
+.cast-row select {
+    height: 32px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit;
+    font: inherit; font-size: .78rem; padding: 0 .3rem;
+}
+.cast-row select option, .cast-row select optgroup { color: #1d1d1f; }
+.cast-panel .panel-head { padding-left: 0; padding-right: 0; }
+.cast-search { width: 100%; margin: .1rem 0 .35rem; display: block; }
+.cast-more { margin: .25rem 0; }
+.cast-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
 @media (max-width: 600px) {
     .listen-bar { gap: .35rem; }
     .listen-controls { width: 100%; flex-wrap: nowrap; }
@@ -176,3 +224,8 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
     #listen-sleep { display: none; }
     .reader-bar .icon-btn { min-width: 34px; }
 }
+.cast-btn {
+    border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit;
+    font-size: .8rem; padding: .3rem .65rem; cursor: pointer;
+}
+.cast-btn:disabled { opacity: .5; cursor: default; }
