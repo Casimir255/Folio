@@ -285,7 +285,10 @@ window.FolioVoices = (() => {
         return buf;
     }
     /** Applies an effect and volume to an audio element (volume above 1 and effects need Web Audio). */
+    // Your volume for listening (0 to 1, saved with your defaults); styles and moods are relative to it.
+    const masterVolume = () => { const v = Number(defaults?.volume); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1; };
     function applyEffect(audioEl, effect = 'none', volume = 1) {
+        volume *= masterVolume();
         let g = graphs.get(audioEl);
         if (!g && effect === 'none' && volume <= 1) { audioEl.volume = Math.max(0, volume); return; }
         if (!g) {
@@ -336,7 +339,7 @@ window.FolioVoices = (() => {
         }
         if (!synth) return false;
         const u = new SpeechSynthesisUtterance(text);
-        u.volume = Math.min(1, style?.volume ?? 1);
+        u.volume = Math.min(1, (style?.volume ?? 1) * masterVolume());
         const v = deviceVoices().find(x => x.voiceURI === voice.slice(2));
         if (v) { u.voice = v; u.lang = v.lang; }
         u.rate = Math.min(rate, 3);
@@ -664,6 +667,7 @@ window.FolioVoices = (() => {
 
     return {
         getAi, attachAi, moodFor, moodsOn,
+        masterVolume,
         sample, stopSample, styled, styleFor, mixVoice, rateFor, pronounce, applyEffect,
         server, options, deviceVoices, fillSelect, labelOf,
         getDefaults, setDefaults, defaults: () => defaults ?? {},

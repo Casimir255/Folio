@@ -158,7 +158,7 @@ window.FolioSpeechText = (() => {
                     const u = new SpeechSynthesisUtterance(parts[i]);
                     if (voice) { u.voice = voice; u.lang = voice.lang; }
                     u.rate = Math.min(FolioVoices.rateFor(prefs.speed, style), 3);
-                    u.volume = Math.min(1, style?.volume ?? 1);
+                    u.volume = Math.min(1, (style?.volume ?? 1) * FolioVoices.masterVolume());
                     u.onend = () => { i++; onProgress(i / parts.length); next(); };
                     u.onerror = e => {
                         if (stopped || e.error === 'interrupted' || e.error === 'canceled') return;
@@ -294,6 +294,7 @@ window.FolioSpeechText = (() => {
         server = await FolioVoices.server();
         const d = await FolioVoices.getDefaults();
         if (d.speed) { prefs.speed = clampSpeed(d.speed); showSpeed(); audio.playbackRate = prefs.speed; }
+        if (d.volume != null) { prefs.volume = Math.min(1, Math.max(0, Number(d.volume) || 0)); showVolume(); }
         await loadCast();
         await fillVoices();
     }
@@ -491,6 +492,45 @@ window.FolioSpeechText = (() => {
     $('listen-prev').addEventListener('click', () => skip(-1));
     $('listen-next').addEventListener('click', () => skip(1));
 
+    // Volume: 0 to 100%, saved with your defaults. Styled text and moods are louder or softer relative to it.
+    const volumeBtn = $('listen-volume'), volumePop = $('volume-pop'), volumeRange = $('listen-volume-range');
+    let unmuted = 1;
+    function showVolume() {
+        const v = prefs.volume ?? 1;
+        volumeRange.value = String(v);
+        $('listen-volume-label').textContent = `${Math.round(v * 100)}%`;
+        volumeBtn.textContent = v === 0 ? '🔇' : v < 0.5 ? '🔉' : '🔊';
+        volumeBtn.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
+        $('listen-mute').textContent = v === 0 ? 'Unmute' : 'Mute';
+    }
+    let volumeRestart;
+    async function setVolume(v) {
+        prefs.volume = Math.min(1, Math.max(0, Math.round(Number(v) * 100) / 100));
+        showVolume();
+        savePrefs();
+        await FolioVoices.setDefaults({ volume: prefs.volume });
+        const style = styleOf(items[index]);
+        FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
+        clearTimeout(volumeRestart);
+        if (playing && engineFor(currentVoice ?? prefs.voice) === device) volumeRestart = setTimeout(restartCurrent, 350);
+    }
+    prefs.volume ??= 1;
+    FolioVoices.getDefaults().then(d => { if (d.volume == null && prefs.volume !== 1) FolioVoices.setDefaults({ volume: prefs.volume }); });
+    showVolume();
+    volumeRange.addEventListener('input', () => setVolume(volumeRange.value));
+    $('listen-mute').addEventListener('click', e => {
+        e.stopPropagation();
+        if (prefs.volume > 0) { unmuted = prefs.volume; setVolume(0); } else setVolume(unmuted || 1);
+    });
+    volumeBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        volumePop.hidden = !volumePop.hidden;
+        volumeBtn.setAttribute('aria-expanded', String(!volumePop.hidden));
+        if (!volumePop.hidden) { speedPop.hidden = true; volumeRange.focus(); }
+    });
+    volumePop.addEventListener('click', e => e.stopPropagation());
+    document.addEventListener('click', () => { if (!volumePop.hidden) { volumePop.hidden = true; volumeBtn.setAttribute('aria-expanded', 'false'); } });
+
     // Speed: 0.5× to 3× in 0.05× steps, with −/+ buttons and a slider.
     const speedRange = $('listen-speed-range'), speedPop = $('speed-pop');
     function clampSpeed(v) { const n = Math.round(Number(v) * 20) / 20; return Number.isFinite(n) ? Math.min(3, Math.max(0.5, n)) : 1; }
@@ -687,5 +727,5 @@ window.FolioSpeechText = (() => {
     });
 
     // Used by the readers (tap to listen) and by tests.
-    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, currentVoice, loading: playBtn.classList.contains('loading'), kind: items[index]?.kind ?? null, style: items[index]?.style ?? null, speaker: items[index] ? speakerOf(items[index]) : null, cast, rate: audio.playbackRate, item: items[index]?.text ?? null }) };
+    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, currentVoice, loading: playBtn.classList.contains('loading'), kind: items[index]?.kind ?? null, style: items[index]?.style ?? null, speaker: items[index] ? speakerOf(items[index]) : null, cast, rate: audio.playbackRate, volume: audio.volume, item: items[index]?.text ?? null }) };
 })();

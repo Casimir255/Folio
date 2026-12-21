@@ -289,3 +289,10 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
 .cast-ai { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .2rem; }
 .pron-suggest { margin: .3rem 0 .5rem; }
 .pron-suggest .pron-row span { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) {
+    .volume-pop { left: auto; right: -40px; transform: none; width: 200px; }
+}
+/* On a phone the narrator is picked in 🎭; the bar keeps play, speed and volume. */
+@media (max-width: 480px) {
+    #listen-voice { display: none; }
+}
