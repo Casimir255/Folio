@@ -1,3 +1,4 @@
+using Folio.Web.Domain;
 using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
@@ -17,20 +18,21 @@ public class BookStorage
         Directory.CreateDirectory(_covers);
     }
 
-    public string BookPath(Guid id) => Path.Combine(_books, $"{id:N}.epub");
+    public string BookPath(Guid id, BookFormat format) =>
+        Path.Combine(_books, $"{id:N}.{format.ToString().ToLowerInvariant()}");
+
     public string CoverPath(Guid id) => Path.Combine(_covers, $"{id:N}");
 
-    public async Task SaveBookAsync(Guid id, string tempFile, CancellationToken ct)
-    {
-        await Task.Run(() => File.Move(tempFile, BookPath(id), overwrite: true), ct);
-    }
+    public Task SaveBookAsync(Guid id, BookFormat format, string tempFile, CancellationToken ct) =>
+        Task.Run(() => File.Move(tempFile, BookPath(id, format), overwrite: true), ct);
 
     public Task SaveCoverAsync(Guid id, byte[] bytes, CancellationToken ct) =>
         File.WriteAllBytesAsync(CoverPath(id), bytes, ct);
 
     public void Delete(Guid id)
     {
-        File.Delete(BookPath(id));
+        foreach (var format in Enum.GetValues<BookFormat>())
+            File.Delete(BookPath(id, format));
         File.Delete(CoverPath(id));
     }
 }

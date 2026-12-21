@@ -22,8 +22,27 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
 builder.Services.AddSingleton<BookStorage>();
-builder.Services.AddSingleton<EpubMetadataReader>();
+builder.Services.AddSingleton<IFormatHandler, EpubHandler>();
+builder.Services.AddSingleton<IFormatHandler, PdfHandler>();
+builder.Services.AddSingleton<IFormatHandler, CbzHandler>();
+builder.Services.AddSingleton<FormatRegistry>();
+builder.Services.AddScoped<SearchIndex>();
+builder.Services.AddHostedService<SearchBackfillService>();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<OpenLibraryClient>(c =>
+{
+    c.BaseAddress = new Uri("https://openlibrary.org/");
+    c.Timeout = TimeSpan.FromSeconds(15);
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("Folio/1.0 (self-hosted ebook library)");
+});
+builder.Services.AddHttpClient<DictionaryClient>(c =>
+{
+    c.BaseAddress = new Uri("https://api.dictionaryapi.dev/");
+    c.Timeout = TimeSpan.FromSeconds(10);
+});
 builder.Services.AddScoped<BookImportService>();
+builder.Services.AddScoped<Library>();
+builder.Services.AddScoped<ShelfQueries>();
 
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
@@ -69,7 +88,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorPages().WithStaticAssets();
 app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
-app.MapBookApi();
+app.MapFolioApi();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 app.Run();

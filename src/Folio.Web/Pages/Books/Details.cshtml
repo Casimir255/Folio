@@ -1,0 +1,138 @@
+@page "/books/{id:guid}"
+@model Folio.Web.Pages.Books.DetailsModel
+@{
+    var b = Model.Book;
+    ViewData["Title"] = b.Title;
+    ViewData["Nav"] = "library";
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<nav class="crumbs"><a href="/">Library</a> /</nav>
+
+<div class="details" data-book="@b.Id" data-format="@b.Format">
+    <div class="details-cover">
+        <div class="cover-frame">
+            @if (b.HasCover) { <img id="cover-img" src="/api/books/@b.Id/cover?v=@DateTime.UtcNow.Ticks" alt="Cover of @b.Title" /> }
+            else { <div class="cover-placeholder" data-pdf-cover="@(b.Format == BookFormat.Pdf ? b.Id : null)"><span>@b.Title</span><small>@b.Authors</small></div> }
+        </div>
+        <a class="btn btn-primary w-100 mt-3" href="/read/@b.Id">@(b.Percent > 0 && b.Percent < 0.99 ? $"Continue · {Math.Round(b.Percent * 100)}%" : "Read")</a>
+        <label class="btn btn-light w-100 mt-2 mb-0">Change cover<input type="file" id="cover-input" accept="image/jpeg,image/png,image/webp" hidden /></label>
+        <a class="btn btn-light w-100 mt-2" href="/api/books/@b.Id/file">Download @b.Format.ToString().ToUpperInvariant()</a>
+    </div>
+
+    <div class="details-body">
+        <div class="view-mode">
+            <h1 class="details-title">@b.Title</h1>
+            <div class="details-author">@(b.Authors ?? "Unknown author")</div>
+            @if (b.Series is not null) { <div class="details-series"><a href="/?q=@Uri.EscapeDataString(b.Series)&sort=Series">@b.SeriesLabel</a></div> }
+            <div class="stars" data-rating="@(b.Rating ?? 0)" role="radiogroup" aria-label="Rating">
+                @for (var i = 1; i <= 5; i++) { <button type="button" data-star="@i" aria-label="@i star@(i > 1 ? "s" : "")" class="@(i <= (b.Rating ?? 0) ? "on" : "")">★</button> }
+            </div>
+            <dl class="facts">
+                @if (b.PublishedYear is not null) { <dt>Published</dt><dd>@b.PublishedYear</dd> }
+                @if (b.Publisher is not null) { <dt>Publisher</dt><dd>@b.Publisher</dd> }
+                @if (b.PageCount is not null) { <dt>Length</dt><dd>@(b.Format == BookFormat.Epub ? "about " : "")@b.PageCount pages</dd> }
+                @if (b.Isbn is not null) { <dt>ISBN</dt><dd>@b.Isbn</dd> }
+                @if (b.Language is not null) { <dt>Language</dt><dd>@b.Language</dd> }
+                <dt>Added</dt><dd>@b.AddedAt.ToString("MMM d, yyyy", inv)</dd>
+            </dl>
+            @if (b.Description is not null) { <p class="description">@b.Description</p> }
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <button class="btn btn-light btn-sm" data-edit>Edit details</button>
+                <button class="btn btn-light btn-sm" data-lookup>Find details and cover online</button>
+                <button class="btn btn-light btn-sm text-danger" data-delete="@b.Id" data-title="@b.Title">Remove from library</button>
+            </div>
+        </div>
+
+        <form class="edit-mode" id="edit-form" hidden>
+            <div class="row g-2">
+                <div class="col-12"><label class="form-label">Title<input class="form-control" name="title" value="@b.Title" required /></label></div>
+                <div class="col-12"><label class="form-label">Authors <span class="text-muted">(comma separated)</span><input class="form-control" name="authors" value="@b.Authors" /></label></div>
+                <div class="col-8"><label class="form-label">Series<input class="form-control" name="series" value="@b.Series" list="series-list" /></label></div>
+                <div class="col-4"><label class="form-label">Number<input class="form-control" name="seriesIndex" type="number" step="0.1" min="0" value="@b.SeriesIndex?.ToString(inv)" /></label></div>
+                <div class="col-4"><label class="form-label">Year<input class="form-control" name="publishedYear" type="number" value="@b.PublishedYear" /></label></div>
+                <div class="col-8"><label class="form-label">Publisher<input class="form-control" name="publisher" value="@b.Publisher" /></label></div>
+                <div class="col-6"><label class="form-label">ISBN<input class="form-control" name="isbn" value="@b.Isbn" /></label></div>
+                <div class="col-6"><label class="form-label">Language<input class="form-control" name="language" value="@b.Language" /></label></div>
+                <div class="col-12"><label class="form-label">Description<textarea class="form-control" name="description" rows="6">@b.Description</textarea></label></div>
+            </div>
+            <datalist id="series-list">@foreach (var s in Model.AllSeries) { <option value="@s"></option> }</datalist>
+            <div class="d-flex gap-2 mt-2">
+                <button class="btn btn-primary" type="submit">Save</button>
+                <button class="btn btn-light" type="button" data-cancel>Cancel</button>
+            </div>
+        </form>
+
+        <section class="mt-4">
+            <h2 class="h6 section-label">Tags</h2>
+            <div class="tags" id="tags">
+                @foreach (var t in b.Tags) { <span class="tag" data-tag="@t"><a href="/?tag=@Uri.EscapeDataString(t)">@t</a><button aria-label="Remove tag @t">×</button></span> }
+                <input id="tag-input" list="tag-list" placeholder="Add a tag…" maxlength="60" />
+                <datalist id="tag-list">@foreach (var t in Model.AllTags) { <option value="@t"></option> }</datalist>
+            </div>
+        </section>
+
+        <section class="mt-4">
+            <h2 class="h6 section-label">Shelves</h2>
+            @if (Model.AllShelves.Count == 0)
+            {
+                <p class="text-muted small">No shelves yet. <a href="/shelves">Make one</a>.</p>
+            }
+            <div class="shelf-chips">
+                @foreach (var s in Model.AllShelves)
+                {
+                    <label class="shelf-chip wood-@s.Wood"><input type="checkbox" data-shelf-toggle="@s.Id" data-book="@b.Id" checked="@b.ShelfIds.Contains(s.Id)" /><span>@s.Name</span></label>
+                }
+            </div>
+        </section>
+
+        <section class="mt-4">
+            <div class="d-flex align-items-center gap-2">
+                <h2 class="h6 section-label m-0">Highlights and notes <span class="count">@Model.Annotations.Count</span></h2>
+                @if (Model.Annotations.Count > 0) { <a class="ms-auto small" href="/api/books/@b.Id/annotations.md">Export as Markdown</a> }
+            </div>
+            @if (Model.Annotations.Count == 0)
+            {
+                <p class="text-muted small mt-2">Select text while reading to highlight it or add a note. Bookmarks show up here too.</p>
+            }
+            <ul class="annotations">
+                @foreach (var a in Model.Annotations)
+                {
+                    <li class="annotation hl-@a.Color" data-annotation="@a.Id">
+                        <div class="annotation-meta">
+                            @(a.Kind == AnnotationKind.Bookmark ? "🔖 Bookmark" : a.Kind == AnnotationKind.Note ? "✎ Note" : "Highlight")
+                            · @(a.Chapter ?? "") · @Math.Round(a.Percent * 100)%
+                            <a class="ms-auto" href="/read/@b.Id?at=@Uri.EscapeDataString(a.Location)">Open</a>
+                            <button class="link-btn text-danger" data-delete-annotation="@a.Id">Delete</button>
+                        </div>
+                        @if (a.Quote is not null) { <blockquote>@a.Quote</blockquote> }
+                        @if (a.Note is not null) { <p class="annotation-note">@a.Note</p> }
+                    </li>
+                }
+            </ul>
+        </section>
+    </div>
+</div>
+
+<dialog id="lookup" class="folio-dialog wide">
+    <h2 class="h5">Find details online</h2>
+    <p class="small text-muted">Searches Open Library. Pick the right edition to fill in missing details and the cover.</p>
+    <form id="lookup-form" class="row g-2">
+        <div class="col-5"><input class="form-control" name="title" value="@b.Title" placeholder="Title" /></div>
+        <div class="col-4"><input class="form-control" name="author" value="@b.Authors" placeholder="Author" /></div>
+        <div class="col-3"><input class="form-control" name="isbn" value="@b.Isbn" placeholder="ISBN" /></div>
+        <div class="col-12 d-flex gap-3 align-items-center">
+            <button class="btn btn-primary btn-sm" type="submit">Search</button>
+            <label class="small"><input type="checkbox" id="lookup-cover" checked /> Use its cover</label>
+            <label class="small"><input type="checkbox" id="lookup-desc" checked /> Use its description</label>
+        </div>
+    </form>
+    <div id="lookup-results" class="lookup-results"></div>
+    <div class="d-flex justify-content-end mt-3"><button class="btn btn-light" data-close>Close</button></div>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/library.js" asp-append-version="true"></script>
+    <script src="~/js/book.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
+}

@@ -1,0 +1,49 @@
+@page
+@model NotesModel
+@{
+    ViewData["Title"] = "Notes";
+    ViewData["Nav"] = "notes";
+}
+<div class="library-toolbar">
+    <h1 class="h3 m-0">Highlights and notes <span class="count">@Model.Groups.Sum(g => g.Items.Count)</span></h1>
+    @if (Model.Groups.Count > 0) { <a class="btn btn-light" href="/api/annotations.md">Export all as Markdown</a> }
+</div>
+
+@if (Model.Groups.Count == 0)
+{
+    <div class="empty">
+        <div class="empty-mark">✎</div>
+        <h2 class="h5">Nothing highlighted yet</h2>
+        <p class="text-muted">While reading, select some text to highlight it, add a note, or look up a word. Use the 🔖 button to bookmark a page.</p>
+    </div>
+}
+
+@foreach (var g in Model.Groups)
+{
+    <section class="notes-book">
+        <a class="notes-cover" href="/books/@g.BookId">
+            @if (g.HasCover) { <img loading="lazy" src="/api/books/@g.BookId/cover" alt="" /> }
+            else { <div class="cover-placeholder small">@g.Title</div> }
+        </a>
+        <div class="flex-grow-1 min-w-0">
+            <div class="d-flex align-items-baseline gap-2">
+                <a class="notes-title" href="/books/@g.BookId">@g.Title</a>
+                <span class="text-muted small">@g.Authors</span>
+                <a class="ms-auto small" href="/api/books/@g.BookId/annotations.md">Export</a>
+            </div>
+            <ul class="annotations">
+                @foreach (var a in g.Items)
+                {
+                    <li class="annotation hl-@a.Color">
+                        <div class="annotation-meta">
+                            @(a.Kind == AnnotationKind.Bookmark ? "🔖 Bookmark" : a.Kind == AnnotationKind.Note ? "✎ Note" : "Highlight") · @(a.Chapter ?? "") · @Math.Round(a.Percent * 100)%
+                            <a class="ms-auto" href="/read/@g.BookId?at=@Uri.EscapeDataString(a.Location)">Open</a>
+                        </div>
+                        @if (a.Quote is not null) { <blockquote>@a.Quote</blockquote> }
+                        @if (a.Note is not null) { <p class="annotation-note">@a.Note</p> }
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+}

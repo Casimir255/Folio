@@ -4,6 +4,7 @@
 @{
     Layout = null;
     var csrf = Antiforgery.GetAndStoreTokens(HttpContext).RequestToken;
+    var format = Model.Format.ToString().ToLowerInvariant();
 }
 <!DOCTYPE html>
 <html lang="en">
@@ -14,53 +15,112 @@
     <title>@Model.Title · Folio</title>
     <link rel="stylesheet" href="~/css/reader.css" asp-append-version="true" />
 </head>
-<body class="theme-light" data-book-id="@Model.BookId">
+<body class="theme-light format-@format" data-book-id="@Model.BookId" data-format="@format" data-at="@Model.At" data-q="@Model.Q">
     <header class="reader-bar" id="reader-bar">
-        <a class="icon-btn" href="/" title="Back to library" aria-label="Back to library">←</a>
-        <button class="icon-btn" id="toc-btn" title="Contents" aria-label="Contents" aria-expanded="false">☰</button>
+        <a class="icon-btn" href="/books/@Model.BookId" title="Back to book" aria-label="Back to book">←</a>
+        <button class="icon-btn" data-panel="toc-panel" title="Contents" aria-label="Contents">☰</button>
+        <button class="icon-btn" data-panel="search-panel" title="Search in book" aria-label="Search in book" @(Model.Format == Folio.Web.Domain.BookFormat.Cbz ? "hidden" : "")>⌕</button>
         <div class="reader-title">
             <div class="t">@Model.Title</div>
             <div class="a" id="chapter-label">@Model.Authors</div>
         </div>
-        <button class="icon-btn" id="settings-btn" title="Display settings" aria-label="Display settings" aria-expanded="false">Aa</button>
+        <button class="icon-btn" id="bookmark-btn" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false">🔖</button>
+        <button class="icon-btn" data-panel="notes-panel" title="Highlights and notes" aria-label="Highlights and notes">✎</button>
+        <button class="icon-btn" data-panel="settings-panel" title="Display settings" aria-label="Display settings">Aa</button>
     </header>
 
-    <aside class="panel toc-panel" id="toc-panel" hidden>
+    <aside class="panel left" id="toc-panel" hidden>
         <div class="panel-head">Contents</div>
         <nav id="toc"></nav>
     </aside>
 
-    <aside class="panel settings-panel" id="settings-panel" hidden>
+    <aside class="panel left wide" id="search-panel" hidden>
+        <div class="panel-head">Search in this book</div>
+        <form id="search-form" class="panel-search"><input type="search" id="search-input" placeholder="Find words or a &quot;phrase&quot;" /></form>
+        <div id="search-results" class="panel-list"></div>
+    </aside>
+
+    <aside class="panel right wide" id="notes-panel" hidden>
+        <div class="panel-head d-flex">Highlights, notes and bookmarks <a class="ms-auto" href="/api/books/@Model.BookId/annotations.md">Export</a></div>
+        <div id="notes-list" class="panel-list"></div>
+    </aside>
+
+    <aside class="panel right" id="settings-panel" hidden>
         <div class="panel-head">Display</div>
-        <div class="setting">
-            <span>Text size</span>
-            <div class="seg">
-                <button data-font="-1" aria-label="Smaller text">A−</button>
-                <output id="font-size">100%</output>
-                <button data-font="1" aria-label="Larger text">A+</button>
-            </div>
-        </div>
         <div class="setting">
             <span>Theme</span>
             <div class="seg">
-                <button data-theme="light">Light</button>
-                <button data-theme="sepia">Sepia</button>
-                <button data-theme="dark">Dark</button>
+                <button data-set="theme" data-value="light">Light</button>
+                <button data-set="theme" data-value="sepia">Sepia</button>
+                <button data-set="theme" data-value="dark">Dark</button>
             </div>
         </div>
-        <div class="setting">
-            <span>Layout</span>
+        <div class="setting" data-for="epub">
+            <span>Text size</span>
             <div class="seg">
-                <button data-flow="paginated">Pages</button>
-                <button data-flow="scrolled-doc">Scroll</button>
+                <button data-step="fontSize" data-value="-10" aria-label="Smaller text">A−</button>
+                <output data-show="fontSize" data-suffix="%">100%</output>
+                <button data-step="fontSize" data-value="10" aria-label="Larger text">A+</button>
             </div>
         </div>
-        <div class="setting">
+        <div class="setting" data-for="epub">
+            <span>Line spacing</span>
+            <div class="seg">
+                <button data-set="lineHeight" data-value="1.4">Tight</button>
+                <button data-set="lineHeight" data-value="1.6">Normal</button>
+                <button data-set="lineHeight" data-value="1.9">Airy</button>
+            </div>
+        </div>
+        <div class="setting" data-for="epub">
             <span>Font</span>
             <div class="seg">
-                <button data-family="publisher">Book</button>
-                <button data-family="serif">Serif</button>
-                <button data-family="sans">Sans</button>
+                <button data-set="family" data-value="publisher">Book</button>
+                <button data-set="family" data-value="serif">Serif</button>
+                <button data-set="family" data-value="sans">Sans</button>
+                <button data-set="family" data-value="dyslexic">Readable</button>
+            </div>
+        </div>
+        <div class="setting" data-for="epub">
+            <span>Layout</span>
+            <div class="seg">
+                <button data-set="flow" data-value="paginated">Pages</button>
+                <button data-set="flow" data-value="scrolled-doc">Scroll</button>
+            </div>
+        </div>
+        <div class="setting" data-for="pdf">
+            <span>Zoom</span>
+            <div class="seg">
+                <button data-set="pdfFit" data-value="page">Fit page</button>
+                <button data-set="pdfFit" data-value="width">Fit width</button>
+            </div>
+        </div>
+        <div class="setting" data-for="pdf">
+            <span>Size</span>
+            <div class="seg">
+                <button data-step="pdfZoom" data-value="-10" aria-label="Zoom out">−</button>
+                <output data-show="pdfZoom" data-suffix="%">100%</output>
+                <button data-step="pdfZoom" data-value="10" aria-label="Zoom in">+</button>
+            </div>
+        </div>
+        <div class="setting" data-for="cbz">
+            <span>Fit</span>
+            <div class="seg">
+                <button data-set="cbzFit" data-value="height">Height</button>
+                <button data-set="cbzFit" data-value="width">Width</button>
+            </div>
+        </div>
+        <div class="setting" data-for="cbz">
+            <span>Pages</span>
+            <div class="seg">
+                <button data-set="cbzSpread" data-value="single">One</button>
+                <button data-set="cbzSpread" data-value="double">Two</button>
+            </div>
+        </div>
+        <div class="setting" data-for="cbz">
+            <span>Direction</span>
+            <div class="seg">
+                <button data-set="cbzDir" data-value="ltr">Left → right</button>
+                <button data-set="cbzDir" data-value="rtl">Manga</button>
             </div>
         </div>
     </aside>
@@ -77,9 +137,24 @@
         <span id="percent">0%</span>
     </footer>
 
+    <div class="selection-pop" id="selection-pop" hidden></div>
+    <div class="toast" id="toast" hidden></div>
+
     <script src="~/js/site.js" asp-append-version="true"></script>
-    <script src="~/lib/jszip/jszip.min.js"></script>
-    <script src="~/lib/epubjs/epub.min.js"></script>
-    <script src="~/js/reader.js" asp-append-version="true"></script>
+    <script src="~/js/reader-shell.js" asp-append-version="true"></script>
+    @if (Model.Format == Folio.Web.Domain.BookFormat.Epub)
+    {
+        <script src="~/lib/jszip/jszip.min.js"></script>
+        <script src="~/lib/epubjs/epub.min.js"></script>
+        <script src="~/js/reader-epub.js" asp-append-version="true"></script>
+    }
+    else if (Model.Format == Folio.Web.Domain.BookFormat.Pdf)
+    {
+        <script type="module" src="~/js/reader-pdf.js" asp-append-version="true"></script>
+    }
+    else
+    {
+        <script src="~/js/reader-cbz.js" asp-append-version="true"></script>
+    }
 </body>
 </html>

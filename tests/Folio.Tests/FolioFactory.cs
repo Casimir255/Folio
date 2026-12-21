@@ -1,24 +1,41 @@
+using Folio.Web.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Folio.Tests;
 
-/// <summary>Runs the app against a throwaway data folder.</summary>
+/// <summary>Runs the app against a throwaway data folder, with outside web services faked.</summary>
 public class FolioFactory : WebApplicationFactory<Program>
 {
     public string DataPath { get; } = Path.Combine(Path.GetTempPath(), "folio-tests-" + Guid.NewGuid().ToString("N"));
     public bool AllowRegistration { get; init; }
+
+    /// <summary>Answers requests to Open Library and the dictionary instead of the real services.</summary>
+    public Func<HttpRequestMessage, HttpResponseMessage> Web { get; init; } = _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("Folio:DataPath", DataPath);
         builder.UseSetting("Folio:AllowRegistration", AllowRegistration.ToString());
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddHttpClient<OpenLibraryClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
+            services.AddHttpClient<DictionaryClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
+        });
     }
 
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
         try { Directory.Delete(DataPath, recursive: true); } catch { }
+    }
+
+    private class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(respond(request));
     }
 }

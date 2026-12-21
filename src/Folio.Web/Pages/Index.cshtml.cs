@@ -1,22 +1,49 @@
-using System.Security.Claims;
 using Folio.Web.Api;
-using Folio.Web.Data;
+using Folio.Web.Services;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Pages;
 
-public class IndexModel(ApplicationDbContext db) : PageModel
+public class IndexModel(Library library, ShelfQueries shelves) : PageModel
 {
+    [BindProperty(SupportsGet = true)] public string? View { get; set; }
+    [BindProperty(SupportsGet = true)] public LibrarySort Sort { get; set; } = LibrarySort.Added;
+    [BindProperty(SupportsGet = true)] public ReadStatus? Status { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Tag { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Q { get; set; }
+
     public List<BookDto> Books { get; private set; } = [];
+    public int Total { get; private set; }
     public BookDto? ContinueReading { get; private set; }
+    public List<(string Name, int Count)> Tags { get; private set; } = [];
+    public List<ShelfDto> AllShelves { get; private set; } = [];
+    public bool ShelfView => View == "shelf";
 
     public async Task OnGetAsync()
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-        Books = await BookEndpoints.Project(db.Books.Where(b => b.OwnerId == userId).OrderByDescending(b => b.AddedAt), userId)
-            .ToListAsync();
-        ContinueReading = Books.Where(b => b.LastReadAt != null && b.Percent < 0.995)
-            .OrderByDescending(b => b.LastReadAt).FirstOrDefault();
+        var userId = User.UserId();
+        var all = await library.ListAsync(userId);
+        Total = all.Count;
+        Books = await library.ListAsync(userId, Q, Tag, Status, Sort);
+        ContinueReading = all.Where(b => b.Status == ReadStatus.Reading).OrderByDescending(b => b.LastReadAt).FirstOrDefault();
+        Tags = await library.TagsAsync(userId);
+        AllShelves = await shelves.ListAsync(userId);
+    }
+
+    public string Link(string? view = null, LibrarySort? sort = null, ReadStatus? status = null, bool clearStatus = false,
+        string? tag = null, bool clearTag = false)
+    {
+        var q = new Dictionary<string, string?>
+        {
+            ["view"] = view ?? View,
+            ["sort"] = (sort ?? Sort) == LibrarySort.Added ? null : (sort ?? Sort).ToString(),
+            ["status"] = clearStatus ? null : (status ?? Status)?.ToString(),
+            ["tag"] = clearTag ? null : tag ?? Tag,
+            ["q"] = Q,
+        };
+        var parts = q.Where(kv => !string.IsNullOrEmpty(kv.Value)).Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value!)}");
+        var s = string.Join('&', parts);
+        return s.Length == 0 ? "/" : "/?" + s;
     }
 }

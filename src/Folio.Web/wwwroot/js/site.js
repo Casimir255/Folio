@@ -15,3 +15,13 @@ window.folio = {
         return res;
     }
 };
+
+// Add to / remove from a shelf with a checkbox (library menu and book page).
+document.addEventListener('change', async e => {
+    const box = e.target.closest('[data-shelf-toggle]');
+    if (!box) return;
+    const res = await folio.api(`/api/shelves/${box.dataset.shelfToggle}/books/${box.dataset.book}`, { method: box.checked ? 'PUT' : 'DELETE' });
+    if (!res.ok) box.checked = !box.checked;
+});
+
+document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));

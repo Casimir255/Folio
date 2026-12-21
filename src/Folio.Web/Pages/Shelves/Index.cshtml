@@ -1,0 +1,70 @@
+@page
+@model Folio.Web.Pages.Shelves.IndexModel
+@using Folio.Web.Pages.Shared
+@{
+    ViewData["Title"] = "Shelves";
+    ViewData["Nav"] = "shelves";
+}
+
+<div class="library-toolbar">
+    <div>
+        <h1 class="h3 m-0">Shelves</h1>
+        <p class="text-muted small m-0">Drag a book onto any shelf to add it there. Drag within a shelf to rearrange.</p>
+    </div>
+    <button class="btn btn-primary" data-new-shelf>New shelf</button>
+</div>
+
+<div id="shelf-list">
+@foreach (var (shelf, books) in Model.MyShelves)
+{
+    <section class="shelf-section" data-shelf-section="@shelf.Id">
+        <header class="shelf-head">
+            <span class="drag-handle" title="Drag to reorder shelves" draggable="true">⋮⋮</span>
+            <a class="shelf-name" href="/shelves/@shelf.Id">@shelf.Name</a>
+            <span class="count">@books.Count @(books.Count == 1 ? "book" : "books")</span>
+            @if (shelf.Description is not null) { <span class="shelf-desc">@shelf.Description</span> }
+            <a class="ms-auto small" href="/shelves/@shelf.Id">Open shelf →</a>
+        </header>
+        <partial name="_Bookcase" model='new BookcaseModel(books, shelf.Wood, shelf.Id, shelf.Sort == ShelfSort.Manual, EmptyText: "Empty. Drag books here, or open the shelf to add some.")' />
+    </section>
+}
+</div>
+
+@if (Model.MyShelves.Count == 0)
+{
+    <div class="empty pt-3 pb-4">
+        <div class="empty-mark">▥</div>
+        <h2 class="h5">Make your first shelf</h2>
+        <p class="text-muted">Group books any way you like: "Favorites", "Sci-fi", "To read this summer", "Book club"…</p>
+        <button class="btn btn-primary" data-new-shelf>New shelf</button>
+    </div>
+}
+
+@if (Model.Reading.Count > 0)
+{
+    <section class="shelf-section auto">
+        <header class="shelf-head"><span class="shelf-name">Currently reading</span><span class="count">@Model.Reading.Count</span><span class="auto-badge">Automatic</span></header>
+        <partial name="_Bookcase" model='new BookcaseModel(Model.Reading, "maple")' />
+    </section>
+}
+@if (Model.Finished.Count > 0)
+{
+    <section class="shelf-section auto">
+        <header class="shelf-head"><span class="shelf-name">Finished</span><span class="count">@Model.Finished.Count</span><span class="auto-badge">Automatic</span></header>
+        <partial name="_Bookcase" model='new BookcaseModel(Model.Finished, "maple")' />
+    </section>
+}
+@if (Model.Unshelved.Count > 0 && Model.MyShelves.Count > 0)
+{
+    <section class="shelf-section auto">
+        <header class="shelf-head"><span class="shelf-name">Not on a shelf yet</span><span class="count">@Model.Unshelved.Count</span><span class="auto-badge">Automatic</span></header>
+        <partial name="_Bookcase" model='new BookcaseModel(Model.Unshelved, "white")' />
+    </section>
+}
+
+<partial name="_ShelfDialog" />
+
+@section Scripts {
+    <script src="~/js/bookcase.js" asp-append-version="true"></script>
+    <script src="~/js/shelves.js" asp-append-version="true"></script>
+}

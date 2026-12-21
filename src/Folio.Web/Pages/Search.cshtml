@@ -1,0 +1,50 @@
+@page
+@model SearchModel
+@{
+    ViewData["Title"] = "Search";
+    ViewData["Nav"] = "search";
+}
+<form method="get" class="search-hero">
+    <input class="form-control form-control-lg" name="q" value="@Model.Q" type="search" placeholder="Search the text of every book" autofocus />
+    <p class="small text-muted mt-1">Every word must appear. Use "quotes" for an exact phrase.</p>
+</form>
+
+@if (!string.IsNullOrWhiteSpace(Model.Q))
+{
+    @if (Model.TitleMatches.Count > 0)
+    {
+        <h2 class="h6 section-label mt-4">Titles, authors and tags</h2>
+        <div class="title-matches">
+            @foreach (var b in Model.TitleMatches.Take(12))
+            {
+                <a class="title-match" href="/books/@b.Id">
+                    <span class="picker-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover" alt="" /> }</span>
+                    <span><strong>@b.Title</strong><br /><span class="small text-muted">@b.Authors</span></span>
+                </a>
+            }
+        </div>
+    }
+
+    <h2 class="h6 section-label mt-4">Inside books</h2>
+    @if (Model.Results.Count == 0)
+    {
+        <p class="text-muted">No passages found for “@Model.Q”.</p>
+    }
+    @foreach (var r in Model.Results)
+    {
+        <section class="search-book">
+            <a class="search-book-title" href="/books/@r.Book.Id">@r.Book.Title</a> <span class="text-muted small">@r.Book.Authors</span>
+            <ul class="search-hits">
+                @foreach (var h in r.Hits)
+                {
+                    <li>
+                        <a href="/read/@r.Book.Id?at=@Uri.EscapeDataString(h.Href)&q=@Uri.EscapeDataString(Model.Q)">
+                            <span class="hit-chapter">@h.Chapter</span>
+                            <span class="hit-snippet">@Html.Raw(h.SnippetHtml)</span>
+                        </a>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+}

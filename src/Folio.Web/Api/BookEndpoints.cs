@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Claims;
 using Folio.Web.Data;
 using Folio.Web.Domain;
@@ -6,59 +7,48 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Api;
 
-public record BookDto(
-    Guid Id, string Title, string? Authors, string? Description, string? Publisher, string? Language,
-    long FileSize, bool HasCover, DateTimeOffset AddedAt, double Percent, DateTimeOffset? LastReadAt);
-
 public record ProgressDto(string? Location, double Percent, DateTimeOffset? UpdatedAt);
+
+/// <summary>Fields to change on a book. Null means "leave as is"; an empty string clears a text field.</summary>
+public record BookUpdate(
+    string? Title, string? Authors, string? Description, string? Publisher, string? Language,
+    string? Series, double? SeriesIndex, bool? ClearSeriesIndex, string? Isbn, int? PublishedYear, int? Rating,
+    List<string>? Tags);
+
+public record ApplyMetadata(
+    string? Key, string? Title, string? Authors, int? Year, string? Isbn, string? Publisher,
+    long? CoverId, List<string>? Subjects, bool Description = true, bool Cover = true);
 
 public static class BookEndpoints
 {
-    public static RouteGroupBuilder MapBookApi(this IEndpointRouteBuilder app)
+    public static void MapBookApi(this IEndpointRouteBuilder app)
     {
-        var api = app.MapGroup("/api/books")
-            .RequireAuthorization(AuthSetup.ApiPolicy)
-            .AddEndpointFilter<CookieAntiforgeryFilter>();
+        var api = app.MapApi("/api/books");
 
         api.MapGet("/", ListAsync);
-        api.MapGet("/{id:guid}", GetAsync);
-        api.MapPost("/", UploadAsync).DisableAntiforgery(); // validated by CookieAntiforgeryFilter instead
+        api.MapGet("/{id:guid}", async (Guid id, ClaimsPrincipal user, Library library) =>
+            await library.GetAsync(user.UserId(), id) is { } b ? Results.Ok(b) : Results.NotFound());
+        api.MapPost("/", UploadAsync);
+        api.MapPatch("/{id:guid}", UpdateAsync);
         api.MapDelete("/{id:guid}", DeleteAsync);
         api.MapGet("/{id:guid}/file", FileAsync);
         api.MapGet("/{id:guid}/cover", CoverAsync);
+        api.MapPut("/{id:guid}/cover", PutCoverAsync);
+        api.MapGet("/{id:guid}/pages", PageCountAsync);
+        api.MapGet("/{id:guid}/pages/{n:int}", PageAsync);
         api.MapGet("/{id:guid}/progress", GetProgressAsync);
         api.MapPut("/{id:guid}/progress", PutProgressAsync);
-        return api;
+        api.MapGet("/{id:guid}/search", async (Guid id, string q, ClaimsPrincipal user, SearchIndex index) =>
+            Results.Ok(await index.SearchAsync(user.UserId(), q, 100, id)));
+        api.MapPost("/{id:guid}/metadata", ApplyMetadataAsync);
     }
 
-    private static string UserId(ClaimsPrincipal user) =>
-        user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("No user id.");
+    private static async Task<Book?> Owned(ApplicationDbContext db, ClaimsPrincipal user, Guid id) =>
+        await db.Books.FirstOrDefaultAsync(b => b.Id == id && b.OwnerId == user.UserId());
 
-    public static IQueryable<BookDto> Project(IQueryable<Book> books, string userId) =>
-        books.Select(b => new BookDto(
-            b.Id, b.Title, b.Authors, b.Description, b.Publisher, b.Language, b.FileSize,
-            b.CoverContentType != null, b.AddedAt,
-            b.Progress.Where(p => p.UserId == userId).Select(p => p.Percent).FirstOrDefault(),
-            b.Progress.Where(p => p.UserId == userId).Select(p => (DateTimeOffset?)p.UpdatedAt).FirstOrDefault()));
-
-    private static async Task<IResult> ListAsync(ClaimsPrincipal user, ApplicationDbContext db, string? q)
-    {
-        var userId = UserId(user);
-        var books = db.Books.Where(b => b.OwnerId == userId);
-        if (!string.IsNullOrWhiteSpace(q))
-        {
-            var term = $"%{q.Trim()}%";
-            books = books.Where(b => EF.Functions.Like(b.Title, term) || EF.Functions.Like(b.Authors!, term));
-        }
-        return Results.Ok(await Project(books.OrderByDescending(b => b.AddedAt), userId).ToListAsync());
-    }
-
-    private static async Task<IResult> GetAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db)
-    {
-        var userId = UserId(user);
-        var book = await Project(db.Books.Where(b => b.Id == id && b.OwnerId == userId), userId).FirstOrDefaultAsync();
-        return book is null ? Results.NotFound() : Results.Ok(book);
-    }
+    private static async Task<IResult> ListAsync(ClaimsPrincipal user, Library library,
+        string? q, string? tag, ReadStatus? status, LibrarySort? sort, bool? desc) =>
+        Results.Ok(await library.ListAsync(user.UserId(), q, tag, status, sort ?? LibrarySort.Added, desc ?? false));
 
     private static async Task<IResult> UploadAsync(HttpRequest request, ClaimsPrincipal user, BookImportService importer, CancellationToken ct)
     {
@@ -69,48 +59,136 @@ public static class BookEndpoints
         if (form.Files.Count == 0)
             return Results.BadRequest(new { error = "No files were sent." });
 
-        var userId = UserId(user);
         var results = new List<ImportResult>();
         foreach (var file in form.Files)
         {
             await using var stream = file.OpenReadStream();
-            results.Add(await importer.ImportAsync(userId, stream, file.FileName, ct));
+            results.Add(await importer.ImportAsync(user.UserId(), stream, file.FileName, ct));
         }
         return Results.Ok(results);
     }
 
-    private static async Task<IResult> DeleteAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage)
+    private static string? Field(string? value, int max) =>
+        value is null ? null : Text.Truncate(value.Trim(), max);
+
+    private static async Task<IResult> UpdateAsync(Guid id, BookUpdate body, ClaimsPrincipal user, ApplicationDbContext db, Library library)
     {
-        var userId = UserId(user);
-        var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && b.OwnerId == userId);
+        var book = await db.Books.Include(b => b.Tags).FirstOrDefaultAsync(b => b.Id == id && b.OwnerId == user.UserId());
+        if (book is null) return Results.NotFound();
+
+        if (body.Title is not null)
+        {
+            if (string.IsNullOrWhiteSpace(body.Title)) return Results.BadRequest(new { error = "Title can't be empty." });
+            book.Title = Field(body.Title, 500)!;
+            book.SortTitle = Text.SortTitle(book.Title);
+        }
+        if (body.Authors is not null) book.Authors = Text.Clean(Field(body.Authors, 500));
+        if (body.Description is not null) book.Description = Text.Clean(Field(body.Description, 8000));
+        if (body.Publisher is not null) book.Publisher = Text.Clean(Field(body.Publisher, 300));
+        if (body.Language is not null) book.Language = Text.Clean(Field(body.Language, 20));
+        if (body.Series is not null) book.Series = Text.Clean(Field(body.Series, 300));
+        if (body.SeriesIndex is not null) book.SeriesIndex = body.SeriesIndex;
+        if (body.ClearSeriesIndex == true) book.SeriesIndex = null;
+        if (body.Isbn is not null) book.Isbn = Text.Clean(Field(body.Isbn, 20));
+        if (body.PublishedYear is not null) book.PublishedYear = body.PublishedYear is > 0 and < 3000 ? body.PublishedYear : null;
+        if (body.Rating is not null) book.Rating = body.Rating is >= 1 and <= 5 ? body.Rating : null;
+        if (body.Tags is not null) SetTags(book, body.Tags);
+
+        await db.SaveChangesAsync();
+        return Results.Ok(await library.GetAsync(user.UserId(), id));
+    }
+
+    public static void SetTags(Book book, IEnumerable<string> tags)
+    {
+        var wanted = tags.Select(t => Text.Truncate(t.Trim(), 60)!).Where(t => t.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase).Take(50).ToList();
+        book.Tags.RemoveAll(t => !wanted.Contains(t.Name, StringComparer.OrdinalIgnoreCase));
+        foreach (var t in wanted.Where(t => !book.Tags.Any(x => x.Name.Equals(t, StringComparison.OrdinalIgnoreCase))))
+            book.Tags.Add(new BookTag { BookId = book.Id, Name = t });
+    }
+
+    private static async Task<IResult> DeleteAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, SearchIndex search)
+    {
+        var book = await Owned(db, user, id);
         if (book is null) return Results.NotFound();
         db.Books.Remove(book);
         await db.SaveChangesAsync();
+        await search.RemoveAsync(id);
         storage.Delete(id);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> FileAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage)
+    private static async Task<IResult> FileAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, FormatRegistry formats)
     {
-        var userId = UserId(user);
-        var book = await db.Books.Where(b => b.Id == id && b.OwnerId == userId).Select(b => new { b.FileName }).FirstOrDefaultAsync();
-        var path = storage.BookPath(id);
-        if (book is null || !File.Exists(path)) return Results.NotFound();
-        return Results.File(path, "application/epub+zip", book.FileName, enableRangeProcessing: true);
+        var book = await Owned(db, user, id);
+        if (book is null) return Results.NotFound();
+        var path = storage.BookPath(id, book.Format);
+        if (!File.Exists(path)) return Results.NotFound();
+        return Results.File(path, formats.For(book.Format).ContentType, book.FileName, enableRangeProcessing: true);
     }
 
-    private static async Task<IResult> CoverAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage)
+    private static async Task<IResult> CoverAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
     {
-        var userId = UserId(user);
-        var type = await db.Books.Where(b => b.Id == id && b.OwnerId == userId).Select(b => b.CoverContentType).FirstOrDefaultAsync();
+        var type = await db.Books.Where(b => b.Id == id && b.OwnerId == user.UserId()).Select(b => b.CoverContentType).FirstOrDefaultAsync();
         var path = storage.CoverPath(id);
         if (type is null || !File.Exists(path)) return Results.NotFound();
-        return Results.File(path, type);
+        http.Response.Headers.CacheControl = "private, max-age=300";
+        return Results.File(path, type, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: false);
+    }
+
+    private static readonly string[] CoverTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+    /// <summary>Replace the cover. Send the image as the request body with an image content type.</summary>
+    private static async Task<IResult> PutCoverAsync(Guid id, HttpRequest request, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, CancellationToken ct)
+    {
+        var book = await Owned(db, user, id);
+        if (book is null) return Results.NotFound();
+        var type = request.ContentType?.Split(';')[0].Trim().ToLowerInvariant();
+        if (type is null || !CoverTypes.Contains(type))
+            return Results.BadRequest(new { error = "Send a JPEG, PNG, WebP or GIF image." });
+
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int read;
+        while ((read = await request.Body.ReadAsync(buffer, ct)) > 0)
+        {
+            ms.Write(buffer, 0, read);
+            if (ms.Length > 10 * 1024 * 1024) return Results.BadRequest(new { error = "Cover images must be under 10 MB." });
+        }
+        if (ms.Length == 0) return Results.BadRequest(new { error = "The image is empty." });
+
+        await storage.SaveCoverAsync(id, ms.ToArray(), ct);
+        book.CoverContentType = type;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> PageCountAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage)
+    {
+        var book = await Owned(db, user, id);
+        if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
+        using var zip = ZipFile.OpenRead(storage.BookPath(id, book.Format));
+        return Results.Ok(new { count = CbzHandler.Pages(zip).Count });
+    }
+
+    /// <summary>One page image of a comic, numbered from 1.</summary>
+    private static async Task<IResult> PageAsync(Guid id, int n, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
+    {
+        var book = await Owned(db, user, id);
+        if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
+        using var zip = ZipFile.OpenRead(storage.BookPath(id, book.Format));
+        var pages = CbzHandler.Pages(zip);
+        if (n < 1 || n > pages.Count) return Results.NotFound();
+        var entry = pages[n - 1];
+        using var ms = new MemoryStream();
+        await using (var s = entry.Open()) await s.CopyToAsync(ms);
+        http.Response.Headers.CacheControl = "private, max-age=86400";
+        return Results.Bytes(ms.ToArray(), CbzHandler.ImageContentType(entry.FullName));
     }
 
     private static async Task<IResult> GetProgressAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db)
     {
-        var userId = UserId(user);
+        var userId = user.UserId();
         if (!await db.Books.AnyAsync(b => b.Id == id && b.OwnerId == userId)) return Results.NotFound();
         var p = await db.ReadingProgress.FirstOrDefaultAsync(x => x.BookId == id && x.UserId == userId);
         return Results.Ok(p is null ? new ProgressDto(null, 0, null) : new ProgressDto(p.Location, p.Percent, p.UpdatedAt));
@@ -118,7 +196,7 @@ public static class BookEndpoints
 
     private static async Task<IResult> PutProgressAsync(Guid id, ProgressDto body, ClaimsPrincipal user, ApplicationDbContext db)
     {
-        var userId = UserId(user);
+        var userId = user.UserId();
         if (!await db.Books.AnyAsync(b => b.Id == id && b.OwnerId == userId)) return Results.NotFound();
         if (body.Location is { Length: > 2000 }) return Results.BadRequest(new { error = "Location is too long." });
 
@@ -133,5 +211,39 @@ public static class BookEndpoints
         p.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
         return Results.Ok(new ProgressDto(p.Location, p.Percent, p.UpdatedAt));
+    }
+
+    /// <summary>Applies a result picked from the Open Library search to a book.</summary>
+    private static async Task<IResult> ApplyMetadataAsync(Guid id, ApplyMetadata body, ClaimsPrincipal user,
+        ApplicationDbContext db, OpenLibraryClient openLibrary, BookStorage storage, Library library, CancellationToken ct)
+    {
+        var book = await db.Books.Include(b => b.Tags).FirstOrDefaultAsync(b => b.Id == id && b.OwnerId == user.UserId(), ct);
+        if (book is null) return Results.NotFound();
+
+        if (Text.Clean(body.Title) is { } title) { book.Title = Text.Truncate(title, 500)!; book.SortTitle = Text.SortTitle(book.Title); }
+        if (Text.Clean(body.Authors) is { } authors) book.Authors = Text.Truncate(authors, 500);
+        if (body.Year is > 0 and < 3000) book.PublishedYear = body.Year;
+        if (Text.Clean(body.Isbn) is { } isbn) book.Isbn = Text.Truncate(isbn, 20);
+        if (Text.Clean(body.Publisher) is { } publisher) book.Publisher = Text.Truncate(publisher, 300);
+        if (body.Subjects is { Count: > 0 } && book.Tags.Count == 0) SetTags(book, body.Subjects.Take(5));
+
+        string? warning = null;
+        try
+        {
+            if (body.Description && body.Key is not null && await openLibrary.DescriptionAsync(body.Key, ct) is { } description)
+                book.Description = Text.Truncate(description.Trim(), 8000);
+            if (body.Cover && body.CoverId is { } coverId && await openLibrary.CoverAsync(coverId, ct) is { } cover)
+            {
+                await storage.SaveCoverAsync(book.Id, cover, ct);
+                book.CoverContentType = "image/jpeg";
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            warning = "Open Library didn't answer, so the cover or description wasn't updated.";
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { book = await library.GetAsync(user.UserId(), id), warning });
     }
 }

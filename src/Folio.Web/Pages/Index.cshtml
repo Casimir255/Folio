@@ -1,32 +1,28 @@
 @page
 @model IndexModel
+@using Folio.Web.Pages.Shared
 @{
     ViewData["Title"] = "Library";
+    ViewData["Nav"] = "library";
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    string Pct(double p) => (p * 100).ToString("0.#", inv) + "%";
 }
 
-<div id="dropzone" class="dropzone-overlay" hidden>
-    <div>Drop EPUB files to add them</div>
-</div>
+<div id="dropzone" class="dropzone-overlay" hidden><div>Drop books to add them</div></div>
 
-@if (Model.ContinueReading is { } current)
+@if (Model.ContinueReading is { } current && Model.Q is null && Model.Status is null && Model.Tag is null)
 {
-    <section class="continue mb-4">
-        <a class="continue-card" asp-page="/Read" asp-route-id="@current.Id">
+    <section class="mb-4">
+        <a class="continue-card" href="/read/@current.Id">
             <div class="continue-cover">
-                @if (current.HasCover)
-                {
-                    <img src="/api/books/@current.Id/cover" alt="" />
-                }
-                else
-                {
-                    <div class="cover-placeholder small">@current.Title</div>
-                }
+                @if (current.HasCover) { <img src="/api/books/@current.Id/cover" alt="" /> }
+                else { <div class="cover-placeholder small">@current.Title</div> }
             </div>
             <div class="continue-body">
                 <div class="eyebrow">Continue reading</div>
                 <div class="continue-title">@current.Title</div>
                 <div class="text-muted">@current.Authors</div>
-                <div class="progress-line mt-2"><span style="width:@((current.Percent * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span></div>
+                <div class="progress-line mt-2"><span style="width:@Pct(current.Percent)"></span></div>
                 <div class="small text-muted mt-1">@((int)Math.Round(current.Percent * 100))% read</div>
             </div>
         </a>
@@ -34,57 +30,111 @@
 }
 
 <div class="library-toolbar">
-    <h1 class="h3 m-0">Your library <span class="count">@Model.Books.Count</span></h1>
+    <h1 class="h3 m-0">Library <span class="count">@(Model.Books.Count == Model.Total ? Model.Total : $"{Model.Books.Count} of {Model.Total}")</span></h1>
     <div class="library-actions">
-        <input id="search" type="search" class="form-control" placeholder="Search title or author" aria-label="Search" />
+        <form method="get" class="d-flex gap-2" role="search">
+            @if (Model.View is not null) { <input type="hidden" name="view" value="@Model.View" /> }
+            @if (Model.Sort != LibrarySort.Added) { <input type="hidden" name="sort" value="@Model.Sort" /> }
+            <input name="q" value="@Model.Q" type="search" class="form-control" placeholder="Filter by title, author, series, tag" aria-label="Filter" />
+        </form>
         <label class="btn btn-primary mb-0">
             Add books
-            <input id="file-input" type="file" accept=".epub,application/epub+zip" multiple hidden />
+            <input id="file-input" type="file" accept=".epub,.pdf,.cbz" multiple hidden />
         </label>
+    </div>
+</div>
+
+<div class="filters">
+    <div class="seg-links" role="group" aria-label="View">
+        <a class="@(!Model.ShelfView ? "active" : "")" href="@Model.Link(view: "grid")">▦ Covers</a>
+        <a class="@(Model.ShelfView ? "active" : "")" href="@Model.Link(view: "shelf")">▥ Bookcase</a>
+    </div>
+    <div class="seg-links" role="group" aria-label="Status">
+        <a class="@(Model.Status is null ? "active" : "")" href="@Model.Link(clearStatus: true)">All</a>
+        <a class="@(Model.Status == ReadStatus.Reading ? "active" : "")" href="@Model.Link(status: ReadStatus.Reading)">Reading</a>
+        <a class="@(Model.Status == ReadStatus.Unread ? "active" : "")" href="@Model.Link(status: ReadStatus.Unread)">Unread</a>
+        <a class="@(Model.Status == ReadStatus.Finished ? "active" : "")" href="@Model.Link(status: ReadStatus.Finished)">Finished</a>
+    </div>
+    <div class="d-flex gap-2 align-items-center ms-auto">
+        @if (Model.Tags.Count > 0)
+        {
+            <select class="form-select form-select-sm nav-select" aria-label="Tag">
+                <option value="@Model.Link(clearTag: true)">All tags</option>
+                @foreach (var t in Model.Tags)
+                {
+                    <option value="@Model.Link(tag: t.Name)" selected="@(string.Equals(Model.Tag, t.Name, StringComparison.OrdinalIgnoreCase))">@t.Name (@t.Count)</option>
+                }
+            </select>
+        }
+        <select class="form-select form-select-sm nav-select" aria-label="Sort">
+            @foreach (var (sort, label) in new[] { (LibrarySort.Added, "Recently added"), (LibrarySort.Recent, "Recently read"), (LibrarySort.Title, "Title"), (LibrarySort.Author, "Author"), (LibrarySort.Series, "Series"), (LibrarySort.Progress, "Progress"), (LibrarySort.Rating, "Rating") })
+            {
+                <option value="@Model.Link(sort: sort)" selected="@(Model.Sort == sort)">Sort: @label</option>
+            }
+        </select>
     </div>
 </div>
 
 <div id="upload-status" class="upload-status" hidden></div>
 
-@if (Model.Books.Count == 0)
+@if (Model.Total == 0)
 {
     <div class="empty">
         <div class="empty-mark">❦</div>
         <h2 class="h5">No books yet</h2>
-        <p class="text-muted">Click <strong>Add books</strong> or drop EPUB files anywhere on this page.</p>
+        <p class="text-muted">Click <strong>Add books</strong> or drop EPUB, PDF or CBZ files anywhere on this page.</p>
     </div>
+}
+else if (Model.Books.Count == 0)
+{
+    <p class="text-muted py-5 text-center">No books match. <a href="@Model.Link(clearStatus: true, clearTag: true)">Clear filters</a></p>
+}
+else if (Model.ShelfView)
+{
+    <partial name="_Bookcase" model='new BookcaseModel(Model.Books, "walnut")' />
 }
 else
 {
-    <div class="book-grid" id="book-grid">
+    <div class="book-grid">
         @foreach (var book in Model.Books)
         {
-            <article class="book" data-search="@($"{book.Title} {book.Authors}".ToLowerInvariant())">
-                <a class="book-cover" asp-page="/Read" asp-route-id="@book.Id" title="@book.Title">
-                    @if (book.HasCover)
-                    {
-                        <img loading="lazy" src="/api/books/@book.Id/cover" alt="Cover of @book.Title" />
-                    }
+            <article class="book">
+                <a class="book-cover" href="/read/@book.Id" title="Read @book.Title">
+                    @if (book.HasCover) { <img loading="lazy" src="/api/books/@book.Id/cover" alt="Cover of @book.Title" /> }
                     else
                     {
-                        <div class="cover-placeholder">
-                            <span>@book.Title</span>
-                            <small>@book.Authors</small>
+                        <div class="cover-placeholder" data-pdf-cover="@(book.Format == BookFormat.Pdf ? book.Id : null)">
+                            <span>@book.Title</span><small>@book.Authors</small>
                         </div>
                     }
-                    @if (book.Percent > 0)
-                    {
-                        <div class="progress-line on-cover"><span style="width:@((book.Percent * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span></div>
-                    }
+                    @if (book.Format != BookFormat.Epub) { <span class="format-badge">@book.Format.ToString().ToUpperInvariant()</span> }
+                    @if (book.Percent > 0) { <div class="progress-line on-cover"><span style="width:@Pct(book.Percent)"></span></div> }
                 </a>
-                <div class="book-meta">
+                <a class="book-meta" href="/books/@book.Id">
                     <div class="book-title" title="@book.Title">@book.Title</div>
                     <div class="book-author">@(book.Authors ?? "Unknown author")</div>
-                </div>
+                    @if (book.Series is not null) { <div class="book-series">@book.SeriesLabel</div> }
+                </a>
                 <div class="dropdown book-menu">
-                    <button class="btn btn-sm btn-light" data-bs-toggle="dropdown" aria-label="More actions">⋯</button>
+                    <button class="btn btn-sm btn-light" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-label="More actions">⋯</button>
                     <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="/api/books/@book.Id/file">Download EPUB</a></li>
+                        <li><a class="dropdown-item" href="/books/@book.Id">Details and notes</a></li>
+                        @if (Model.AllShelves.Count > 0)
+                        {
+                            <li><hr class="dropdown-divider"></li>
+                            <li><h6 class="dropdown-header">On shelves</h6></li>
+                            @foreach (var s in Model.AllShelves)
+                            {
+                                <li>
+                                    <label class="dropdown-item d-flex gap-2">
+                                        <input type="checkbox" class="form-check-input" data-shelf-toggle="@s.Id" data-book="@book.Id" checked="@book.ShelfIds.Contains(s.Id)" />
+                                        @s.Name
+                                    </label>
+                                </li>
+                            }
+                        }
+                        <li><hr class="dropdown-divider"></li>
+                        <li><a class="dropdown-item" href="/api/books/@book.Id/file">Download</a></li>
                         <li><button class="dropdown-item text-danger" data-delete="@book.Id" data-title="@book.Title">Remove from library</button></li>
                     </ul>
                 </div>
@@ -94,5 +144,7 @@ else
 }
 
 @section Scripts {
+    <script src="~/js/bookcase.js" asp-append-version="true"></script>
     <script src="~/js/library.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
 }

@@ -8,6 +8,10 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 {
     public DbSet<Book> Books => Set<Book>();
     public DbSet<ReadingProgress> ReadingProgress => Set<ReadingProgress>();
+    public DbSet<BookTag> BookTags => Set<BookTag>();
+    public DbSet<Shelf> Shelves => Set<Shelf>();
+    public DbSet<ShelfBook> ShelfBooks => Set<ShelfBook>();
+    public DbSet<Annotation> Annotations => Set<Annotation>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -21,15 +25,64 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(x => x.Authors).HasMaxLength(500);
             b.Property(x => x.FileName).HasMaxLength(260);
             b.Property(x => x.Sha256).HasMaxLength(64);
-            // SQLite cannot order by DateTimeOffset natively; store as ticks.
-            b.Property(x => x.AddedAt).HasConversion(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
+            b.Property(x => x.AddedAt).HasConversion(Ticks);
+            b.Property(x => x.IndexedAt).HasConversion(NullableTicks);
+            b.Property(x => x.Format).HasConversion<string>().HasMaxLength(10);
+            b.Property(x => x.Series).HasMaxLength(300);
+            b.Property(x => x.SortTitle).HasMaxLength(500);
+            b.Property(x => x.Isbn).HasMaxLength(20);
+        });
+
+        builder.Entity<BookTag>(t =>
+        {
+            t.HasKey(x => new { x.BookId, x.Name });
+            t.Property(x => x.Name).HasMaxLength(60);
+            t.HasOne(x => x.Book).WithMany(b => b.Tags).HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Shelf>(s =>
+        {
+            s.HasIndex(x => new { x.OwnerId, x.Position });
+            s.Property(x => x.Name).HasMaxLength(100);
+            s.Property(x => x.Description).HasMaxLength(1000);
+            s.Property(x => x.Wood).HasMaxLength(20);
+            s.Property(x => x.Sort).HasConversion<string>().HasMaxLength(20);
+            s.Property(x => x.CreatedAt).HasConversion(Ticks);
+        });
+
+        builder.Entity<ShelfBook>(sb =>
+        {
+            sb.HasKey(x => new { x.ShelfId, x.BookId });
+            sb.HasOne(x => x.Shelf).WithMany(s => s.Books).HasForeignKey(x => x.ShelfId).OnDelete(DeleteBehavior.Cascade);
+            sb.HasOne(x => x.Book).WithMany(b => b.Shelves).HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
+            sb.Property(x => x.AddedAt).HasConversion(Ticks);
+        });
+
+        builder.Entity<Annotation>(a =>
+        {
+            a.HasIndex(x => new { x.UserId, x.BookId });
+            a.HasOne(x => x.Book).WithMany(b => b.Annotations).HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
+            a.Property(x => x.Kind).HasConversion<string>().HasMaxLength(10);
+            a.Property(x => x.Location).HasMaxLength(2000);
+            a.Property(x => x.Quote).HasMaxLength(4000);
+            a.Property(x => x.Note).HasMaxLength(8000);
+            a.Property(x => x.Color).HasMaxLength(10);
+            a.Property(x => x.Chapter).HasMaxLength(300);
+            a.Property(x => x.CreatedAt).HasConversion(Ticks);
+            a.Property(x => x.UpdatedAt).HasConversion(Ticks);
         });
 
         builder.Entity<ReadingProgress>(p =>
         {
             p.HasKey(x => new { x.UserId, x.BookId });
             p.HasOne(x => x.Book).WithMany(b => b.Progress).HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
-            p.Property(x => x.UpdatedAt).HasConversion(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
+            p.Property(x => x.UpdatedAt).HasConversion(Ticks);
         });
     }
+
+    // SQLite cannot order or compare DateTimeOffset natively, so store UTC ticks.
+    private static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset, long> Ticks =
+        new(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero));
+    private static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset?, long?> NullableTicks =
+        new(v => v.HasValue ? v.Value.UtcTicks : null, v => v.HasValue ? new DateTimeOffset(v.Value, TimeSpan.Zero) : null);
 }

@@ -19,6 +19,18 @@
             <a class="brand" asp-area="" asp-page="/Index">
                 <span class="brand-mark" aria-hidden="true">❦</span> Folio
             </a>
+            @if (User.Identity?.IsAuthenticated == true)
+            {
+                var nav = ViewData["Nav"] as string;
+                <nav class="main-nav">
+                    <a class="@(nav == "library" ? "active" : "")" href="/">Library</a>
+                    <a class="@(nav == "shelves" ? "active" : "")" href="/shelves">Shelves</a>
+                    <a class="@(nav == "notes" ? "active" : "")" href="/notes">Notes</a>
+                </nav>
+                <form class="top-search" action="/search" method="get" role="search">
+                    <input name="q" type="search" placeholder="Search inside books" aria-label="Search inside books" value="@(nav == "search" ? Context.Request.Query["q"].ToString() : "")" />
+                </form>
+            }
             <partial name="_LoginPartial" />
         </div>
     </header>

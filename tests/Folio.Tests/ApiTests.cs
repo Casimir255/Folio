@@ -3,12 +3,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Folio.Web.Api;
+using Folio.Web.Services;
 
 namespace Folio.Tests;
 
 public class ApiTests
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
 
     private static async Task<HttpClient> SignedInClient(FolioFactory factory, string email = "reader@example.com")
     {
@@ -72,7 +73,7 @@ public class ApiTests
         var junk = await (await Upload(client, "not a zip"u8.ToArray())).Content.ReadFromJsonAsync<List<JsonElement>>(Json);
         Assert.Equal("Rejected", junk![0].GetProperty("status").GetString());
 
-        var pdf = await (await Upload(client, epub, "book.pdf")).Content.ReadFromJsonAsync<List<JsonElement>>(Json);
+        var pdf = await (await Upload(client, TestEpub.Create(), "book.pdf")).Content.ReadFromJsonAsync<List<JsonElement>>(Json);
         Assert.Equal("Rejected", pdf![0].GetProperty("status").GetString());
 
         Assert.Single((await client.GetFromJsonAsync<List<BookDto>>("/api/books", Json))!);

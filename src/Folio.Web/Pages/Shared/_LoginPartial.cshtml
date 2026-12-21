@@ -4,11 +4,20 @@
 <nav class="topbar-nav">
 @if (SignInManager.IsSignedIn(User))
 {
-    <a class="topbar-link" asp-area="" asp-page="/Index">Library</a>
-    <a class="topbar-link" asp-area="Identity" asp-page="/Account/Manage/Index" title="Account">@User.Identity?.Name</a>
-    <form class="d-inline" method="post" asp-area="Identity" asp-page="/Account/Logout" asp-route-returnUrl="@Url.Page("/Index", new { area = "" })">
-        <button type="submit" class="topbar-link btn btn-link p-0">Sign out</button>
-    </form>
+    <div class="dropdown">
+        <button class="topbar-link btn btn-link p-0 dropdown-toggle" data-bs-toggle="dropdown" aria-label="Account">@User.Identity?.Name?.Split('@')[0]</button>
+        <ul class="dropdown-menu dropdown-menu-end">
+            <li><span class="dropdown-item-text small text-muted">@User.Identity?.Name</span></li>
+            <li><a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/Index">Account settings</a></li>
+            <li><a class="dropdown-item" href="/api/annotations.md">Export all notes</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li>
+                <form method="post" asp-area="Identity" asp-page="/Account/Logout" asp-route-returnUrl="@Url.Page("/Index", new { area = "" })">
+                    <button type="submit" class="dropdown-item">Sign out</button>
+                </form>
+            </li>
+        </ul>
+    </div>
 }
 else
 {

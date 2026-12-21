@@ -1,0 +1,22 @@
+<dialog id="shelf-dialog" class="folio-dialog">
+    <form method="dialog" id="shelf-form">
+        <h2 class="h5" id="shelf-dialog-title">New shelf</h2>
+        <label class="form-label mt-2">Name
+            <input class="form-control" name="name" required maxlength="100" placeholder="e.g. Favorites" />
+        </label>
+        <label class="form-label">Description <span class="text-muted">(optional)</span>
+            <input class="form-control" name="description" maxlength="1000" />
+        </label>
+        <div class="form-label">Wood</div>
+        <div class="wood-picker">
+            @foreach (var w in ShelfEndpoints.Woods)
+            {
+                <label title="@w"><input type="radio" name="wood" value="@w" /><span class="swatch wood-@w"></span><span class="small">@w</span></label>
+            }
+        </div>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" value="cancel" data-close>Cancel</button>
+            <button type="submit" class="btn btn-primary" value="save">Save</button>
+        </div>
+    </form>
+</dialog>

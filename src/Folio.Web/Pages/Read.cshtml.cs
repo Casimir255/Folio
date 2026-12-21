@@ -1,5 +1,6 @@
-using System.Security.Claims;
+using Folio.Web.Api;
 using Folio.Web.Data;
+using Folio.Web.Domain;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.EntityFrameworkCore;
@@ -11,14 +12,20 @@ public class ReadModel(ApplicationDbContext db) : PageModel
     public Guid BookId { get; private set; }
     public string Title { get; private set; } = "";
     public string? Authors { get; private set; }
+    public BookFormat Format { get; private set; }
+
+    /// <summary>Where to open: a CFI, a chapter href, or "page:N". Overrides the saved position.</summary>
+    [BindProperty(SupportsGet = true)] public string? At { get; set; }
+    /// <summary>Search words to find and highlight after opening.</summary>
+    [BindProperty(SupportsGet = true)] public string? Q { get; set; }
 
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var userId = User.UserId();
         var book = await db.Books.Where(b => b.Id == id && b.OwnerId == userId)
-            .Select(b => new { b.Id, b.Title, b.Authors }).FirstOrDefaultAsync();
+            .Select(b => new { b.Id, b.Title, b.Authors, b.Format }).FirstOrDefaultAsync();
         if (book is null) return NotFound();
-        (BookId, Title, Authors) = (book.Id, book.Title, book.Authors);
+        (BookId, Title, Authors, Format) = (book.Id, book.Title, book.Authors, book.Format);
         return Page();
     }
 }

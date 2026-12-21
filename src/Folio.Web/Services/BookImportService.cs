@@ -14,18 +14,20 @@ public record ImportResult(string FileName, ImportStatus Status, Guid? BookId = 
 public class BookImportService(
     ApplicationDbContext db,
     BookStorage storage,
-    EpubMetadataReader reader,
+    FormatRegistry formats,
+    SearchIndex search,
     IOptions<FolioOptions> options,
     ILogger<BookImportService> logger)
 {
     public async Task<ImportResult> ImportAsync(string userId, Stream content, string fileName, CancellationToken ct = default)
     {
         fileName = Path.GetFileName(fileName);
-        if (!fileName.EndsWith(".epub", StringComparison.OrdinalIgnoreCase))
-            return new(fileName, ImportStatus.Rejected, Error: "Only .epub files are supported for now.");
+        var handler = formats.ForFileName(fileName);
+        if (handler is null)
+            return new(fileName, ImportStatus.Rejected, Error: $"Unsupported file type. Folio reads {formats.SupportedList}.");
 
         var maxBytes = (long)options.Value.MaxUploadMb * 1024 * 1024;
-        var temp = Path.Combine(Path.GetTempPath(), $"folio-{Guid.NewGuid():N}.epub");
+        var temp = Path.Combine(Path.GetTempPath(), $"folio-{Guid.NewGuid():N}.tmp");
         try
         {
             string hash;
@@ -52,12 +54,12 @@ public class BookImportService(
             if (existing is not null)
                 return new(fileName, ImportStatus.Duplicate, existing.Id, existing.Title, "Already in your library.");
 
-            EpubMetadata meta;
+            BookMetadata meta;
             try
             {
-                meta = await reader.ReadAsync(temp, Path.GetFileNameWithoutExtension(fileName));
+                meta = await handler.ReadMetadataAsync(temp, Path.GetFileNameWithoutExtension(fileName));
             }
-            catch (InvalidEpubException ex)
+            catch (InvalidBookException ex)
             {
                 logger.LogInformation(ex.InnerException, "Rejected {File}", fileName);
                 return new(fileName, ImportStatus.Rejected, Error: ex.Message);
@@ -66,7 +68,14 @@ public class BookImportService(
             var book = new Book
             {
                 OwnerId = userId,
+                Format = handler.Format,
                 Title = meta.Title,
+                SortTitle = Text.SortTitle(meta.Title),
+                Series = meta.Series,
+                SeriesIndex = meta.SeriesIndex,
+                Isbn = meta.Isbn,
+                PublishedYear = meta.PublishedYear,
+                PageCount = meta.PageCount,
                 Authors = meta.Authors,
                 Description = meta.Description,
                 Publisher = meta.Publisher,
@@ -77,7 +86,7 @@ public class BookImportService(
                 CoverContentType = meta.Cover is null ? null : meta.CoverContentType ?? "image/jpeg",
             };
 
-            await storage.SaveBookAsync(book.Id, temp, ct);
+            await storage.SaveBookAsync(book.Id, book.Format, temp, ct);
             if (meta.Cover is not null)
                 await storage.SaveCoverAsync(book.Id, meta.Cover, ct);
 
@@ -90,6 +99,16 @@ public class BookImportService(
             {
                 storage.Delete(book.Id);
                 throw;
+            }
+
+            try
+            {
+                await search.IndexAsync(book, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // The book is still usable; the background job will retry.
+                logger.LogWarning(ex, "Could not index {File} for search", fileName);
             }
 
             return new(fileName, ImportStatus.Added, book.Id, book.Title);

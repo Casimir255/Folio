@@ -1,0 +1,46 @@
+@model Folio.Web.Pages.Shared.BookcaseModel
+@using Folio.Web.Pages.Shared
+@{
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+<div class="bookcase wood-@Model.Wood @(Model.Covers ? "show-covers" : "")"
+     data-shelf-id="@Model.ShelfId" data-reorderable="@(Model.Reorderable ? "true" : "false")">
+    <div class="bookcase-inner">
+        @foreach (var b in Model.Books)
+        {
+            <div class="slot" draggable="true" data-id="@b.Id">
+                <a class="spine @(b.HasCover ? "has-cover" : "")" href="/books/@b.Id"
+                   data-id="@b.Id" data-title="@b.Title" data-authors="@b.Authors" data-series="@b.SeriesLabel"
+                   data-percent="@b.Percent.ToString("0.###", inv)" data-format="@b.Format" data-has-cover="@(b.HasCover ? "1" : "0")"
+                   style="--c:@BookcaseModel.Color(b);--w:@(BookcaseModel.Width(b))px;--h:@(BookcaseModel.Height(b))%"
+                   title="@b.Title@(b.Authors is null ? "" : " · " + b.Authors)">
+                    @if (Model.Covers && b.HasCover)
+                    {
+                        <img class="face" loading="lazy" src="/api/books/@b.Id/cover" alt="" />
+                    }
+                    else if (Model.Covers)
+                    {
+                        <span class="face face-blank"><span>@b.Title</span><small>@b.Authors</small></span>
+                    }
+                    else
+                    {
+                        <span class="spine-title">@b.Title</span>
+                        <span class="spine-author">@(Library.AuthorSortKey(b.Authors).Split(' ')[0].TrimStart('~'))</span>
+                    }
+                    @if (b.Status == ReadStatus.Reading)
+                    {
+                        <span class="ribbon" title="@((int)Math.Round(b.Percent * 100))% read"></span>
+                    }
+                    else if (b.Status == ReadStatus.Finished)
+                    {
+                        <span class="done" title="Finished">✓</span>
+                    }
+                </a>
+            </div>
+        }
+        @if (Model.Books.Count == 0)
+        {
+            <div class="bookcase-empty">@Model.EmptyText</div>
+        }
+    </div>
+</div>
