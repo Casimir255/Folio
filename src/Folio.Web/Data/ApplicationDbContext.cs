@@ -15,6 +15,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
     public DbSet<ReadingDay> ReadingDays => Set<ReadingDay>();
+    public DbSet<BookCast> BookCasts => Set<BookCast>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<ChapterSummary> ChapterSummaries => Set<ChapterSummary>();
     public DbSet<DismissedDuplicate> DismissedDuplicates => Set<DismissedDuplicate>();
@@ -111,6 +112,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             x.HasKey(c => new { c.BookId, c.Ordinal });
             x.HasOne(c => c.Book).WithMany().HasForeignKey(c => c.BookId).OnDelete(DeleteBehavior.Cascade);
             x.Property(c => c.CreatedAt).HasConversion(Ticks);
+        });
+        builder.Entity<BookCast>(x =>
+        {
+            x.HasKey(c => new { c.UserId, c.BookId });
+            x.HasOne(c => c.Book).WithMany().HasForeignKey(c => c.BookId).OnDelete(DeleteBehavior.Cascade);
+            x.Property(c => c.UpdatedAt).HasConversion(Ticks);
         });
         builder.Entity<DismissedDuplicate>(x => { x.HasKey(d => new { d.OwnerId, d.Key }); x.Property(d => d.Key).HasMaxLength(600); });
     }

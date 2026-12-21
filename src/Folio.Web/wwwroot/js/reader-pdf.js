@@ -118,7 +118,16 @@ async function pageItems(n, maxLen) {
         // Join hyphenated line breaks; otherwise a line break is a space.
         if (item.hasEOL) text = /[A-Za-z]-$/.test(text) ? text.slice(0, -1) : text + ' ';
     }
-    return FolioSpeechText.split(text, maxLen).map(piece => ({ text: piece.text, page: n }));
+    // The page as one paragraph: split into narration and dialogue, then sentence groups.
+    const para = { text, segments: FolioSpeakers.segment(text) };
+    FolioSpeakers.attribute([para]);
+    return para.segments.flatMap(seg => FolioSpeechText.split(text.slice(seg.start, seg.end), maxLen)
+        .map(piece => ({ text: piece.text, page: n, kind: seg.kind, speaker: seg.speaker ?? null, key: seg.key ?? null })));
+}
+
+async function pageText(n) {
+    const content = await (await pdf.getPage(n)).getTextContent();
+    return content.items.map(i => (i.str ?? '') + (i.hasEOL ? ' ' : '')).join('');
 }
 
 const speech = {
@@ -138,6 +147,16 @@ const speech = {
         const needle = norm(quote ?? '').slice(0, 30);
         const index = needle ? items.findIndex(it => norm(it.text).includes(needle)) : 0;
         return { items, index: Math.max(0, index) };
+    },
+    async scanSpeakers(onProgress) {
+        const tally = new Map();
+        for (let n = 1; n <= pdf.numPages; n++) {
+            const text = await pageText(n);
+            const para = { text, segments: FolioSpeakers.segment(text) };
+            FolioSpeakers.tally(FolioSpeakers.attribute([para]), tally);
+            onProgress?.(n / pdf.numPages);
+        }
+        return tally;
     },
     isVisible: item => item.page === page,
     async show(item) { if (item.page !== page) await go(item.page); },

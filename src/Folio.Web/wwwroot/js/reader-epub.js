@@ -230,26 +230,46 @@
         return r;
     }
 
+    // Pieces to speak: each paragraph is split into narration and dialogue (so a character's lines
+    // can have their own voice), then into sentence groups.
     function sectionItems(contents, maxLen) {
         const doc = contents.document;
+        const paras = paragraphs(doc).map(p => ({ ...p, segments: FolioSpeakers.segment(p.text) }));
+        FolioSpeakers.attribute(paras);
         const items = [];
-        for (const para of paragraphs(doc)) {
-            for (const piece of FolioSpeechText.split(para.text, maxLen)) {
-                try {
-                    const range = rangeFor(doc, para, piece.start, piece.end);
-                    const startRange = range.cloneRange(); startRange.collapse(true);
-                    const endRange = range.cloneRange(); endRange.collapse(false);
-                    items.push({
-                        text: piece.text,
-                        cfi: contents.cfiFromRange(range),
-                        startCfi: contents.cfiFromRange(startRange),
-                        endCfi: contents.cfiFromRange(endRange),
-                        section: contents.sectionIndex,
-                    });
-                } catch (e) { console.warn('Skipped a passage', e); }
+        for (const para of paras) {
+            for (const seg of para.segments) {
+                const segText = para.text.slice(seg.start, seg.end);
+                for (const piece of FolioSpeechText.split(segText, maxLen)) {
+                    try {
+                        const range = rangeFor(doc, para, seg.start + piece.start, seg.start + piece.end);
+                        const startRange = range.cloneRange(); startRange.collapse(true);
+                        const endRange = range.cloneRange(); endRange.collapse(false);
+                        items.push({
+                            text: piece.text,
+                            kind: seg.kind, speaker: seg.speaker ?? null, key: seg.key ?? null,
+                            cfi: contents.cfiFromRange(range),
+                            startCfi: contents.cfiFromRange(startRange),
+                            endCfi: contents.cfiFromRange(endRange),
+                            section: contents.sectionIndex,
+                        });
+                    } catch (e) { console.warn('Skipped a passage', e); }
+                }
             }
         }
         return items;
+    }
+
+    // Paragraph text of a section that isn't on screen (no layout, so go by element names).
+    function rawParagraphs(doc) {
+        const sel = 'p, div, li, blockquote, dd, dt, h1, h2, h3, h4, h5, h6, td, th, figcaption, pre';
+        const out = [];
+        for (const el of doc.querySelectorAll(sel)) {
+            if (el.querySelector(sel)) continue; // only the innermost blocks
+            const text = el.textContent;
+            if (/[\p{L}\p{N}]/u.test(text)) out.push({ text, segments: FolioSpeakers.segment(text) });
+        }
+        return out;
     }
 
     const visible = cfiStr => {
@@ -297,6 +317,22 @@
             const items = sectionItems(contents, maxLen);
             let index = items.findIndex(it => { try { return cfi.compare(it.endCfi, location) > 0; } catch { return false; } });
             return { items, index: Math.max(0, index) };
+        },
+        // Every speaker in the book with how many lines they have, for the cast list.
+        async scanSpeakers(onProgress) {
+            const tally = new Map();
+            const items = book.spine.spineItems ?? [];
+            for (let i = 0; i < items.length; i++) {
+                const section = items[i];
+                try {
+                    const doc = await section.load(book.load.bind(book));
+                    const paras = FolioSpeakers.attribute(rawParagraphs(doc.ownerDocument ?? doc));
+                    FolioSpeakers.tally(paras, tally);
+                } catch (e) { console.warn('Could not scan a chapter', e); }
+                finally { try { section.unload(); } catch { } }
+                onProgress?.((i + 1) / items.length);
+            }
+            return tally;
         },
         isVisible: item => visible(item.startCfi) || visible(item.endCfi),
         async show(item) {

@@ -183,6 +183,28 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("Books");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.BookCast", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("UserId", "BookId");
+
+                    b.HasIndex("BookId");
+
+                    b.ToTable("BookCasts");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.BookTag", b =>
                 {
                     b.Property<Guid>("BookId")
@@ -637,6 +659,17 @@ namespace Folio.Web.Data.Migrations
                 {
                     b.HasOne("Folio.Web.Domain.Book", "Book")
                         .WithMany("Annotations")
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Book");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.BookCast", b =>
+                {
+                    b.HasOne("Folio.Web.Domain.Book", "Book")
+                        .WithMany()
                         .HasForeignKey("BookId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
