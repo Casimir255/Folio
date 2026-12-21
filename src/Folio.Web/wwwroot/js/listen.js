@@ -208,15 +208,14 @@ window.FolioSpeechText = (() => {
     const knownVoice = v => !!v && [...voiceSelect.options].some(o => o.value === v) && !(kokoroDown && v.startsWith('k:'));
 
     // Who says this passage: a name, '' for the narrator, or null when nobody knows.
-    // Order: the reader's own fix, a clear speech tag ("said Tom"), the server AI's label, then the rules' best guess.
+    // Order: the reader's own fix, then the rules (speech tags, beats, two-person turns), then the server AI's
+    // label for lines the rules couldn't place. A small model is right most of the time, the rules more often.
     function speakerOf(item) {
         if (item?.kind !== 'quote') return '';
         const fix = item.key != null ? cast.fixes[item.key] : undefined;
         if (fix !== undefined) return fix === '?' ? null : fix;
-        if (item.speaker && item.via === 'tag') return item.speaker;
-        const ai = item.key != null ? cast._ai?.lines?.[item.key] : null;
-        if (ai?.[0]) return ai[0];
-        return item.speaker ?? null;
+        if (item.speaker) return item.speaker;
+        return (item.key != null ? cast._ai?.lines?.[item.key]?.[0] : null) ?? null;
     }
     // Italic/bold settings first; otherwise the mood the AI heard in a line.
     function styleOf(item) {
