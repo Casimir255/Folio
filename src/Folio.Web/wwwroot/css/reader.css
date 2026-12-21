@@ -211,7 +211,7 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
     font: inherit; font-size: .78rem; padding: 0 .3rem;
 }
 .cast-row select option, .cast-row select optgroup { color: #1d1d1f; }
-.cast-panel .panel-head { padding-left: 0; padding-right: 0; }
+.cast-panel .panel-head, .cast-panel .cast-head { padding-left: 0; padding-right: 0; }
 .cast-search { width: 100%; margin: .1rem 0 .35rem; display: block; }
 .cast-more { margin: .25rem 0; }
 .cast-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }

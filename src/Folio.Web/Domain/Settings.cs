@@ -13,6 +13,8 @@ public class UserPreference
     public required string UserId { get; set; }
     /// <summary>Books to finish this year; null when no goal is set.</summary>
     public int? YearlyGoal { get; set; }
+    /// <summary>Listen-mode defaults as JSON (narrator voice, speed, character voices on, unknown-speaker voice).</summary>
+    public string? ListenJson { get; set; }
 }
 
 /// <summary>Time spent reading one book on one day, in the reader's own time zone.</summary>

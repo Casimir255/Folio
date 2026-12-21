@@ -83,6 +83,15 @@
             </div>
         </form>
 
+        @if (b.Format != BookFormat.Cbz)
+        {
+            <section class="mt-4 book-voices" id="book-voices" data-format="@b.Format" data-language="@b.Language">
+                <h2 class="h6 section-label">Listening voices</h2>
+                <p class="small text-muted mb-2">The narrator and character voices for this book, saved to your account. Your defaults apply to books you haven't set up.</p>
+                <div id="book-voices-body" class="cast-editor"><p class="small text-muted">Loading voices…</p></div>
+            </section>
+        }
+
         <section class="mt-4">
             <h2 class="h6 section-label">Tags</h2>
             <div class="tags" id="tags">
@@ -156,4 +165,15 @@
     <script src="~/js/book.js" asp-append-version="true"></script>
     <script src="~/js/offline.js" asp-append-version="true"></script>
     <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
+    @if (b.Format == BookFormat.Epub)
+    {
+        <script src="~/lib/jszip/jszip.min.js"></script>
+        <script src="~/lib/epubjs/epub.min.js"></script>
+    }
+    @if (b.Format != BookFormat.Cbz)
+    {
+        <script src="~/js/speakers.js" asp-append-version="true"></script>
+        <script src="~/js/voices.js" asp-append-version="true"></script>
+        <script src="~/js/book-voices.js" asp-append-version="true"></script>
+    }
 }
