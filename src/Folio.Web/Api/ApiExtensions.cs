@@ -20,5 +20,6 @@ public static class ApiExtensions
         app.MapShelfApi();
         app.MapAnnotationApi();
         app.MapLibraryApi();
+        app.MapStatsApi();
     }
 }

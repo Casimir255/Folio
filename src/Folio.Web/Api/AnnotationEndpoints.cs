@@ -37,7 +37,7 @@ public static class AnnotationEndpoints
     private static async Task<IResult> ListAsync(Guid bookId, ClaimsPrincipal user, ApplicationDbContext db)
     {
         var userId = user.UserId();
-        if (!await db.Books.AnyAsync(b => b.Id == bookId && b.OwnerId == userId)) return Results.NotFound();
+        if (!await db.Books.AnyAsync(b => b.Id == bookId && (b.OwnerId == userId || b.Shared))) return Results.NotFound();
         var list = await Project(db.Annotations.Where(a => a.BookId == bookId && a.UserId == userId)).ToListAsync();
         return Results.Ok(list.OrderBy(a => a.Percent).ThenBy(a => a.CreatedAt));
     }
@@ -45,7 +45,7 @@ public static class AnnotationEndpoints
     private static async Task<IResult> CreateAsync(Guid bookId, AnnotationInput body, ClaimsPrincipal user, ApplicationDbContext db)
     {
         var userId = user.UserId();
-        if (!await db.Books.AnyAsync(b => b.Id == bookId && b.OwnerId == userId)) return Results.NotFound();
+        if (!await db.Books.AnyAsync(b => b.Id == bookId && (b.OwnerId == userId || b.Shared))) return Results.NotFound();
         if (string.IsNullOrWhiteSpace(body.Location) || body.Location.Length > 2000)
             return Results.BadRequest(new { error = "A location is required." });
         if (body.Kind is null) return Results.BadRequest(new { error = "Kind is required." });
@@ -91,7 +91,7 @@ public static class AnnotationEndpoints
     private static async Task<IResult> ExportBookAsync(Guid bookId, ClaimsPrincipal user, ApplicationDbContext db)
     {
         var userId = user.UserId();
-        var book = await db.Books.Where(b => b.Id == bookId && b.OwnerId == userId).Select(b => new { b.Id, b.Title, b.Authors }).FirstOrDefaultAsync();
+        var book = await db.Books.Where(b => b.Id == bookId && (b.OwnerId == userId || b.Shared)).Select(b => new { b.Id, b.Title, b.Authors }).FirstOrDefaultAsync();
         if (book is null) return Results.NotFound();
         var notes = await db.Annotations.Where(a => a.BookId == bookId && a.UserId == userId).ToListAsync();
         var sb = new StringBuilder();

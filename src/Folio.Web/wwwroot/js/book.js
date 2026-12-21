@@ -1,8 +1,28 @@
 (() => {
     const root = document.querySelector('[data-book]');
     const id = root.dataset.book;
+    const mine = root.dataset.mine === 'true';
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const json = body => ({ method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+    document.getElementById('share-toggle')?.addEventListener('change', async e => {
+        const res = await folio.api(`/api/books/${id}`, json({ shared: e.target.checked }));
+        if (!res.ok) e.target.checked = !e.target.checked;
+    });
+
+    // ---- annotations ----
+    root.addEventListener('click', async e => {
+        const btn = e.target.closest('[data-delete-annotation]');
+        if (!btn || !confirm('Delete this highlight or note?')) return;
+        const res = await folio.api(`/api/annotations/${btn.dataset.deleteAnnotation}`, { method: 'DELETE' });
+        if (res.ok) btn.closest('.annotation').remove();
+    });
+
+    if (!mine) {
+        // Tags, rating and details belong to the owner; shelves and notes are handled elsewhere.
+        document.getElementById('tags')?.closest('section')?.querySelectorAll('button, input').forEach(el => { el.disabled = true; });
+        return;
+    }
 
     // ---- edit details ----
     const view = root.querySelector('.view-mode');
@@ -83,14 +103,6 @@
         const res = await folio.api(`/api/books/${id}/cover`, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
         if (res.ok) location.reload();
         else alert((await res.json().catch(() => ({}))).error ?? 'Could not change the cover.');
-    });
-
-    // ---- annotations ----
-    root.addEventListener('click', async e => {
-        const btn = e.target.closest('[data-delete-annotation]');
-        if (!btn || !confirm('Delete this highlight or note?')) return;
-        const res = await folio.api(`/api/annotations/${btn.dataset.deleteAnnotation}`, { method: 'DELETE' });
-        if (res.ok) btn.closest('.annotation').remove();
     });
 
     // ---- Open Library lookup ----

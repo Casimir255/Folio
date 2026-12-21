@@ -9,15 +9,23 @@
 
 <nav class="crumbs"><a href="/">Library</a> /</nav>
 
-<div class="details" data-book="@b.Id" data-format="@b.Format">
+<div class="details" data-book="@b.Id" data-format="@b.Format" data-mine="@(b.Mine ? "true" : "false")">
     <div class="details-cover">
         <div class="cover-frame">
             @if (b.HasCover) { <img id="cover-img" src="/api/books/@b.Id/cover?v=@DateTime.UtcNow.Ticks" alt="Cover of @b.Title" /> }
             else { <div class="cover-placeholder" data-pdf-cover="@(b.Format == BookFormat.Pdf ? b.Id : null)"><span>@b.Title</span><small>@b.Authors</small></div> }
         </div>
         <a class="btn btn-primary w-100 mt-3" href="/read/@b.Id">@(b.Percent > 0 && b.Percent < 0.99 ? $"Continue · {Math.Round(b.Percent * 100)}%" : "Read")</a>
-        <label class="btn btn-light w-100 mt-2 mb-0">Change cover<input type="file" id="cover-input" accept="image/jpeg,image/png,image/webp" hidden /></label>
+        @if (b.Mine)
+        {
+            <label class="btn btn-light w-100 mt-2 mb-0">Change cover<input type="file" id="cover-input" accept="image/jpeg,image/png,image/webp" hidden /></label>
+        }
         <a class="btn btn-light w-100 mt-2" href="/api/books/@b.Id/file">Download @b.Format.ToString().ToUpperInvariant()</a>
+        <label class="form-check form-switch mt-3">
+            <input class="form-check-input" type="checkbox" id="offline-toggle" data-book="@b.Id" />
+            <span class="form-check-label">Available offline</span>
+        </label>
+        <div class="small text-muted" id="offline-state"></div>
     </div>
 
     <div class="details-body">
@@ -25,7 +33,7 @@
             <h1 class="details-title">@b.Title</h1>
             <div class="details-author">@(b.Authors ?? "Unknown author")</div>
             @if (b.Series is not null) { <div class="details-series"><a href="/?q=@Uri.EscapeDataString(b.Series)&sort=Series">@b.SeriesLabel</a></div> }
-            <div class="stars" data-rating="@(b.Rating ?? 0)" role="radiogroup" aria-label="Rating">
+            <div class="stars @(b.Mine ? "" : "readonly")" data-rating="@(b.Rating ?? 0)" role="radiogroup" aria-label="Rating">
                 @for (var i = 1; i <= 5; i++) { <button type="button" data-star="@i" aria-label="@i star@(i > 1 ? "s" : "")" class="@(i <= (b.Rating ?? 0) ? "on" : "")">★</button> }
             </div>
             <dl class="facts">
@@ -37,11 +45,23 @@
                 <dt>Added</dt><dd>@b.AddedAt.ToString("MMM d, yyyy", inv)</dd>
             </dl>
             @if (b.Description is not null) { <p class="description">@b.Description</p> }
-            <div class="d-flex flex-wrap gap-2 mt-3">
-                <button class="btn btn-light btn-sm" data-edit>Edit details</button>
-                <button class="btn btn-light btn-sm" data-lookup>Find details and cover online</button>
-                <button class="btn btn-light btn-sm text-danger" data-delete="@b.Id" data-title="@b.Title">Remove from library</button>
-            </div>
+            @if (b.Mine)
+            {
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button class="btn btn-light btn-sm" data-edit>Edit details</button>
+                    <button class="btn btn-light btn-sm" data-lookup>Find details and cover online</button>
+                    <button class="btn btn-light btn-sm text-danger" data-delete="@b.Id" data-title="@b.Title">Remove from library</button>
+                </div>
+                <label class="form-check form-switch mt-3">
+                    <input class="form-check-input" type="checkbox" id="share-toggle" checked="@b.Shared" />
+                    <span class="form-check-label">Share with everyone on this server</span>
+                </label>
+                <p class="small text-muted m-0">They can read it and keep their own place, notes and shelves. Only you can edit or remove it.</p>
+            }
+            else
+            {
+                <p class="notice mt-3 mb-0">Shared by <strong>@b.SharedBy</strong>. Your place, highlights and shelves for this book are private to you.</p>
+            }
         </div>
 
         <form class="edit-mode" id="edit-form" hidden>
@@ -134,5 +154,6 @@
 @section Scripts {
     <script src="~/js/library.js" asp-append-version="true"></script>
     <script src="~/js/book.js" asp-append-version="true"></script>
+    <script src="~/js/offline.js" asp-append-version="true"></script>
     <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
 }

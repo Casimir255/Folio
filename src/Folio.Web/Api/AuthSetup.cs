@@ -10,6 +10,7 @@ public static class AuthSetup
 {
     /// <summary>API policy: signed in with the website cookie, or with a bearer token (for the future Android app).</summary>
     public const string ApiPolicy = "api";
+    public const string AdminPolicy = "admin";
 
     public static void AddFolioAuth(this IServiceCollection services)
     {
@@ -20,8 +21,15 @@ public static class AuthSetup
                 o.Password.RequireNonAlphanumeric = false;
                 o.Lockout.MaxFailedAccessAttempts = 10;
             })
+            .AddRoles<IdentityRole>()
+            .AddUserManager<FolioUserManager>()
             .AddEntityFrameworkStores<ApplicationDbContext>()
             .AddApiEndpoints();
+
+        services.AddScoped<FolioUserManager>(sp => (FolioUserManager)sp.GetRequiredService<UserManager<IdentityUser>>());
+        services.AddSingleton<EmailSender>();
+        services.AddSingleton<Microsoft.AspNetCore.Identity.UI.Services.IEmailSender>(sp => sp.GetRequiredService<EmailSender>());
+        services.AddSingleton<IEmailSender<IdentityUser>>(sp => sp.GetRequiredService<EmailSender>());
 
         services.AddAuthentication().AddBearerToken(IdentityConstants.BearerScheme);
 
@@ -37,7 +45,10 @@ public static class AuthSetup
         services.AddAuthorizationBuilder()
             .AddPolicy(ApiPolicy, p => p
                 .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme, IdentityConstants.BearerScheme)
-                .RequireAuthenticatedUser());
+                .RequireAuthenticatedUser())
+            .AddPolicy(AdminPolicy, p => p
+                .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme, IdentityConstants.BearerScheme)
+                .RequireRole(Roles.Admin));
 
         services.AddAntiforgery(o => o.HeaderName = "X-CSRF-TOKEN");
     }
@@ -83,10 +94,10 @@ public static class AuthSetup
         });
 }
 
-public class RegistrationGate(UserManager<IdentityUser> users, IOptions<FolioOptions> options)
+public class RegistrationGate(UserManager<IdentityUser> users, ServerSettings settings)
 {
     public async Task<bool> IsOpenAsync() =>
-        options.Value.AllowRegistration || !await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(users.Users);
+        !await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AnyAsync(users.Users) || await settings.AllowRegistrationAsync();
 }
 
 /// <summary>

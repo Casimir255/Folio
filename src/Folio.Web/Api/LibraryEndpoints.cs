@@ -4,6 +4,8 @@ using Folio.Web.Services;
 namespace Folio.Web.Api;
 
 public record SearchResultBook(BookDto Book, IReadOnlyList<SearchHit> Hits);
+public record DismissInput(string Key);
+public record MergeInput(Guid KeepId, List<Guid> MergeIds);
 
 public static class LibraryEndpoints
 {
@@ -13,6 +15,21 @@ public static class LibraryEndpoints
 
         api.MapGet("/search", async (string q, ClaimsPrincipal user, SearchIndex index, Library library) =>
             Results.Ok(await FullTextAsync(user.UserId(), q, index, library)));
+
+        api.MapGet("/export.zip", async (ClaimsPrincipal user, LibraryExporter exporter) =>
+            Results.File(await exporter.ExportAsync(user.UserId(), user.Identity?.Name ?? ""), "application/zip",
+                $"folio-library-{DateTime.UtcNow:yyyy-MM-dd}.zip"));
+
+        api.MapPost("/books/bulk", async (BulkAction body, ClaimsPrincipal user, LibraryTools tools) =>
+            Results.Ok(await tools.BulkAsync(user.UserId(), body)));
+        api.MapGet("/duplicates", async (ClaimsPrincipal user, LibraryTools tools) => Results.Ok(await tools.DuplicatesAsync(user.UserId())));
+        api.MapPost("/duplicates/dismiss", async (DismissInput body, ClaimsPrincipal user, LibraryTools tools) =>
+        {
+            await tools.DismissAsync(user.UserId(), body.Key);
+            return Results.NoContent();
+        });
+        api.MapPost("/duplicates/merge", async (MergeInput body, ClaimsPrincipal user, LibraryTools tools) =>
+            await tools.MergeAsync(user.UserId(), body.KeepId, body.MergeIds) ? Results.NoContent() : Results.NotFound());
 
         api.MapGet("/tags", async (ClaimsPrincipal user, Library library) =>
             Results.Ok((await library.TagsAsync(user.UserId())).Select(t => new { name = t.Name, count = t.Count })));

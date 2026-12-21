@@ -22,7 +22,7 @@ public class ReadModel(ApplicationDbContext db) : PageModel
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
         var userId = User.UserId();
-        var book = await db.Books.Where(b => b.Id == id && b.OwnerId == userId)
+        var book = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared))
             .Select(b => new { b.Id, b.Title, b.Authors, b.Format }).FirstOrDefaultAsync();
         if (book is null) return NotFound();
         (BookId, Title, Authors, Format) = (book.Id, book.Title, book.Authors, book.Format);

@@ -74,14 +74,80 @@ window.FolioReader = (() => {
 
     // ---- progress ----
     let saveTimer;
+    const pendingKey = 'folio.pendingProgress';
+    function queueProgress(id, data) {
+        const pending = JSON.parse(localStorage.getItem(pendingKey) || '{}');
+        pending[id] = data;
+        localStorage.setItem(pendingKey, JSON.stringify(pending));
+    }
+    async function flushPending() {
+        const pending = JSON.parse(localStorage.getItem(pendingKey) || '{}');
+        for (const [id, data] of Object.entries(pending)) {
+            try {
+                const res = await folio.api(`/api/books/${id}/progress`, json('PUT', data));
+                if (res.ok || res.status === 404) { delete pending[id]; }
+            } catch { break; }
+        }
+        localStorage.setItem(pendingKey, JSON.stringify(pending));
+    }
+    window.addEventListener('online', flushPending);
+    if (navigator.onLine) flushPending();
+
     function saveProgress(keepalive = false) {
         clearTimeout(saveTimer);
         if (!current.location) return;
-        folio.api(`/api/books/${bookId}/progress`, { ...json('PUT', { location: current.location, percent: current.percent }), keepalive })
-            .catch(() => { /* retried on the next page turn */ });
+        const data = { location: current.location, percent: current.percent };
+        if (!navigator.onLine) { queueProgress(bookId, data); return; }
+        folio.api(`/api/books/${bookId}/progress`, { ...json('PUT', data), keepalive })
+            .then(res => { if (!res.ok && res.status >= 500) queueProgress(bookId, data); })
+            .catch(() => queueProgress(bookId, data));
     }
     window.addEventListener('pagehide', () => saveProgress(true));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveProgress(true); });
+
+    // ---- reading time for stats ----
+    // A second counts while the page is visible and the reader did something in the last five minutes.
+    const activityKey = 'folio.pendingActivity';
+    let lastInput = Date.now(), activeSeconds = 0, pagesTurned = 0;
+    const localDate = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    let activityDate = localDate();
+    const touch = () => { lastInput = Date.now(); };
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(t => document.addEventListener(t, touch, { passive: true }));
+    setInterval(() => {
+        if (document.visibilityState === 'visible' && Date.now() - lastInput < 5 * 60 * 1000) activeSeconds++;
+        if (localDate() !== activityDate) sendActivity(); // reading past midnight starts a new day
+        if (activeSeconds >= 60) sendActivity();
+    }, 1000);
+    function queueActivity(entry) {
+        const pending = JSON.parse(localStorage.getItem(activityKey) || '[]');
+        const same = pending.find(p => p.bookId === entry.bookId && p.date === entry.date);
+        if (same) { same.seconds += entry.seconds; same.pages += entry.pages; } else pending.push(entry);
+        localStorage.setItem(activityKey, JSON.stringify(pending));
+    }
+    async function flushActivity() {
+        const pending = JSON.parse(localStorage.getItem(activityKey) || '[]');
+        const left = [];
+        for (const p of pending) {
+            try {
+                const res = await folio.api(`/api/books/${p.bookId}/activity`, json('POST', p));
+                if (!res.ok && res.status >= 500) left.push(p);
+            } catch { left.push(p); }
+        }
+        localStorage.setItem(activityKey, JSON.stringify(left));
+    }
+    function sendActivity(keepalive = false) {
+        const entry = { bookId, date: activityDate, seconds: activeSeconds, pages: pagesTurned };
+        activeSeconds = 0; pagesTurned = 0; activityDate = localDate();
+        if (entry.seconds < 1 && entry.pages < 1) return;
+        if (!navigator.onLine) { queueActivity(entry); return; }
+        folio.api(`/api/books/${bookId}/activity`, { ...json('POST', entry), keepalive })
+            .then(res => { if (!res.ok && res.status >= 500) queueActivity(entry); })
+            .catch(() => queueActivity(entry));
+    }
+    window.addEventListener('online', flushActivity);
+    if (navigator.onLine) flushActivity();
+    window.addEventListener('pagehide', () => sendActivity(true));
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') sendActivity(true); else touch(); });
 
     let scrubbing = false;
     const scrubber = $('scrubber');
@@ -93,6 +159,7 @@ window.FolioReader = (() => {
     });
 
     function relocated(state) {
+        if (current.location && state.location && state.location !== current.location) { pagesTurned++; touch(); }
         Object.assign(current, state);
         $('percent').textContent = `${Math.round(current.percent * 100)}%`;
         if (!scrubbing) scrubber.value = Math.round(current.percent * 1000);

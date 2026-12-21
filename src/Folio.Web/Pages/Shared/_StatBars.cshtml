@@ -1,0 +1,20 @@
+@model IReadOnlyList<Folio.Web.Services.NamedStat>
+@using Folio.Web.Services
+@if (Model.Count == 0)
+{
+    <p class="text-muted small m-0">Nothing yet. Open a book and this fills in as you read.</p>
+}
+else
+{
+    var max = Math.Max(1, Model.Max(m => m.Seconds));
+    <ul class="hbar-list">
+        @foreach (var m in Model)
+        {
+            <li>
+                <span class="hbar-name">@m.Name</span>
+                <span class="hbar-track"><span class="hbar" style="width:@((100.0 * m.Seconds / max).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></span></span>
+                <span class="hbar-value">@StatsService.Duration(m.Seconds)@if (m.Books > 0) { <small> · @m.Books finished</small> }</span>
+            </li>
+        }
+    </ul>
+}

@@ -1,0 +1,127 @@
+@page
+@model Folio.Web.Pages.Admin.IndexModel
+@{
+    ViewData["Title"] = "Admin";
+    ViewData["Nav"] = "admin";
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<div class="library-toolbar">
+    <h1 class="h3 m-0">Server admin</h1>
+</div>
+
+<section class="admin-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">People <span class="count">@Model.Users.Count</span></h2>
+        <button class="btn btn-primary btn-sm ms-auto" data-open="new-user">Add a person</button>
+    </div>
+    <div class="table-responsive mt-3">
+        <table class="table align-middle admin-table">
+            <thead><tr><th>Email</th><th>Books</th><th>Storage</th><th>Last read</th><th>Security</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var u in Model.Users)
+            {
+                <tr data-user="@u.Id" data-email="@u.Email">
+                    <td>
+                        <strong>@u.Email</strong>
+                        @if (u.Id == Model.MeId) { <span class="pill">you</span> }
+                        @if (u.IsAdmin) { <span class="pill pill-accent">admin</span> }
+                        @if (u.Locked) { <span class="pill pill-danger">locked</span> }
+                    </td>
+                    <td>@u.Books</td>
+                    <td>@Folio.Web.Pages.Admin.IndexModel.Size(u.Bytes)</td>
+                    <td>@(u.LastActive?.ToString("MMM d, yyyy", inv) ?? "—")</td>
+                    <td>@(u.TwoFactor ? "Two-factor on" : "Password only")</td>
+                    <td class="text-end">
+                        <div class="dropdown">
+                            <button class="btn btn-light btn-sm" data-bs-toggle="dropdown">Manage ⋯</button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                <li><button class="dropdown-item" data-action="reset">Reset password</button></li>
+                                <li><button class="dropdown-item" data-action="admin" data-value="@(u.IsAdmin ? "false" : "true")">@(u.IsAdmin ? "Remove admin" : "Make admin")</button></li>
+                                @if (u.Id != Model.MeId)
+                                {
+                                    <li><button class="dropdown-item" data-action="lock" data-value="@(u.Locked ? "false" : "true")">@(u.Locked ? "Unlock account" : "Lock account")</button></li>
+                                    <li><hr class="dropdown-divider"></li>
+                                    <li><button class="dropdown-item text-danger" data-action="delete">Delete account and books</button></li>
+                                }
+                            </ul>
+                        </div>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+    <label class="form-check form-switch mt-2">
+        <input class="form-check-input" type="checkbox" id="allow-registration" checked="@Model.AllowRegistration" />
+        <span class="form-check-label">Let anyone with the link create an account</span>
+    </label>
+    <p class="small text-muted mb-0">When this is off, only you can add people (with "Add a person").</p>
+</section>
+
+<section class="admin-card">
+    <h2 class="h5">Password resets</h2>
+    @if (Model.EmailConfigured)
+    {
+        <p class="mb-0">Email is set up, so people can reset their own password from the sign-in page.</p>
+    }
+    else
+    {
+        <p class="mb-1">Email isn't set up, so people can't reset their own password by email. Use <strong>Reset password</strong> above to give someone a temporary password.</p>
+        <p class="small text-muted mb-0">To turn on reset emails, set <code>Folio__Smtp__Host</code>, <code>Folio__Smtp__Port</code>, <code>Folio__Smtp__Username</code>, <code>Folio__Smtp__Password</code> and <code>Folio__Smtp__From</code> in docker-compose.yml.</p>
+    }
+</section>
+
+<section class="admin-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Backups</h2>
+        <button class="btn btn-light btn-sm ms-auto" id="backup-now">Back up database now</button>
+        <a class="btn btn-primary btn-sm" href="/api/admin/backup.zip">Download full backup</a>
+    </div>
+    <p class="small text-muted mt-2">
+        @(Model.BackupHours > 0 ? $"The database is backed up automatically every {Model.BackupHours} hours into the backups folder." : "Automatic backups are off.")
+        The full backup is one zip with the database, every book file and every cover. Keep a copy somewhere other than this server.
+    </p>
+    @if (Model.Backups.Count == 0)
+    {
+        <p class="text-muted small">No backups yet.</p>
+    }
+    else
+    {
+        <ul class="backup-list">
+            @foreach (var b in Model.Backups)
+            {
+                <li><a href="/api/admin/backups/@b.Name">@b.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt", inv)</a> <span class="text-muted small">@Folio.Web.Pages.Admin.IndexModel.Size(b.Size)</span></li>
+            }
+        </ul>
+    }
+</section>
+
+<dialog id="new-user" class="folio-dialog">
+    <form id="new-user-form">
+        <h2 class="h5">Add a person</h2>
+        <label class="form-label">Email<input class="form-control" name="email" type="email" required /></label>
+        <label class="form-label">Password<input class="form-control" name="password" type="text" required minlength="8" /></label>
+        <button type="button" class="btn btn-link btn-sm p-0" id="gen-password">Make one up for me</button>
+        <label class="form-check mt-2"><input class="form-check-input" type="checkbox" name="isAdmin" /> <span class="form-check-label">Admin</span></label>
+        <p class="small text-danger mt-2" id="new-user-error" hidden></p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-primary" type="submit">Add</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="temp-password" class="folio-dialog">
+    <h2 class="h5">Temporary password</h2>
+    <p>Give this to <strong id="temp-for"></strong>. They can change it under Account settings after signing in.</p>
+    <div class="temp-password" id="temp-value"></div>
+    <div class="d-flex justify-content-end gap-2 mt-3">
+        <button class="btn btn-light" id="copy-temp">Copy</button>
+        <button class="btn btn-primary" data-close>Done</button>
+    </div>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/admin.js" asp-append-version="true"></script>
+}

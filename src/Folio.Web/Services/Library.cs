@@ -8,7 +8,8 @@ public record BookDto(
     Guid Id, BookFormat Format, string Title, string? SortTitle, string? Authors, string? Description,
     string? Publisher, string? Language, string? Series, double? SeriesIndex, string? Isbn, int? PublishedYear,
     int? Rating, int? PageCount, long FileSize, bool HasCover, DateTimeOffset AddedAt,
-    double Percent, DateTimeOffset? LastReadAt, IReadOnlyList<string> Tags, IReadOnlyList<Guid> ShelfIds)
+    double Percent, DateTimeOffset? LastReadAt, IReadOnlyList<string> Tags, IReadOnlyList<Guid> ShelfIds,
+    bool Shared = false, bool Mine = true, string? SharedBy = null)
 {
     public ReadStatus Status => Percent >= 0.99 ? ReadStatus.Finished : LastReadAt is null ? ReadStatus.Unread : ReadStatus.Reading;
     public string SeriesLabel => Series is null ? "" : SeriesIndex is { } i ? $"{Series} #{i:0.##}" : Series;
@@ -22,22 +23,25 @@ public enum LibrarySort { Added, Title, Author, Series, Recent, Progress, Rating
 public class Library(ApplicationDbContext db)
 {
     public IQueryable<BookDto> Query(string userId, Guid? id = null) =>
-        db.Books.Where(b => b.OwnerId == userId && (id == null || b.Id == id)).Select(b => new BookDto(
+        db.Books.Where(b => (b.OwnerId == userId || b.Shared) && (id == null || b.Id == id)).Select(b => new BookDto(
             b.Id, b.Format, b.Title, b.SortTitle, b.Authors, b.Description, b.Publisher, b.Language,
             b.Series, b.SeriesIndex, b.Isbn, b.PublishedYear, b.Rating, b.PageCount, b.FileSize,
             b.CoverContentType != null, b.AddedAt,
             b.Progress.Where(p => p.UserId == userId).Select(p => p.Percent).FirstOrDefault(),
             b.Progress.Where(p => p.UserId == userId).Select(p => (DateTimeOffset?)p.UpdatedAt).FirstOrDefault(),
             b.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
-            b.Shelves.Select(s => s.ShelfId).ToList()));
+            b.Shelves.Where(s => s.Shelf!.OwnerId == userId).Select(s => s.ShelfId).ToList(),
+            b.Shared, b.OwnerId == userId,
+            b.OwnerId == userId ? null : db.Users.Where(u => u.Id == b.OwnerId).Select(u => u.UserName).FirstOrDefault()));
 
     public Task<BookDto?> GetAsync(string userId, Guid id) => Query(userId, id).AsSplitQuery().FirstOrDefaultAsync();
 
     public async Task<List<BookDto>> ListAsync(string userId, string? q = null, string? tag = null, ReadStatus? status = null,
-        LibrarySort sort = LibrarySort.Added, bool descending = false)
+        LibrarySort sort = LibrarySort.Added, bool descending = false, bool? mine = null)
     {
         var books = await Query(userId).AsSplitQuery().ToListAsync();
         IEnumerable<BookDto> result = books;
+        if (mine is { } m) result = result.Where(b => b.Mine == m);
         if (!string.IsNullOrWhiteSpace(q))
         {
             var terms = q.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -79,7 +83,7 @@ public class Library(ApplicationDbContext db)
     }
 
     public async Task<List<(string Name, int Count)>> TagsAsync(string userId) =>
-        (await db.BookTags.Where(t => t.Book!.OwnerId == userId)
+        (await db.BookTags.Where(t => t.Book!.OwnerId == userId || t.Book!.Shared)
             .GroupBy(t => t.Name).Select(g => new { g.Key, Count = g.Count() }).ToListAsync())
         .OrderBy(t => t.Key, StringComparer.OrdinalIgnoreCase).Select(t => (t.Key, t.Count)).ToList();
 }

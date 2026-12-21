@@ -39,6 +39,9 @@ public class Book
 
     public DateTimeOffset AddedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>When true, everyone on this server can read the book. Progress, notes and shelves stay private.</summary>
+    public bool Shared { get; set; }
+
     public List<ReadingProgress> Progress { get; set; } = [];
     public List<BookTag> Tags { get; set; } = [];
     public List<ShelfBook> Shelves { get; set; } = [];

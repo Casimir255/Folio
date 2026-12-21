@@ -1,0 +1,35 @@
+namespace Folio.Web.Domain;
+
+/// <summary>A server-wide setting changed from the admin page (overrides appsettings).</summary>
+public class AppSetting
+{
+    public required string Key { get; set; }
+    public string? Value { get; set; }
+}
+
+/// <summary>Per-user preferences.</summary>
+public class UserPreference
+{
+    public required string UserId { get; set; }
+    /// <summary>Books to finish this year; null when no goal is set.</summary>
+    public int? YearlyGoal { get; set; }
+}
+
+/// <summary>Time spent reading one book on one day, in the reader's own time zone.</summary>
+public class ReadingDay
+{
+    public required string UserId { get; set; }
+    public Guid BookId { get; set; }
+    public Book? Book { get; set; }
+    /// <summary>Local calendar date, yyyy-MM-dd.</summary>
+    public required string Date { get; set; }
+    public int Seconds { get; set; }
+    public int Pages { get; set; }
+}
+
+/// <summary>A group of books the user said are not duplicates, so the finder stops suggesting it.</summary>
+public class DismissedDuplicate
+{
+    public required string OwnerId { get; set; }
+    public required string Key { get; set; }
+}

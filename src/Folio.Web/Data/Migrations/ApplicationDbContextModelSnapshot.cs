@@ -75,6 +75,20 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("Annotations");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.AppSetting", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Value")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AppSettings");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.Book", b =>
                 {
                     b.Property<Guid>("Id")
@@ -145,6 +159,9 @@ namespace Folio.Web.Data.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Shared")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("SortTitle")
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
@@ -155,6 +172,8 @@ namespace Folio.Web.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Shared");
 
                     b.HasIndex("OwnerId", "AddedAt");
 
@@ -178,6 +197,45 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("BookTags");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.DismissedDuplicate", b =>
+                {
+                    b.Property<string>("OwnerId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(600)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("OwnerId", "Key");
+
+                    b.ToTable("DismissedDuplicates");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.ReadingDay", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Date")
+                        .HasMaxLength(10)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Pages")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("UserId", "Date", "BookId");
+
+                    b.HasIndex("BookId");
+
+                    b.ToTable("ReadingDays");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.ReadingProgress", b =>
                 {
                     b.Property<string>("UserId")
@@ -185,6 +243,9 @@ namespace Folio.Web.Data.Migrations
 
                     b.Property<Guid>("BookId")
                         .HasColumnType("TEXT");
+
+                    b.Property<long?>("FinishedAt")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("Location")
                         .HasColumnType("TEXT");
@@ -210,6 +271,11 @@ namespace Folio.Web.Data.Migrations
 
                     b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Decor")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Description")
                         .HasMaxLength(1000)
@@ -263,6 +329,19 @@ namespace Folio.Web.Data.Migrations
                     b.HasIndex("BookId");
 
                     b.ToTable("ShelfBooks");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.UserPreference", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("YearlyGoal")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserPreferences");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
@@ -476,6 +555,17 @@ namespace Folio.Web.Data.Migrations
                 {
                     b.HasOne("Folio.Web.Domain.Book", "Book")
                         .WithMany("Tags")
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Book");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.ReadingDay", b =>
+                {
+                    b.HasOne("Folio.Web.Domain.Book", "Book")
+                        .WithMany()
                         .HasForeignKey("BookId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

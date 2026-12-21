@@ -12,6 +12,10 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Shelf> Shelves => Set<Shelf>();
     public DbSet<ShelfBook> ShelfBooks => Set<ShelfBook>();
     public DbSet<Annotation> Annotations => Set<Annotation>();
+    public DbSet<AppSetting> AppSettings => Set<AppSetting>();
+    public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
+    public DbSet<ReadingDay> ReadingDays => Set<ReadingDay>();
+    public DbSet<DismissedDuplicate> DismissedDuplicates => Set<DismissedDuplicate>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -21,6 +25,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         {
             b.HasIndex(x => new { x.OwnerId, x.Sha256 }).IsUnique();
             b.HasIndex(x => new { x.OwnerId, x.AddedAt });
+            b.HasIndex(x => x.Shared);
             b.Property(x => x.Title).HasMaxLength(500);
             b.Property(x => x.Authors).HasMaxLength(500);
             b.Property(x => x.FileName).HasMaxLength(260);
@@ -46,6 +51,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             s.Property(x => x.Name).HasMaxLength(100);
             s.Property(x => x.Description).HasMaxLength(1000);
             s.Property(x => x.Wood).HasMaxLength(20);
+            s.Property(x => x.Decor).HasMaxLength(20);
             s.Property(x => x.Sort).HasConversion<string>().HasMaxLength(20);
             s.Property(x => x.CreatedAt).HasConversion(Ticks);
         });
@@ -77,7 +83,18 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             p.HasKey(x => new { x.UserId, x.BookId });
             p.HasOne(x => x.Book).WithMany(b => b.Progress).HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
             p.Property(x => x.UpdatedAt).HasConversion(Ticks);
+            p.Property(x => x.FinishedAt).HasConversion(NullableTicks);
         });
+
+        builder.Entity<AppSetting>(x => { x.HasKey(s => s.Key); x.Property(s => s.Key).HasMaxLength(100); });
+        builder.Entity<UserPreference>(x => x.HasKey(p => p.UserId));
+        builder.Entity<ReadingDay>(x =>
+        {
+            x.HasKey(d => new { d.UserId, d.Date, d.BookId });
+            x.Property(d => d.Date).HasMaxLength(10);
+            x.HasOne(d => d.Book).WithMany().HasForeignKey(d => d.BookId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<DismissedDuplicate>(x => { x.HasKey(d => new { d.OwnerId, d.Key }); x.Property(d => d.Key).HasMaxLength(600); });
     }
 
     // SQLite cannot order or compare DateTimeOffset natively, so store UTC ticks.

@@ -9,6 +9,9 @@
         <ul class="dropdown-menu dropdown-menu-end">
             <li><span class="dropdown-item-text small text-muted">@User.Identity?.Name</span></li>
             <li><a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/Index">Account settings</a></li>
+            <li><a class="dropdown-item" asp-area="Identity" asp-page="/Account/Manage/TwoFactorAuthentication">Two-factor login</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="/api/export.zip">Export my whole library</a></li>
             <li><a class="dropdown-item" href="/api/annotations.md">Export all notes</a></li>
             <li><hr class="dropdown-divider"></li>
             <li>

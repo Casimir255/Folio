@@ -12,4 +12,17 @@ public class FolioOptions
 
     /// <summary>Largest accepted upload, in megabytes.</summary>
     public int MaxUploadMb { get; set; } = 200;
+
+    /// <summary>Mail server for password reset emails. Optional.</summary>
+    public SmtpOptions Smtp { get; set; } = new();
+
+    public BackupOptions Backups { get; set; } = new();
+}
+
+public class BackupOptions
+{
+    /// <summary>Hours between automatic database backups; 0 turns them off.</summary>
+    public int IntervalHours { get; set; } = 24;
+    /// <summary>How many automatic backups to keep.</summary>
+    public int Keep { get; set; } = 14;
 }

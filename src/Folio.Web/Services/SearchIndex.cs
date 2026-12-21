@@ -80,9 +80,10 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
         {
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = """
-                SELECT BookId, Chapter, Href, snippet(BookText, 0, char(2), char(3), '…', 24)
+                SELECT BookText.BookId, BookText.Chapter, BookText.Href, snippet(BookText, 0, char(2), char(3), '…', 24)
                 FROM BookText
-                WHERE BookText MATCH $q AND OwnerId = $o AND ($b IS NULL OR BookId = $b)
+                JOIN Books ON Books.Id = upper(BookText.BookId)
+                WHERE BookText MATCH $q AND (Books.OwnerId = $o OR Books.Shared = 1) AND ($b IS NULL OR BookText.BookId = $b)
                 ORDER BY rank
                 LIMIT $limit
                 """;

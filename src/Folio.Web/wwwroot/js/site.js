@@ -25,3 +25,27 @@ document.addEventListener('change', async e => {
 });
 
 document.querySelectorAll('dialog [data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
+
+// Tell the server the browser's time zone, so reading stats count days the way the reader lives them.
+try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && !document.cookie.includes(`folio.tz=${encodeURIComponent(tz)}`))
+        document.cookie = `folio.tz=${encodeURIComponent(tz)}; path=/; max-age=31536000; samesite=lax`;
+} catch { }
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { });
+(() => {
+    const show = () => {
+        let b = document.getElementById('offline-banner');
+        if (navigator.onLine) { b?.remove(); return; }
+        if (b) return;
+        b = document.createElement('div');
+        b.id = 'offline-banner';
+        b.className = 'offline-banner';
+        b.textContent = "You're offline. Saved books still open; changes sync when you reconnect.";
+        if (!document.body.classList.contains('format-epub') && !document.body.classList.contains('format-pdf') && !document.body.classList.contains('format-cbz')) document.body.appendChild(b);
+    };
+    window.addEventListener('online', show);
+    window.addEventListener('offline', show);
+    if (!navigator.onLine) document.addEventListener('DOMContentLoaded', show);
+})();

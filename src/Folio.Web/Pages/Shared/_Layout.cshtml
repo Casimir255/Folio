@@ -1,5 +1,7 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
+@inject Microsoft.Extensions.Options.IOptions<Folio.Web.Services.FolioOptions> FolioOptions
 @{
+    var path = Context.Request.Path.Value ?? "";
     var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
 }
 <!DOCTYPE html>
@@ -12,6 +14,9 @@
     <title>@ViewData["Title"] · Folio</title>
     <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icons/icon-192.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
 </head>
 <body>
     <header class="topbar">
@@ -26,6 +31,11 @@
                     <a class="@(nav == "library" ? "active" : "")" href="/">Library</a>
                     <a class="@(nav == "shelves" ? "active" : "")" href="/shelves">Shelves</a>
                     <a class="@(nav == "notes" ? "active" : "")" href="/notes">Notes</a>
+                    <a class="@(nav == "stats" ? "active" : "")" href="/stats">Stats</a>
+                    @if (User.IsInRole(Folio.Web.Services.Roles.Admin))
+                    {
+                        <a class="@(nav == "admin" ? "active" : "")" href="/admin">Admin</a>
+                    }
                 </nav>
                 <form class="top-search" action="/search" method="get" role="search">
                     <input name="q" type="search" placeholder="Search inside books" aria-label="Search inside books" value="@(nav == "search" ? Context.Request.Query["q"].ToString() : "")" />
@@ -35,12 +45,37 @@
         </div>
     </header>
     <main role="main" class="container py-4">
+        @if (path.StartsWith("/Identity/Account/ForgotPassword", StringComparison.OrdinalIgnoreCase) && !FolioOptions.Value.Smtp.Configured)
+        {
+            <div class="notice">Email isn't set up on this Folio server, so no reset email will arrive. Ask your Folio admin to give you a temporary password.</div>
+        }
+        @if (Context.Request.Query.ContainsKey("registrationClosed"))
+        {
+            <div class="notice">Sign-up is closed on this server. Ask the admin to add you.</div>
+        }
         @RenderBody()
     </main>
 
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    @if (path.Contains("/Manage/EnableAuthenticator", StringComparison.OrdinalIgnoreCase))
+    {
+        <script src="~/lib/qrcode/qrcode.js"></script>
+        <script>
+            (() => {
+                const data = document.getElementById('qrCodeData');
+                const target = document.getElementById('qrCode');
+                if (!data || !target) return;
+                const qr = qrcode(0, 'M');
+                qr.addData(data.dataset.url);
+                qr.make();
+                target.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 2 });
+                // The QR code works, so drop the template's "enable QR code generation" hint.
+                document.querySelectorAll('.alert').forEach(a => { if (/QR code generation/i.test(a.textContent)) a.remove(); });
+            })();
+        </script>
+    }
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

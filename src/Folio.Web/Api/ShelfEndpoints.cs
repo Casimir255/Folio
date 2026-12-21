@@ -1,13 +1,14 @@
 using System.Security.Claims;
 using Folio.Web.Data;
 using Folio.Web.Domain;
+using Folio.Web.Pages.Shared;
 using Folio.Web.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Api;
 
-public record ShelfDto(Guid Id, string Name, string? Description, string Wood, ShelfSort Sort, int Position, IReadOnlyList<Guid> BookIds);
-public record ShelfInput(string? Name, string? Description, string? Wood, ShelfSort? Sort);
+public record ShelfDto(Guid Id, string Name, string? Description, string Wood, string Decor, ShelfSort Sort, int Position, IReadOnlyList<Guid> BookIds);
+public record ShelfInput(string? Name, string? Description, string? Wood, ShelfSort? Sort, string? Decor = null);
 
 public static class ShelfEndpoints
 {
@@ -32,6 +33,7 @@ public static class ShelfEndpoints
     {
         var name = Text.Clean(body.Name);
         if (name is null) return Results.BadRequest(new { error = "Give the shelf a name." });
+        if (body.Decor is not null && !BookcaseModel.Decors.Contains(body.Decor)) return Results.BadRequest(new { error = "Unknown decoration." });
         var userId = user.UserId();
         var position = await db.Shelves.Where(s => s.OwnerId == userId).Select(s => (int?)s.Position).MaxAsync() ?? -1;
         var shelf = new Shelf
@@ -41,6 +43,7 @@ public static class ShelfEndpoints
             Description = Text.Truncate(Text.Clean(body.Description), 1000),
             Wood = Woods.Contains(body.Wood) ? body.Wood! : Woods[(position + 1) % 4],
             Sort = body.Sort ?? ShelfSort.Manual,
+            Decor = body.Decor ?? "auto",
             Position = position + 1,
         };
         db.Shelves.Add(shelf);
@@ -62,6 +65,11 @@ public static class ShelfEndpoints
         {
             if (!Woods.Contains(body.Wood)) return Results.BadRequest(new { error = "Unknown wood." });
             shelf.Wood = body.Wood;
+        }
+        if (body.Decor is not null)
+        {
+            if (!BookcaseModel.Decors.Contains(body.Decor)) return Results.BadRequest(new { error = "Unknown decoration." });
+            shelf.Decor = body.Decor;
         }
         if (body.Sort is not null) shelf.Sort = body.Sort.Value;
         await db.SaveChangesAsync();
@@ -93,7 +101,7 @@ public static class ShelfEndpoints
     {
         var userId = user.UserId();
         if (!await db.Shelves.AnyAsync(s => s.Id == id && s.OwnerId == userId) ||
-            !await db.Books.AnyAsync(b => b.Id == bookId && b.OwnerId == userId))
+            !await db.Books.AnyAsync(b => b.Id == bookId && (b.OwnerId == userId || b.Shared)))
             return Results.NotFound();
         if (!await db.ShelfBooks.AnyAsync(x => x.ShelfId == id && x.BookId == bookId))
         {
@@ -134,7 +142,7 @@ public class ShelfQueries(ApplicationDbContext db)
 {
     private IQueryable<ShelfDto> Query(string userId, Guid? id = null) =>
         db.Shelves.Where(s => s.OwnerId == userId && (id == null || s.Id == id)).OrderBy(s => s.Position)
-            .Select(s => new ShelfDto(s.Id, s.Name, s.Description, s.Wood, s.Sort, s.Position,
+            .Select(s => new ShelfDto(s.Id, s.Name, s.Description, s.Wood, s.Decor, s.Sort, s.Position,
                 s.Books.OrderBy(b => b.Position).Select(b => b.BookId).ToList()));
 
     public Task<List<ShelfDto>> ListAsync(string userId) => Query(userId).ToListAsync();

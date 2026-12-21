@@ -14,4 +14,7 @@ public class ReadingProgress
     public double Percent { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>When the reader first reached the end. Used for reading stats.</summary>
+    public DateTimeOffset? FinishedAt { get; set; }
 }

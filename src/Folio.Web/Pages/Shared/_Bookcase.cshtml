@@ -3,15 +3,17 @@
 @{
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
-<div class="bookcase wood-@Model.Wood @(Model.Covers ? "show-covers" : "")"
+<div class="bookcase wood-@Model.Wood decor-@Model.ActiveDecor @(Model.Covers ? "show-covers" : "")"
      data-shelf-id="@Model.ShelfId" data-reorderable="@(Model.Reorderable ? "true" : "false")">
+    @if (Model.ActiveDecor == "lights") { <div class="garland" aria-hidden="true">@for (var i = 0; i < 40; i++) { <span></span> }</div> }
     <div class="bookcase-inner">
-        @foreach (var b in Model.Books)
+        @for (var index = 0; index < Model.Books.Count; index++)
         {
+            var b = Model.Books[index];
             <div class="slot" draggable="true" data-id="@b.Id">
                 <a class="spine @(b.HasCover ? "has-cover" : "")" href="/books/@b.Id"
                    data-id="@b.Id" data-title="@b.Title" data-authors="@b.Authors" data-series="@b.SeriesLabel"
-                   data-percent="@b.Percent.ToString("0.###", inv)" data-format="@b.Format" data-has-cover="@(b.HasCover ? "1" : "0")"
+                   data-percent="@b.Percent.ToString("0.###", inv)" data-status="@b.Status" data-format="@b.Format" data-has-cover="@(b.HasCover ? "1" : "0")"
                    style="--c:@BookcaseModel.Color(b);--w:@(BookcaseModel.Width(b))px;--h:@(BookcaseModel.Height(b))%"
                    title="@b.Title@(b.Authors is null ? "" : " · " + b.Authors)">
                     @if (Model.Covers && b.HasCover)
@@ -37,6 +39,10 @@
                     }
                 </a>
             </div>
+            if (Model.OrnamentAfter(index))
+            {
+                <partial name="_Ornament" model="(Model.ActiveDecor, index)" />
+            }
         }
         @if (Model.Books.Count == 0)
         {

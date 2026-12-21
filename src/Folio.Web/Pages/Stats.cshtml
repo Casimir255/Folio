@@ -1,0 +1,121 @@
+@page "/stats"
+@model StatsModel
+@using Folio.Web.Services
+@{
+    ViewData["Title"] = "Reading stats";
+    ViewData["Nav"] = "stats";
+    var s = Model.Stats;
+    var isThisYear = s.Year == int.Parse(s.Today[..4]);
+    var pct = s.Goal is > 0 ? Math.Min(100.0, 100.0 * s.FinishedThisYear / s.Goal.Value) : 0;
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<div class="library-toolbar">
+    <div>
+        <h1 class="h3 m-0">Reading stats</h1>
+        <p class="text-muted small m-0">Counted from your own reading in Folio: time with a book open and books you finish.</p>
+    </div>
+    <form method="get" class="library-actions">
+        <select class="form-select form-select-sm nav-select" name="year" aria-label="Year" id="year-select">
+            @foreach (var y in s.Years)
+            {
+                <option value="@y" selected="@(y == s.Year)">@y</option>
+            }
+        </select>
+    </form>
+</div>
+
+<section class="stats-goal">
+    <div class="goal-main">
+        <div class="goal-number"><strong>@s.FinishedThisYear</strong>@if (s.Goal is { } g) { <span> of @g</span> }</div>
+        <div class="goal-label">@(s.FinishedThisYear == 1 ? "book" : "books") finished in @s.Year</div>
+        @if (s.Goal is { } goal)
+        {
+            <div class="meter" role="progressbar" aria-valuemin="0" aria-valuemax="@goal" aria-valuenow="@s.FinishedThisYear" aria-label="Yearly goal">
+                <span class="meter-fill" style="width:@pct.ToString("0.#", inv)%"></span>
+                @if (isThisYear && s.GoalPace > 0 && s.GoalPace < goal)
+                {
+                    <span class="meter-pace" style="left:@((100.0 * s.GoalPace / goal).ToString("0.#", inv))%" title="Where you'd be on an even pace"></span>
+                }
+            </div>
+            @if (isThisYear) { <div class="goal-pace">@Model.Pace()</div> }
+        }
+    </div>
+    <form class="goal-form" id="goal-form">
+        <label class="form-label small m-0" for="goal-input">@(s.Goal is null ? "Set a yearly goal" : "Yearly goal")</label>
+        <div class="d-flex gap-2">
+            <input class="form-control form-control-sm" id="goal-input" type="number" min="0" max="1000" value="@s.Goal" placeholder="e.g. 24" style="width:7rem" />
+            <button class="btn btn-sm btn-primary">Save</button>
+        </div>
+        <div class="form-text">Books per year. 0 clears it.</div>
+    </form>
+</section>
+
+<section class="stat-tiles">
+    <div class="stat-tile"><div class="stat-value">@StatsService.Duration(s.SecondsThisYear)</div><div class="stat-label">reading in @s.Year</div></div>
+    <div class="stat-tile"><div class="stat-value">@s.DaysReadThisYear</div><div class="stat-label">@(s.DaysReadThisYear == 1 ? "day" : "days") with reading</div></div>
+    <div class="stat-tile"><div class="stat-value">@s.CurrentStreak <small>@(s.CurrentStreak == 1 ? "day" : "days")</small></div><div class="stat-label">current streak · best @s.LongestStreak</div></div>
+    <div class="stat-tile"><div class="stat-value">@s.PagesThisYear.ToString("N0")</div><div class="stat-label">page turns in @s.Year</div></div>
+</section>
+
+<section class="stats-card">
+    <h2 class="h6">Last 30 days <span class="text-muted fw-normal">minutes read per day</span></h2>
+    <div id="chart-30" class="chart-30"></div>
+    <details class="table-view">
+        <summary>Show as a table</summary>
+        <table class="table table-sm">
+            <thead><tr><th>Date</th><th class="text-end">Time read</th><th class="text-end">Page turns</th></tr></thead>
+            <tbody>
+            @foreach (var d in s.Last30Days.Reverse())
+            {
+                <tr><td>@d.Date</td><td class="text-end">@StatsService.Duration(d.Seconds)</td><td class="text-end">@d.Pages</td></tr>
+            }
+            </tbody>
+        </table>
+    </details>
+</section>
+
+<section class="stats-card">
+    <h2 class="h6">@s.Year at a glance</h2>
+    <div id="heatmap" class="heatmap-wrap"></div>
+</section>
+
+<div class="stats-two">
+    <section class="stats-card">
+        <h2 class="h6">Most-read authors <span class="text-muted fw-normal">by time, @s.Year</span></h2>
+        <partial name="_StatBars" model="s.TopAuthors" />
+    </section>
+    <section class="stats-card">
+        <h2 class="h6">Most-read tags <span class="text-muted fw-normal">by time, @s.Year</span></h2>
+        <partial name="_StatBars" model="s.TopTags" />
+    </section>
+</div>
+
+<section class="stats-card">
+    <h2 class="h6">Finished in @s.Year <span class="count">@s.FinishedThisYear</span></h2>
+    @if (s.Finished.Count == 0)
+    {
+        <p class="text-muted small m-0">Books you read to the end show up here.</p>
+    }
+    else
+    {
+        <div class="finished-row">
+            @foreach (var b in s.Finished)
+            {
+                <a class="finished-book" href="/books/@b.Id" title="@b.Title@(b.Authors is null ? "" : " · " + b.Authors)">
+                    @if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover" alt="" /> }
+                    else { <span class="finished-blank">@b.Title</span> }
+                    <small>@b.FinishedAt.ToString("MMM d", inv)</small>
+                </a>
+            }
+        </div>
+    }
+</section>
+
+<p class="text-muted small">All time: @StatsService.Duration(s.SecondsAllTime) of reading and @s.FinishedAllTime @(s.FinishedAllTime == 1 ? "book" : "books") finished.</p>
+
+<script type="application/json" id="stats-data">@Html.Raw(Model.Json.Replace("<", "\\u003c"))</script>
+
+@section Scripts {
+    <script src="~/js/stats.js" asp-append-version="true"></script>
+}

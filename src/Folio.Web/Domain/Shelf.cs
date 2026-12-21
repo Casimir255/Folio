@@ -13,6 +13,9 @@ public class Shelf
 
     public ShelfSort Sort { get; set; } = ShelfSort.Manual;
 
+    /// <summary>Decoration on the shelf: auto (follows the season), none, lights, plants, autumn, snow, flowers, candles.</summary>
+    public string Decor { get; set; } = "auto";
+
     /// <summary>Order of the shelf on the shelves page.</summary>
     public int Position { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

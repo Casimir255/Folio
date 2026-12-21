@@ -7,17 +7,18 @@
 }
 
 <nav class="crumbs"><a href="/shelves">Shelves</a> /</nav>
-<div class="library-toolbar" data-shelf="@Model.Shelf.Id" data-name="@Model.Shelf.Name" data-description="@Model.Shelf.Description" data-wood="@Model.Shelf.Wood">
+<div class="library-toolbar" data-shelf="@Model.Shelf.Id" data-name="@Model.Shelf.Name" data-description="@Model.Shelf.Description" data-wood="@Model.Shelf.Wood" data-decor="@Model.Shelf.Decor">
     <div>
         <h1 class="h3 m-0">@Model.Shelf.Name <span class="count">@Model.Books.Count</span></h1>
         @if (Model.Shelf.Description is not null) { <p class="text-muted m-0">@Model.Shelf.Description</p> }
     </div>
     <div class="library-actions">
+        <button class="btn btn-light" data-shuffle title="Pick a random unread book from this shelf">🎲 Shuffle</button>
         <button class="btn btn-primary" data-add-books>Add books</button>
         <div class="dropdown">
             <button class="btn btn-light" data-bs-toggle="dropdown">Shelf ⋯</button>
             <ul class="dropdown-menu dropdown-menu-end">
-                <li><button class="dropdown-item" data-edit-shelf>Rename or change wood</button></li>
+                <li><button class="dropdown-item" data-edit-shelf>Rename, wood and decor</button></li>
                 <li><button class="dropdown-item text-danger" data-delete-shelf>Delete shelf</button></li>
             </ul>
         </div>
@@ -37,7 +38,7 @@
     </select>
 </div>
 
-<partial name="_Bookcase" model='new BookcaseModel(Model.Books, Model.Shelf.Wood, Model.Shelf.Id, Model.Shelf.Sort == ShelfSort.Manual, Model.Covers, "This shelf is empty. Click Add books to fill it.")' />
+<partial name="_Bookcase" model='new BookcaseModel(Model.Books, Model.Shelf.Wood, Model.Shelf.Id, Model.Shelf.Sort == ShelfSort.Manual, Model.Covers, "This shelf is empty. Click Add books to fill it.", Model.Shelf.Decor)' />
 
 <dialog id="picker" class="folio-dialog wide">
     <h2 class="h5">Add books to @Model.Shelf.Name</h2>
@@ -64,4 +65,5 @@
 @section Scripts {
     <script src="~/js/bookcase.js" asp-append-version="true"></script>
     <script src="~/js/shelves.js" asp-append-version="true"></script>
+    <script src="~/js/shuffle.js" asp-append-version="true"></script>
 }

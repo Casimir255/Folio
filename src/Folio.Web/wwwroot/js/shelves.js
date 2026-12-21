@@ -10,6 +10,8 @@
         form.description.value = shelf?.description ?? '';
         const wood = shelf?.wood ?? 'oak';
         form.querySelectorAll('[name=wood]').forEach(r => { r.checked = r.value === wood; });
+        const decor = shelf?.decor ?? 'auto';
+        form.querySelectorAll('[name=decor]').forEach(r => { r.checked = r.value === decor; });
         dialog.showModal();
         form.name.focus();
     }
@@ -23,6 +25,7 @@
             name: form.name.value,
             description: form.description.value,
             wood: form.querySelector('[name=wood]:checked')?.value,
+            decor: form.querySelector('[name=decor]:checked')?.value,
         };
         const res = await folio.api(editing ? `/api/shelves/${editing}` : '/api/shelves', {
             method: editing ? 'PATCH' : 'POST',
@@ -39,7 +42,7 @@
     if (header) {
         const id = header.dataset.shelf;
         document.querySelector('[data-edit-shelf]')?.addEventListener('click', () =>
-            openDialog({ id, name: header.dataset.name, description: header.dataset.description, wood: header.dataset.wood }));
+            openDialog({ id, name: header.dataset.name, description: header.dataset.description, wood: header.dataset.wood, decor: header.dataset.decor }));
 
         document.querySelector('[data-delete-shelf]')?.addEventListener('click', async () => {
             if (!confirm(`Delete the shelf "${header.dataset.name}"? The books stay in your library.`)) return;

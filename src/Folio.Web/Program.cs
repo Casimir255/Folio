@@ -21,6 +21,12 @@ builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
+builder.Services.AddScoped<ServerSettings>();
+builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<LibraryExporter>();
+builder.Services.AddScoped<LibraryTools>();
+builder.Services.AddHostedService<AutomaticBackupService>();
 builder.Services.AddSingleton<BookStorage>();
 builder.Services.AddSingleton<IFormatHandler, EpubHandler>();
 builder.Services.AddSingleton<IFormatHandler, PdfHandler>();
@@ -43,6 +49,7 @@ builder.Services.AddHttpClient<DictionaryClient>(c =>
 builder.Services.AddScoped<BookImportService>();
 builder.Services.AddScoped<Library>();
 builder.Services.AddScoped<ShelfQueries>();
+builder.Services.AddScoped<StatsService>();
 
 builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
 builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
@@ -52,6 +59,7 @@ builder.Services.AddRazorPages(o =>
     o.Conventions.AuthorizeFolder("/");
     o.Conventions.AllowAnonymousToAreaFolder("Identity", "/Account");
     o.Conventions.AllowAnonymousToPage("/Error");
+    o.Conventions.AuthorizeFolder("/Admin", AuthSetup.AdminPolicy);
 });
 
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
@@ -67,6 +75,7 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.Migrate();
+    await AccountSetup.EnsureAdminAsync(scope.ServiceProvider);
 }
 
 app.UseForwardedHeaders();
@@ -89,6 +98,7 @@ app.MapStaticAssets();
 app.MapRazorPages().WithStaticAssets();
 app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
 app.MapFolioApi();
+app.MapAdminApi();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 app.Run();

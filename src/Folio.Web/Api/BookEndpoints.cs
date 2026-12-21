@@ -13,7 +13,7 @@ public record ProgressDto(string? Location, double Percent, DateTimeOffset? Upda
 public record BookUpdate(
     string? Title, string? Authors, string? Description, string? Publisher, string? Language,
     string? Series, double? SeriesIndex, bool? ClearSeriesIndex, string? Isbn, int? PublishedYear, int? Rating,
-    List<string>? Tags);
+    List<string>? Tags, bool? Shared = null);
 
 public record ApplyMetadata(
     string? Key, string? Title, string? Authors, int? Year, string? Isbn, string? Publisher,
@@ -43,12 +43,20 @@ public static class BookEndpoints
         api.MapPost("/{id:guid}/metadata", ApplyMetadataAsync);
     }
 
+    /// <summary>A book the user owns (can change or delete).</summary>
     private static async Task<Book?> Owned(ApplicationDbContext db, ClaimsPrincipal user, Guid id) =>
         await db.Books.FirstOrDefaultAsync(b => b.Id == id && b.OwnerId == user.UserId());
 
+    /// <summary>A book the user can read: their own, or one shared on the server.</summary>
+    private static async Task<Book?> Visible(ApplicationDbContext db, ClaimsPrincipal user, Guid id)
+    {
+        var userId = user.UserId();
+        return await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared));
+    }
+
     private static async Task<IResult> ListAsync(ClaimsPrincipal user, Library library,
-        string? q, string? tag, ReadStatus? status, LibrarySort? sort, bool? desc) =>
-        Results.Ok(await library.ListAsync(user.UserId(), q, tag, status, sort ?? LibrarySort.Added, desc ?? false));
+        string? q, string? tag, ReadStatus? status, LibrarySort? sort, bool? desc, bool? mine) =>
+        Results.Ok(await library.ListAsync(user.UserId(), q, tag, status, sort ?? LibrarySort.Added, desc ?? false, mine));
 
     private static async Task<IResult> UploadAsync(HttpRequest request, ClaimsPrincipal user, BookImportService importer, CancellationToken ct)
     {
@@ -93,6 +101,7 @@ public static class BookEndpoints
         if (body.PublishedYear is not null) book.PublishedYear = body.PublishedYear is > 0 and < 3000 ? body.PublishedYear : null;
         if (body.Rating is not null) book.Rating = body.Rating is >= 1 and <= 5 ? body.Rating : null;
         if (body.Tags is not null) SetTags(book, body.Tags);
+        if (body.Shared is not null) book.Shared = body.Shared.Value;
 
         await db.SaveChangesAsync();
         return Results.Ok(await library.GetAsync(user.UserId(), id));
@@ -120,7 +129,7 @@ public static class BookEndpoints
 
     private static async Task<IResult> FileAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, FormatRegistry formats)
     {
-        var book = await Owned(db, user, id);
+        var book = await Visible(db, user, id);
         if (book is null) return Results.NotFound();
         var path = storage.BookPath(id, book.Format);
         if (!File.Exists(path)) return Results.NotFound();
@@ -129,7 +138,8 @@ public static class BookEndpoints
 
     private static async Task<IResult> CoverAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
     {
-        var type = await db.Books.Where(b => b.Id == id && b.OwnerId == user.UserId()).Select(b => b.CoverContentType).FirstOrDefaultAsync();
+        var userId = user.UserId();
+        var type = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared)).Select(b => b.CoverContentType).FirstOrDefaultAsync();
         var path = storage.CoverPath(id);
         if (type is null || !File.Exists(path)) return Results.NotFound();
         http.Response.Headers.CacheControl = "private, max-age=300";
@@ -165,7 +175,7 @@ public static class BookEndpoints
 
     private static async Task<IResult> PageCountAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage)
     {
-        var book = await Owned(db, user, id);
+        var book = await Visible(db, user, id);
         if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
         using var zip = ZipFile.OpenRead(storage.BookPath(id, book.Format));
         return Results.Ok(new { count = CbzHandler.Pages(zip).Count });
@@ -174,7 +184,7 @@ public static class BookEndpoints
     /// <summary>One page image of a comic, numbered from 1.</summary>
     private static async Task<IResult> PageAsync(Guid id, int n, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
     {
-        var book = await Owned(db, user, id);
+        var book = await Visible(db, user, id);
         if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
         using var zip = ZipFile.OpenRead(storage.BookPath(id, book.Format));
         var pages = CbzHandler.Pages(zip);
@@ -189,7 +199,7 @@ public static class BookEndpoints
     private static async Task<IResult> GetProgressAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db)
     {
         var userId = user.UserId();
-        if (!await db.Books.AnyAsync(b => b.Id == id && b.OwnerId == userId)) return Results.NotFound();
+        if (!await db.Books.AnyAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared))) return Results.NotFound();
         var p = await db.ReadingProgress.FirstOrDefaultAsync(x => x.BookId == id && x.UserId == userId);
         return Results.Ok(p is null ? new ProgressDto(null, 0, null) : new ProgressDto(p.Location, p.Percent, p.UpdatedAt));
     }
@@ -197,7 +207,7 @@ public static class BookEndpoints
     private static async Task<IResult> PutProgressAsync(Guid id, ProgressDto body, ClaimsPrincipal user, ApplicationDbContext db)
     {
         var userId = user.UserId();
-        if (!await db.Books.AnyAsync(b => b.Id == id && b.OwnerId == userId)) return Results.NotFound();
+        if (!await db.Books.AnyAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared))) return Results.NotFound();
         if (body.Location is { Length: > 2000 }) return Results.BadRequest(new { error = "Location is too long." });
 
         var p = await db.ReadingProgress.FirstOrDefaultAsync(x => x.BookId == id && x.UserId == userId);
@@ -209,6 +219,7 @@ public static class BookEndpoints
         p.Location = body.Location;
         p.Percent = Math.Clamp(double.IsFinite(body.Percent) ? body.Percent : 0, 0, 1);
         p.UpdatedAt = DateTimeOffset.UtcNow;
+        if (p.Percent >= 0.99) p.FinishedAt ??= p.UpdatedAt;
         await db.SaveChangesAsync();
         return Results.Ok(new ProgressDto(p.Location, p.Percent, p.UpdatedAt));
     }

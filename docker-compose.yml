@@ -7,7 +7,16 @@ services:
     volumes:
       - ./data:/data
     environment:
-      # Set to "true" to let more people create accounts. The first account can always be created.
+      # The first account becomes the admin. After that, the admin page opens or closes sign-up.
       Folio__AllowRegistration: "false"
       Folio__MaxUploadMb: "200"
+      # Automatic database backups go to ./data/backups.
+      Folio__Backups__IntervalHours: "24"
+      Folio__Backups__Keep: "14"
+      # Optional: a mail server so people can reset their own password by email.
+      # Folio__Smtp__Host: "smtp.example.com"
+      # Folio__Smtp__Port: "587"
+      # Folio__Smtp__Username: ""
+      # Folio__Smtp__Password: ""
+      # Folio__Smtp__From: "Folio <folio@example.com>"
     restart: unless-stopped

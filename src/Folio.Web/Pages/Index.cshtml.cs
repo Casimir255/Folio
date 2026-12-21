@@ -12,6 +12,8 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
     [BindProperty(SupportsGet = true)] public ReadStatus? Status { get; set; }
     [BindProperty(SupportsGet = true)] public string? Tag { get; set; }
     [BindProperty(SupportsGet = true)] public string? Q { get; set; }
+    [BindProperty(SupportsGet = true)] public string? Owner { get; set; }
+    public bool HasShared { get; private set; }
 
     public List<BookDto> Books { get; private set; } = [];
     public int Total { get; private set; }
@@ -25,14 +27,15 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
         var userId = User.UserId();
         var all = await library.ListAsync(userId);
         Total = all.Count;
-        Books = await library.ListAsync(userId, Q, Tag, Status, Sort);
+        Books = await library.ListAsync(userId, Q, Tag, Status, Sort, mine: Owner switch { "mine" => true, "family" => false, _ => null });
+        HasShared = all.Any(b => !b.Mine);
         ContinueReading = all.Where(b => b.Status == ReadStatus.Reading).OrderByDescending(b => b.LastReadAt).FirstOrDefault();
         Tags = await library.TagsAsync(userId);
         AllShelves = await shelves.ListAsync(userId);
     }
 
     public string Link(string? view = null, LibrarySort? sort = null, ReadStatus? status = null, bool clearStatus = false,
-        string? tag = null, bool clearTag = false)
+        string? tag = null, bool clearTag = false, string? owner = null)
     {
         var q = new Dictionary<string, string?>
         {
@@ -41,6 +44,7 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
             ["status"] = clearStatus ? null : (status ?? Status)?.ToString(),
             ["tag"] = clearTag ? null : tag ?? Tag,
             ["q"] = Q,
+            ["owner"] = owner == "all" ? null : owner ?? Owner,
         };
         var parts = q.Where(kv => !string.IsNullOrEmpty(kv.Value)).Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value!)}");
         var s = string.Join('&', parts);
