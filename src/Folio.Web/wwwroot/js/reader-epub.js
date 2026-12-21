@@ -242,12 +242,25 @@
                 return n.nodeValue.trim() || /\s/.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
             },
         });
+        // Italic or bold text, for the "Styled text" listening setting. Headings don't count as bold.
+        const styleCache = new Map();
+        const styleOf = el => {
+            if (styleCache.has(el)) return styleCache.get(el);
+            let style = null;
+            if (!el.closest('h1, h2, h3, h4, h5, h6, th, figcaption')) {
+                const cs = win.getComputedStyle(el);
+                if (cs.fontStyle === 'italic' || cs.fontStyle === 'oblique') style = 'italic';
+                else if (Number(cs.fontWeight) >= 600) style = 'bold';
+            }
+            styleCache.set(el, style);
+            return style;
+        };
         const out = [];
         let cur = null;
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             const block = blockOf(n);
             if (!cur || cur.block !== block) { cur = { block, nodes: [], text: '' }; out.push(cur); }
-            cur.nodes.push({ node: n, at: cur.text.length });
+            cur.nodes.push({ node: n, at: cur.text.length, style: styleOf(n.parentElement) });
             cur.text += n.nodeValue;
         }
         return out.filter(p => /[\p{L}\p{N}]/u.test(p.text));
@@ -266,24 +279,51 @@
         return r;
     }
 
+    // Long italic or bold runs inside [start, end) of a paragraph: [{ start, end, style }] covering it all.
+    // A word or two of emphasis stays with the sentence around it (splitting it out sounds choppy).
+    const MIN_STYLED = 16;
+    function styleRuns(para, start, end) {
+        const runs = [];
+        para.nodes.forEach((n, i) => {
+            const a = Math.max(start, n.at), b = Math.min(end, i + 1 < para.nodes.length ? para.nodes[i + 1].at : para.text.length);
+            if (a >= b) return;
+            const style = n.style ?? null, last = runs.at(-1);
+            if (last && (last.style === style || !para.text.slice(a, b).trim())) last.end = b;
+            else runs.push({ start: a, end: b, style });
+        });
+        // Fold short styled runs (and the gaps between them) back into plain text.
+        for (const r of runs) {
+            const t = para.text.slice(r.start, r.end);
+            if (r.style && (t.trim().length < MIN_STYLED || t.trim().split(/\s+/).length < 3)) r.style = null;
+        }
+        const merged = [];
+        for (const r of runs) {
+            const last = merged.at(-1);
+            if (last && last.style === r.style) last.end = r.end; else merged.push({ ...r });
+        }
+        // Punctuation and spaces at the edge of a styled run belong to the plain text after it.
+        return merged.length ? merged : [{ start, end, style: null }];
+    }
+
     // Pieces to speak: each paragraph is split into narration and dialogue (so a character's lines
-    // can have their own voice), then into sentence groups.
+    // can have their own voice), then by italic/bold runs, then into sentence groups.
     function sectionItems(contents, maxLen) {
         const doc = contents.document;
         const paras = paragraphs(doc).map(p => ({ ...p, segments: FolioSpeakers.segment(p.text) }));
         FolioSpeakers.attribute(paras);
         const items = [];
         for (const para of paras) {
-            for (const seg of para.segments) {
-                const segText = para.text.slice(seg.start, seg.end);
-                for (const piece of FolioSpeechText.split(segText, maxLen)) {
+            for (const seg of para.segments) for (const run of styleRuns(para, seg.start, seg.end)) {
+                const runText = para.text.slice(run.start, run.end);
+                if (!/[\p{L}\p{N}]/u.test(runText)) continue;
+                for (const piece of FolioSpeechText.split(runText, maxLen)) {
                     try {
-                        const range = rangeFor(doc, para, seg.start + piece.start, seg.start + piece.end);
+                        const range = rangeFor(doc, para, run.start + piece.start, run.start + piece.end);
                         const startRange = range.cloneRange(); startRange.collapse(true);
                         const endRange = range.cloneRange(); endRange.collapse(false);
                         items.push({
                             text: piece.text,
-                            kind: seg.kind, speaker: seg.speaker ?? null, key: seg.key ?? null,
+                            kind: seg.kind, speaker: seg.speaker ?? null, key: seg.key ?? null, style: run.style,
                             cfi: contents.cfiFromRange(range),
                             startCfi: contents.cfiFromRange(startRange),
                             endCfi: contents.cfiFromRange(endRange),

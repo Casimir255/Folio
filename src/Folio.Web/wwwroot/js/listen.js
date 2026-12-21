@@ -81,13 +81,14 @@ window.FolioSpeechText = (() => {
     const kokoro = {
         cache: new Map(),            // "voice|text" -> Promise<object URL>
         ready: new Set(),            // keys whose audio has arrived
-        isReady(item, voice) { return this.ready.has(`${voice}|${item.text}`); },
+        isReady(item, voice) { return this.ready.has(`${voice}|${spoken(item, true)}`); },
         fetch(item, voice) {
-            const key = `${voice}|${item.text}`;
+            const text = spoken(item, true);
+            const key = `${voice}|${text}`;
             if (!this.cache.has(key)) {
                 const p = folio.api('/api/tts/speech', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text: item.text, voice }),
+                    body: JSON.stringify({ text, voice }),
                 }).then(async res => {
                     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `The server answered ${res.status}.`);
                     const url = URL.createObjectURL(await res.blob());
@@ -126,7 +127,9 @@ window.FolioSpeechText = (() => {
                 audio.addEventListener('error', onError);
                 audio.addEventListener('timeupdate', onTime);
                 audio.src = url;
-                audio.playbackRate = prefs.speed;
+                const style = FolioVoices.styleFor(item);
+                audio.playbackRate = FolioVoices.rateFor(prefs.speed, style);
+                FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
                 audio.play().catch(e => { if (e.name !== 'AbortError') onError(); });
             });
         },
@@ -134,7 +137,7 @@ window.FolioSpeechText = (() => {
         stop() { this.cancel?.(); },
         pause() { audio.pause(); },
         resume() { audio.play().catch(() => { }); return true; },
-        setSpeed(s) { audio.playbackRate = s; },
+        setSpeed(s) { audio.playbackRate = FolioVoices.rateFor(s, FolioVoices.styleFor(items[index])); },
     };
 
     const synth = window.speechSynthesis;
@@ -144,7 +147,8 @@ window.FolioSpeechText = (() => {
             return new Promise((resolve, reject) => {
                 if (!synth) { reject(new Error('This browser has no built-in voices.')); return; }
                 // Some engines stop after about 15 seconds of one utterance, so speak short pieces.
-                const parts = FolioSpeechText.split(item.text, 160).map(p => p.text);
+                const parts = FolioSpeechText.split(spoken(item, false), 160).map(p => p.text);
+                const style = FolioVoices.styleFor(item);
                 const voice = this.voices().find(v => v.voiceURI === voiceUri) ?? null;
                 let i = 0, stopped = false;
                 this.cancel = () => { stopped = true; synth.cancel(); resolve('stopped'); };
@@ -153,7 +157,8 @@ window.FolioSpeechText = (() => {
                     if (i >= parts.length) { this.cancel = null; resolve('ended'); return; }
                     const u = new SpeechSynthesisUtterance(parts[i]);
                     if (voice) { u.voice = voice; u.lang = voice.lang; }
-                    u.rate = Math.min(prefs.speed, 3);
+                    u.rate = Math.min(FolioVoices.rateFor(prefs.speed, style), 3);
+                    u.volume = Math.min(1, style?.volume ?? 1);
                     u.onend = () => { i++; onProgress(i / parts.length); next(); };
                     u.onerror = e => {
                         if (stopped || e.error === 'interrupted' || e.error === 'canceled') return;
@@ -174,6 +179,8 @@ window.FolioSpeechText = (() => {
     };
 
     const engineFor = v => v?.startsWith('k:') ? kokoro : device;
+    // The words sent to the voice: the book's pronunciation list applied (IPA only for server voices).
+    const spoken = (item, serverVoice) => FolioVoices.pronounce(item.text, cast.pronounce, serverVoice);
     const voiceId = v => v?.slice(2) ?? null;
 
     // ---------- character voices ----------
@@ -206,7 +213,13 @@ window.FolioSpeechText = (() => {
         if (fix !== undefined) return fix === '?' ? null : fix;
         return item.speaker ?? null;
     }
+    // The voice for a passage, with the styled-text blend for italics or bold.
     function voiceFor(item) {
+        const base = speakerVoice(item);
+        const style = FolioVoices.styleFor(item);
+        return style ? FolioVoices.mixVoice(base, style, knownVoice) : base;
+    }
+    function speakerVoice(item) {
         if (!cast.enabled || item?.kind !== 'quote') return prefs.voice;
         const who = speakerOf(item);
         if (who === '') return prefs.voice;
@@ -662,5 +675,5 @@ window.FolioSpeechText = (() => {
     });
 
     // Used by the readers (tap to listen) and by tests.
-    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, currentVoice, loading: playBtn.classList.contains('loading'), kind: items[index]?.kind ?? null, speaker: items[index] ? speakerOf(items[index]) : null, cast, rate: audio.playbackRate, item: items[index]?.text ?? null }) };
+    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, currentVoice, loading: playBtn.classList.contains('loading'), kind: items[index]?.kind ?? null, style: items[index]?.style ?? null, speaker: items[index] ? speakerOf(items[index]) : null, cast, rate: audio.playbackRate, item: items[index]?.text ?? null }) };
 })();

@@ -167,12 +167,113 @@ window.FolioVoices = (() => {
         return found.length;
     }
 
+    // ---------- styled text (italics and bold) ----------
+    // Saved with your account defaults as styled: { on, italic: {...}, bold: {...} }. Each style:
+    // voice ('' = the speaker's own voice), mix (how much of that voice to blend in, 0.1 to 1),
+    // speed (-0.3 to +0.3, on top of your speed), volume (0.3 to 1.5) and effect.
+    const STYLE_DEFAULTS = {
+        italic: { voice: '', mix: 0.35, speed: -0.05, volume: 0.9, effect: 'room' },
+        bold: { voice: '', mix: 0.35, speed: -0.05, volume: 1.15, effect: 'none' },
+    };
+    const EFFECTS = [
+        ['none', 'No effect'], ['room', 'Small room (thoughts, memories)'], ['distant', 'Far away'],
+        ['soft', 'Soft and close (whispers)'], ['radio', 'Phone or radio (letters, messages)'],
+    ];
+    function styled() {
+        const s = defaults?.styled ?? {};
+        return {
+            on: !!s.on,
+            italic: { ...STYLE_DEFAULTS.italic, ...(s.italic ?? {}) },
+            bold: { ...STYLE_DEFAULTS.bold, ...(s.bold ?? {}) },
+        };
+    }
+    /** The style settings for a passage, or null when it's plain text or styled text is off. */
+    function styleFor(item) {
+        if (!item?.style) return null;
+        const s = styled();
+        return s.on ? s[item.style] ?? null : null;
+    }
+    /** A Kokoro voice blend, e.g. 'k:af_heart(7)+af_bella(3)'. Device voices can't blend, so the stronger one wins. */
+    function mixVoice(base, style, usable = () => true) {
+        const other = style?.voice;
+        if (!other || other === base || !usable(other)) return base;
+        const mix = Math.min(1, Math.max(0.1, Number(style.mix) || 0.35));
+        if (mix >= 0.95) return other;
+        if (base?.startsWith('k:') && other.startsWith('k:')) {
+            const w = Math.round(mix * 10);
+            const a = base.slice(2).replace(/\(\d+\)/g, ''), b = other.slice(2);
+            return `k:${a}(${10 - w})+${b}(${w})`;
+        }
+        return mix >= 0.5 ? other : base;
+    }
+    const clampRate = r => Math.min(3.5, Math.max(0.4, r));
+    function rateFor(speed, style) { return clampRate(speed * (1 + (style ? Number(style.speed) || 0 : 0))); }
+
+    // Per-book pronunciations: cast.pronounce = [{ word, say }]. say is a respelling ("Hermy-own-ee")
+    // or IPA between slashes ("/hɜːˈmaɪəni/"), which only server voices understand.
+    const escapeRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    function pronounce(text, list, serverVoice) {
+        if (!list?.length || !text) return text;
+        for (const p of list) {
+            const word = (p.word ?? '').trim(), say = (p.say ?? '').trim();
+            if (!word || !say) continue;
+            const ipa = /^\/.+\/$/.test(say);
+            if (ipa && !serverVoice) continue;
+            const re = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(word)}(?![\\p{L}\\p{N}])`, 'giu');
+            // Kokoro reads [word](/IPA/) as those sounds (misaki markup). Brackets in the text would confuse it.
+            text = text.replace(re, m => ipa ? `[${m.replace(/[\[\]()]/g, '')}](${say.replace(/[()[\]]/g, '')})` : say);
+        }
+        return text;
+    }
+
+    // Effects through Web Audio, set up the first time an audio element needs one.
+    const graphs = new WeakMap();
+    let audioCtx = null;
+    function impulse(ctx, seconds, decay) {
+        const n = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(2, n, ctx.sampleRate);
+        for (let ch = 0; ch < 2; ch++) {
+            const d = buf.getChannelData(ch);
+            for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay);
+        }
+        return buf;
+    }
+    /** Applies an effect and volume to an audio element (volume above 1 and effects need Web Audio). */
+    function applyEffect(audioEl, effect = 'none', volume = 1) {
+        let g = graphs.get(audioEl);
+        if (!g && effect === 'none' && volume <= 1) { audioEl.volume = Math.max(0, volume); return; }
+        if (!g) {
+            try {
+                audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+                const ctx = audioCtx;
+                const src = ctx.createMediaElementSource(audioEl);
+                const hp = ctx.createBiquadFilter(); hp.type = 'highpass';
+                const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+                const gain = ctx.createGain(), wet = ctx.createGain();
+                const verb = ctx.createConvolver(); verb.buffer = impulse(ctx, 1.4, 3);
+                src.connect(hp); hp.connect(lp); lp.connect(gain); gain.connect(ctx.destination);
+                gain.connect(verb); verb.connect(wet); wet.connect(ctx.destination);
+                g = { ctx, hp, lp, gain, wet };
+                graphs.set(audioEl, g);
+                audioEl.volume = 1;
+            } catch (e) { console.warn('No audio effects here', e); audioEl.volume = Math.min(1, volume); return; }
+        }
+        g.ctx.resume?.().catch(() => { });
+        const set = (param, v) => param.setTargetAtTime(v, g.ctx.currentTime, 0.02);
+        const fx = { none: [20, 20000, 0, 1], room: [20, 20000, 0.28, 1], distant: [120, 1900, 0.55, 0.8], soft: [20, 3200, 0.08, 0.85], radio: [450, 3000, 0, 1.25] }[effect] ?? [20, 20000, 0, 1];
+        set(g.hp.frequency, fx[0]); set(g.lp.frequency, fx[1]); set(g.wet.gain, fx[2]); set(g.gain.gain, fx[3] * volume);
+    }
+
     // ---------- hearing a voice ----------
     let samplePlayer = null;
     /** Plays a short sample of a voice. Resolves when it has started (or failed). */
-    async function sample(voice, text, rate = 1) {
+    // opts: { rate, style (styled-text settings), pronounce (a book's list) }.
+    async function sample(voice, text, opts = {}) {
         stopSample();
         if (!voice) return false;
+        const style = opts.style ?? null;
+        voice = mixVoice(voice, style);
+        const rate = rateFor(opts.rate ?? defaults?.speed ?? 1, style);
+        text = pronounce(text, opts.pronounce, voice.startsWith('k:'));
         if (voice.startsWith('k:')) {
             const res = await folio.api('/api/tts/speech', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -182,11 +283,13 @@ window.FolioVoices = (() => {
             samplePlayer = new Audio(URL.createObjectURL(await res.blob()));
             samplePlayer.playbackRate = rate;
             if ('preservesPitch' in samplePlayer) samplePlayer.preservesPitch = true;
+            applyEffect(samplePlayer, style?.effect ?? 'none', style?.volume ?? 1);
             await samplePlayer.play().catch(() => { });
             return true;
         }
         if (!synth) return false;
         const u = new SpeechSynthesisUtterance(text);
+        u.volume = Math.min(1, style?.volume ?? 1);
         const v = deviceVoices().find(x => x.voiceURI === voice.slice(2));
         if (v) { u.voice = v; u.lang = v.lang; }
         u.rate = Math.min(rate, 3);
@@ -197,13 +300,13 @@ window.FolioVoices = (() => {
     function stopSample() { samplePlayer?.pause(); samplePlayer = null; }
 
     /** A small ▶ button that plays a sample of whatever voice() returns. */
-    function sampleButton(voice, text, label = 'Hear this voice') {
+    function sampleButton(voice, text, label = 'Hear this voice', opts = () => ({})) {
         const b = el('button', 'cast-sample', '▶');
         b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
         b.addEventListener('click', async e => {
             e.preventDefault(); e.stopPropagation();
             b.disabled = true; b.classList.add('busy');
-            const ok = await sample(voice(), text());
+            const ok = await sample(voice(), text(), opts());
             b.disabled = false; b.classList.remove('busy');
             if (!ok) b.title = "Couldn't play a sample";
         });
@@ -216,13 +319,14 @@ window.FolioVoices = (() => {
      * ctx: { cast, list (voice options), serverDefault, lang, save(), changed(what), scan?: (onProgress) => Promise<Map>, toast(text) }
      */
     function editor(container, ctx) {
-        let showAll = false, filter = '', scanning = false;
+        let showAll = false, filter = '', scanning = false, row;
+        const openSections = new Set();
         const TOP = 10;
         const { cast } = ctx;
         const draw = () => {
             container.replaceChildren();
             const list = ctx.list;
-            const row = (label, control, hear) => {
+            row = (label, control, hear) => {
                 const r = el('div', 'cast-row');
                 const name = el('label', 'cast-name', label);
                 if (control.id) name.htmlFor = control.id;
@@ -233,6 +337,7 @@ window.FolioVoices = (() => {
                 return r;
             };
             const effective = (select, fallback) => () => select.value || fallback();
+            const narrVoice = () => narratorFor(cast, list, ctx.serverDefault);
 
             // Narrator: this book, and your default for every book.
             const narr = el('select'); narr.id = 'cast-narrator';
@@ -335,7 +440,89 @@ window.FolioVoices = (() => {
             actions.append(keep);
             container.append(actions);
             container.append(el('p', 'cast-note', 'Busy characters get their own voice automatically; people with a line or two share a few background voices. Pick a voice to override. If a line has the wrong speaker, tap the name above the text while listening; Folio remembers. Saved to your account.'));
+            drawPronunciations(narrVoice);
+            drawStyled(narrVoice);
         };
+        // Names the voices get wrong: "Hermione" → "Her-my-oh-nee" or IPA in slashes.
+        function drawPronunciations(narrVoice) {
+            cast.pronounce ??= [];
+            const box = el('details', 'cast-more');
+            box.open = openSections.has('pron');
+            box.addEventListener('toggle', () => box.open ? openSections.add('pron') : openSections.delete('pron'));
+            box.append(el('summary', null, `Pronunciations${cast.pronounce.length ? ` (${cast.pronounce.length})` : ''}`));
+            box.append(el('p', 'cast-note', 'For names the voice gets wrong in this book. Type how it sounds ("Her-my-oh-nee"), or IPA between slashes (/hɜːˈmaɪəni/) for server voices.'));
+            const listEl = el('div', 'pron-list');
+            const save = () => { cast.pronounce = cast.pronounce.filter(p => p.word?.trim() || p.say?.trim()); ctx.save(); };
+            const addRow = p => {
+                const r = el('div', 'pron-row');
+                const word = el('input'); word.placeholder = 'Name or word'; word.value = p.word ?? ''; word.maxLength = 60; word.setAttribute('aria-label', 'Word');
+                const say = el('input'); say.placeholder = 'Say it like'; say.value = p.say ?? ''; say.maxLength = 120; say.setAttribute('aria-label', 'Say it like');
+                word.addEventListener('change', () => { p.word = word.value.trim(); save(); });
+                say.addEventListener('change', () => { p.say = say.value.trim(); save(); });
+                const hear = sampleButton(narrVoice, () => `${word.value.trim() || 'This'} looked up and smiled.`, 'Hear it',
+                    () => ({ pronounce: [{ word: word.value, say: say.value }] }));
+                const del = el('button', 'cast-sample', '×'); del.type = 'button'; del.title = 'Remove'; del.setAttribute('aria-label', 'Remove');
+                del.addEventListener('click', () => { cast.pronounce = cast.pronounce.filter(x => x !== p); ctx.save(); r.remove(); });
+                r.append(word, say, hear, del);
+                listEl.append(r);
+                return word;
+            };
+            cast.pronounce.forEach(addRow);
+            const add = el('button', 'cast-btn', '+ Add a pronunciation'); add.type = 'button'; add.id = 'pron-add';
+            add.addEventListener('click', () => { const p = { word: '', say: '' }; cast.pronounce.push(p); addRow(p).focus(); });
+            box.append(listEl, add);
+            container.append(box);
+        }
+
+        // Italics and bold read differently: a blended voice, speed, volume and a light effect.
+        function drawStyled(narrVoice) {
+            const list = ctx.list;
+            const s = styled();
+            const box = el('details', 'cast-more');
+            box.open = openSections.has('styled');
+            box.addEventListener('toggle', () => box.open ? openSections.add('styled') : openSections.delete('styled'));
+            box.append(el('summary', null, `Styled text (italics and bold)${s.on ? ': on' : ''}`));
+            const persist = () => setDefaults({ styled: { on: s.on, italic: s.italic, bold: s.bold } }).then(() => ctx.changed?.('styled'));
+            const toggle = el('label', 'cast-toggle');
+            const on = el('input'); on.type = 'checkbox'; on.id = 'styled-on'; on.checked = s.on;
+            on.addEventListener('change', () => { s.on = on.checked; persist(); draw(); });
+            toggle.append(on, el('span', null, 'Read italics and bold in their own way'));
+            box.append(toggle);
+            box.append(el('p', 'cast-note', 'Long italic or bold passages (thoughts, letters, signs) get the treatment below; a single emphasised word stays as it is. Effects work with server voices. Saved to your account, for every book.'));
+            if (s.on) for (const [key, title, demo] of [
+                ['italic', 'Italics', 'I should never have opened that door, she thought.'],
+                ['bold', 'Bold', 'KEEP OUT. Trespassers will be prosecuted.'],
+            ]) {
+                const st = s[key];
+                const group = el('div', 'styled-group');
+                group.append(el('div', 'panel-head cast-head', title));
+                const voice = el('select'); voice.id = `styled-${key}-voice`;
+                fillSelect(voice, list, st.voice, "The speaker's own voice");
+                voice.addEventListener('change', () => { st.voice = voice.value; persist(); draw(); });
+                group.append(row('Blend in', voice, sampleButton(narrVoice, () => demo, `Hear ${title.toLowerCase()}`, () => ({ style: st }))));
+                const slider = (label, id, min, max, step, value, fmt, onInput) => {
+                    const input = el('input'); input.type = 'range'; input.id = id;
+                    Object.assign(input, { min, max, step }); input.value = value;
+                    const out = el('span', 'styled-value', fmt(Number(value)));
+                    input.addEventListener('input', () => { out.textContent = fmt(Number(input.value)); onInput(Number(input.value)); });
+                    input.addEventListener('change', persist);
+                    const wrap = el('div', 'styled-slider'); wrap.append(input, out);
+                    group.append(row(label, wrap));
+                };
+                const pct = v => `${Math.round(v * 100)}%`;
+                if (st.voice) slider('How much', `styled-${key}-mix`, 0.1, 1, 0.1, st.mix, v => v >= 0.95 ? 'All of it' : pct(v), v => st.mix = v);
+                slider('Speed', `styled-${key}-speed`, -0.3, 0.3, 0.05, st.speed, v => v === 0 ? 'Same' : `${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}%`, v => st.speed = v);
+                slider('Volume', `styled-${key}-volume`, 0.3, 1.5, 0.05, st.volume, pct, v => st.volume = v);
+                const fx = el('select'); fx.id = `styled-${key}-effect`;
+                for (const [v, label] of EFFECTS) { const o = el('option', null, label); o.value = v; fx.append(o); }
+                fx.value = st.effect;
+                fx.addEventListener('change', () => { st.effect = fx.value; persist(); });
+                group.append(row('Effect', fx));
+                box.append(group);
+            }
+            container.append(box);
+        }
+
         async function scan() {
             if (scanning || !ctx.scan) return;
             scanning = true;
@@ -358,7 +545,7 @@ window.FolioVoices = (() => {
     }
 
     return {
-        sample, stopSample,
+        sample, stopSample, styled, styleFor, mixVoice, rateFor, pronounce, applyEffect,
         server, options, deviceVoices, fillSelect, labelOf,
         getDefaults, setDefaults, defaults: () => defaults ?? {},
         getCast, saveCast, narratorFor, dialogueFor,

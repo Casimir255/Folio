@@ -13,6 +13,27 @@ public static partial class NarrationEndpoints
     [GeneratedRegex(@"\s+")]
     private static partial Regex Spaces();
 
+    /// <summary>One part of a Kokoro voice or blend: "af_heart" or "af_heart(7)".</summary>
+    [GeneratedRegex(@"^([A-Za-z0-9_.\-]{1,40})(?:\((\d{1,2}(?:\.\d{1,2})?)\))?$")]
+    private static partial Regex BlendPart();
+
+    /// <summary>The voices in a Kokoro blend such as "af_heart(7)+af_bella(3)" (at most 4), or null if it isn't one.</summary>
+    public static IReadOnlyList<string>? BlendVoices(string voice)
+    {
+        if (!VoicePattern().IsMatch(voice)) return null;
+        var parts = voice.Split('+');
+        if (parts.Length > 4) return null;
+        var ids = new List<string>();
+        foreach (var part in parts)
+        {
+            var m = BlendPart().Match(part);
+            if (!m.Success) return null;
+            if (m.Groups[2].Success && double.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture) <= 0) return null;
+            ids.Add(m.Groups[1].Value);
+        }
+        return ids;
+    }
+
     public static void MapNarrationApi(this IEndpointRouteBuilder app)
     {
         var api = app.MapApi("/api/tts");
@@ -25,8 +46,10 @@ public static partial class NarrationEndpoints
             if (await narration.KokoroUrlAsync() is null) return Results.Problem("Server narration isn't set up.", statusCode: 503);
 
             var voice = string.IsNullOrWhiteSpace(body.Voice) ? await narration.DefaultVoiceAsync() : body.Voice.Trim();
-            if (!VoicePattern().IsMatch(voice)) return Results.BadRequest(new { error = "Unknown voice." });
-            if ((await narration.HiddenVoicesAsync()).Contains(voice)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
+            // A blend of voices ("af_heart(7)+af_bella(3)") is fine as long as none of them is turned off.
+            if (BlendVoices(voice) is not { } parts) return Results.BadRequest(new { error = "Unknown voice." });
+            var hidden = await narration.HiddenVoicesAsync();
+            if (hidden.Contains(voice) || parts.Any(hidden.Contains)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
             try
             {
                 var path = await narration.SpeechFileAsync(text, voice, ct);
