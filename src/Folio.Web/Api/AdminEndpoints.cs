@@ -131,6 +131,7 @@ public class AdminService(ApplicationDbContext db, UserManager<IdentityUser> use
         await db.ReadingDays.Where(d => d.UserId == id).ExecuteDeleteAsync();
         await db.Shelves.Where(s => s.OwnerId == id).ExecuteDeleteAsync();
         await db.UserPreferences.Where(p => p.UserId == id).ExecuteDeleteAsync();
+        await db.BookCasts.Where(c => c.UserId == id).ExecuteDeleteAsync();
         await db.DismissedDuplicates.Where(d => d.OwnerId == id).ExecuteDeleteAsync();
         await db.Books.Where(b => b.OwnerId == id).ExecuteDeleteAsync();
         foreach (var bookId in bookIds)

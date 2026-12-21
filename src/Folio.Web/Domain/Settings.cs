@@ -33,3 +33,13 @@ public class DismissedDuplicate
     public required string OwnerId { get; set; }
     public required string Key { get; set; }
 }
+
+/// <summary>A reader's character voices for one book: narrator, dialogue voice, voice per character, speaker fixes (JSON).</summary>
+public class BookCast
+{
+    public required string UserId { get; set; }
+    public Guid BookId { get; set; }
+    public Book? Book { get; set; }
+    public required string Json { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

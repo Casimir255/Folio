@@ -46,6 +46,13 @@
         <div id="notes-list" class="panel-list"></div>
     </aside>
 
+    <aside class="panel right wide cast-panel" id="cast-panel" hidden aria-label="Character voices">
+        <div class="panel-head">Character voices</div>
+        <div id="cast-body"></div>
+    </aside>
+
+    <div class="speaker-menu" id="speaker-menu" hidden role="menu"></div>
+
     <aside class="panel right" id="settings-panel" hidden>
         <div class="panel-head">Display</div>
         <div class="setting">
@@ -135,6 +142,7 @@
 
     <section class="listen-bar" id="listen-bar" aria-label="Listen mode" hidden>
         <div class="listen-now">
+            <button class="speaker-chip" id="listen-speaker" type="button" hidden title="Who's speaking? Tap to change">Narrator</button>
             <div class="listen-caption" id="listen-caption" aria-live="off"></div>
             <div class="listen-status" id="listen-status" role="status" hidden></div>
         </div>
@@ -157,6 +165,7 @@
                 <option value="60">Stop in 1 hour</option>
                 <option value="chapter">Stop at end of chapter</option>
             </select>
+            <button class="icon-btn" id="listen-cast" data-panel="cast-panel" title="Character voices" aria-label="Character voices">🎭</button>
             <button class="icon-btn" id="listen-close" title="Close listen mode" aria-label="Close listen mode">✕</button>
         </div>
     </section>
@@ -171,6 +180,7 @@
 
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/reader-shell.js" asp-append-version="true"></script>
+    <script src="~/js/speakers.js" asp-append-version="true"></script>
     <script src="~/js/listen.js" asp-append-version="true"></script>
     @if (Model.Format == Folio.Web.Domain.BookFormat.Epub)
     {

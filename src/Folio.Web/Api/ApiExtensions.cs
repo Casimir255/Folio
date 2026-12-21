@@ -22,5 +22,6 @@ public static class ApiExtensions
         app.MapLibraryApi();
         app.MapStatsApi();
         app.MapNarrationApi();
+        app.MapCastApi();
     }
 }
