@@ -183,8 +183,18 @@ window.FolioSpeechText = (() => {
     let castLoaded = null;
     let kokoroDown = false;        // the server voice failed: use the narrator's device voice for everyone
     function loadCast() {
-        castLoaded ??= FolioVoices.getCast(bookId).then(c => { cast = c; }).catch(() => { });
+        castLoaded ??= FolioVoices.getCast(bookId).then(c => { cast = c; resumeSpot = c.lastSpot ?? null; }).catch(() => { });
         return castLoaded;
+    }
+    // Where listening got to, so leaving the reader and coming back (on any device) picks up at the
+    // same sentence and opens on its page.
+    let resumeSpot = null;       // { location, quote } from the last visit
+    function rememberSpot(item) {
+        const location = item.startCfi ?? (item.page ? `page:${item.page}` : null);
+        if (!location) return;
+        FolioReader.remember?.(location);
+        cast.lastSpot = { location, quote: item.text.slice(0, 80), at: new Date().toISOString() };
+        saveCast();
     }
     function saveCast() { FolioVoices.saveCast(bookId, cast, () => FolioReader.toast("Character voices couldn't be saved.")); }
     const knownVoice = v => !!v && [...voiceSelect.options].some(o => o.value === v) && !(kokoroDown && v.startsWith('k:'));
@@ -258,7 +268,7 @@ window.FolioSpeechText = (() => {
     async function fetchServerVoices() {
         server = await FolioVoices.server();
         const d = await FolioVoices.getDefaults();
-        if (d.speed && SPEEDS.includes(String(d.speed))) { prefs.speed = Number(d.speed); speedSelect.value = String(prefs.speed); audio.playbackRate = prefs.speed; }
+        if (d.speed) { prefs.speed = clampSpeed(d.speed); showSpeed(); audio.playbackRate = prefs.speed; }
         await loadCast();
         await fillVoices();
     }
@@ -297,6 +307,7 @@ window.FolioSpeechText = (() => {
             }
             await ownMove(() => adapter.speech.show(item));
             if (token !== run) return;
+            rememberSpot(item);
             caption.textContent = item.text;
             showSpeaker(item);
             const voice = voiceFor(item), engine = engineFor(voice);
@@ -340,8 +351,19 @@ window.FolioSpeechText = (() => {
     }
 
     async function startFromPage() {
+        // Back where listening stopped last time: carry on from that sentence, not the top of the page.
+        const spot = resumeSpot;
+        resumeSpot = null;
+        if (spot?.location && isOnScreen(spot.location)) {
+            const there = await ownMove(() => adapter.speech.at(spot.location, MAX_LEN, spot.quote));
+            if (there.items.length) { items = there.items; index = there.index; return; }
+        }
         const here = await adapter.speech.fromHere(MAX_LEN);
         items = here.items; index = here.index;
+    }
+    function isOnScreen(location) {
+        if (location.startsWith('page:')) return adapter.speech.isVisible({ page: Number(location.slice(5)) });
+        return adapter.speech.isVisible({ startCfi: location, endCfi: location });
     }
 
     async function play() {
@@ -444,15 +466,51 @@ window.FolioSpeechText = (() => {
     $('listen-prev').addEventListener('click', () => skip(-1));
     $('listen-next').addEventListener('click', () => skip(1));
 
-    const SPEEDS = [...speedSelect.options].map(o => o.value);
-    speedSelect.value = String(prefs.speed);
-    if (speedSelect.value !== String(prefs.speed)) { prefs.speed = 1; speedSelect.value = '1'; }
-    speedSelect.addEventListener('change', () => {
-        prefs.speed = Number(speedSelect.value);
+    // Speed: 0.5× to 3× in 0.05× steps, with −/+ buttons and a slider.
+    const speedRange = $('listen-speed-range'), speedPop = $('speed-pop');
+    function clampSpeed(v) { const n = Math.round(Number(v) * 20) / 20; return Number.isFinite(n) ? Math.min(3, Math.max(0.5, n)) : 1; }
+    function showSpeed() {
+        const label = `${Number(prefs.speed.toFixed(2))}×`;
+        speedSelect.textContent = label;
+        speedSelect.setAttribute('aria-label', `Speed ${label}`);
+        speedRange.value = String(prefs.speed);
+        $('listen-slower').disabled = prefs.speed <= 0.5;
+        $('listen-faster').disabled = prefs.speed >= 3;
+    }
+    let speedRestart;
+    function setSpeed(v) {
+        const next = clampSpeed(v);
+        if (next === prefs.speed) { showSpeed(); return; }
+        prefs.speed = next;
+        showSpeed();
         savePrefs();
         FolioVoices.setDefaults({ speed: prefs.speed });
         kokoro.setSpeed(prefs.speed);
-        if (engineFor(currentVoice ?? prefs.voice) === device) restartCurrent();
+        // Device voices can't change speed mid-sentence: restart the passage once the slider settles.
+        clearTimeout(speedRestart);
+        if (engineFor(currentVoice ?? prefs.voice) === device) speedRestart = setTimeout(restartCurrent, 350);
+    }
+    prefs.speed = clampSpeed(prefs.speed);
+    showSpeed();
+    $('listen-slower').addEventListener('click', () => setSpeed(prefs.speed - 0.05));
+    $('listen-faster').addEventListener('click', () => setSpeed(prefs.speed + 0.05));
+    speedRange.addEventListener('input', () => setSpeed(speedRange.value));
+    speedSelect.addEventListener('click', e => {
+        e.stopPropagation();
+        speedPop.hidden = !speedPop.hidden;
+        speedSelect.setAttribute('aria-expanded', String(!speedPop.hidden));
+        if (!speedPop.hidden) speedRange.focus();
+    });
+    speedPop.addEventListener('click', e => {
+        e.stopPropagation();
+        const b = e.target.closest('[data-speed]');
+        if (b) setSpeed(b.dataset.speed);
+    });
+    document.addEventListener('click', () => { if (!speedPop.hidden) { speedPop.hidden = true; speedSelect.setAttribute('aria-expanded', 'false'); } });
+    document.addEventListener('keydown', e => {
+        if (bar.hidden || e.target.closest?.('input, textarea, select')) return;
+        if (e.key === '[') setSpeed(prefs.speed - 0.05);
+        else if (e.key === ']') setSpeed(prefs.speed + 0.05);
     });
     voiceSelect.addEventListener('change', () => {
         prefs.voice = voiceSelect.value;
@@ -504,6 +562,7 @@ window.FolioSpeechText = (() => {
         setLoading(true);
         setMedia();
         await loadCast();
+        resumeSpot = null;
         const here = await ownMove(() => adapter.speech.at(target.location, MAX_LEN, target.quote));
         items = here.items; index = here.index;
         loop(run);

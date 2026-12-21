@@ -219,7 +219,8 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
     .listen-bar { gap: .35rem; }
     .listen-controls { width: 100%; flex-wrap: nowrap; }
     .listen-controls .icon-btn { min-width: 36px; }
-    #listen-speed { flex: none; width: 4.2rem; }
+    .speed-label { min-width: 3.2rem; }
+    .speed-step { min-width: 28px !important; }
     #listen-voice { flex: 1 1 0; min-width: 0; max-width: none; }
     #listen-sleep { display: none; }
     .reader-bar .icon-btn { min-width: 34px; }
@@ -248,3 +249,28 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
 .recap-offer[hidden] { display: none; }
 .recap-offer button { border: 0; border-radius: 999px; padding: .3rem .8rem; font: inherit; cursor: pointer; background: transparent; color: inherit; }
 .recap-offer #recap-offer-yes { background: var(--accent); color: #fff; }
+.cast-pick { display: flex; gap: .3rem; align-items: center; min-width: 0; }
+.cast-pick select { flex: 1 1 auto; min-width: 0; }
+.cast-sample {
+    flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: transparent;
+    color: var(--accent); font-size: .7rem; cursor: pointer; padding: 0; line-height: 1;
+}
+.cast-sample.busy { opacity: .5; }
+
+/* speed: −  1.25×  + and a slider */
+.speed-control { position: relative; display: flex; align-items: center; gap: 0; flex: none; }
+.speed-label {
+    height: 34px; min-width: 3.6rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit;
+    font: inherit; font-size: .8rem; font-variant-numeric: tabular-nums; cursor: pointer; padding: 0 .35rem;
+}
+.speed-step { min-width: 30px; font-size: 1rem; }
+.speed-step:disabled { opacity: .35; }
+.speed-pop {
+    position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 30;
+    background: var(--chrome); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.18);
+    padding: .6rem .7rem; width: 240px;
+}
+.speed-pop[hidden] { display: none; }
+.speed-pop input[type=range] { width: 100%; accent-color: var(--accent); }
+.speed-presets { display: flex; gap: .25rem; justify-content: space-between; margin-top: .35rem; }
+.speed-presets button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: .75rem; padding: .15rem .45rem; cursor: pointer; }

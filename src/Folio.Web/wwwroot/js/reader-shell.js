@@ -483,6 +483,13 @@ window.FolioReader = (() => {
         start, scrubberReady, settings, esc, toast, ready,
         /** Reading progress as it was when the book was opened (before this visit moved it). */
         savedAtOpen: () => savedAtOpen,
+        /** Saves a more exact place than the top of the page, e.g. the sentence being read aloud. */
+        remember(location) {
+            if (!location) return;
+            current.location = location;
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveProgress, 1500);
+        },
         onRelocated: fn => relocateListeners.push(fn),
         closePanels,
     };
