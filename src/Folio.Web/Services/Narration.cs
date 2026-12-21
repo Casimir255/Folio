@@ -70,7 +70,7 @@ public class NarrationService(
     private static int _writes;
 
     private FolioOptions Options => options.Value;
-    private string CacheDir => Path.Combine(Options.DataPath, "tts-cache");
+    private string CacheDir => Path.Combine(Path.GetFullPath(Options.DataPath), "tts-cache");
 
     public async Task<Uri?> KokoroUrlAsync()
     {
