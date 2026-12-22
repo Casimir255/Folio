@@ -190,8 +190,8 @@ window.FolioSpeechText = (() => {
     let castLoaded = null;
     let kokoroDown = false;        // the server voice failed: use the narrator's device voice for everyone
     function loadCast() {
-        castLoaded ??= Promise.all([FolioVoices.getCast(bookId), FolioVoices.getAi(bookId).catch(() => null)])
-            .then(([c, ai]) => { cast = FolioVoices.attachAi(c, ai); resumeSpot = c.lastSpot ?? null; }).catch(() => { });
+        castLoaded ??= Promise.all([FolioVoices.getCast(bookId), FolioVoices.getAi(bookId).catch(() => null), FolioVoices.getRules(bookId).catch(() => null)])
+            .then(([c, ai, rules]) => { cast = FolioVoices.attachRules(FolioVoices.attachAi(c, ai), rules); resumeSpot = c.lastSpot ?? null; }).catch(() => { });
         return castLoaded;
     }
     // Where listening got to, so leaving the reader and coming back (on any device) picks up at the
@@ -208,13 +208,17 @@ window.FolioSpeechText = (() => {
     const knownVoice = v => !!v && [...voiceSelect.options].some(o => o.value === v) && !(kokoroDown && v.startsWith('k:'));
 
     // Who says this passage: a name, '' for the narrator, or null when nobody knows.
-    // Order: the reader's own fix, then the rules (speech tags, beats, two-person turns), then the server AI's
-    // label for lines the rules couldn't place. A small model is right most of the time, the rules more often.
+    // Order: the reader's own fix, then the server's rules (they see the whole book: surnames, who's being
+    // spoken to, two-person turns), then this page's simpler rules (offline), then the server AI's label for
+    // lines the rules couldn't place. A small model is right most of the time, the rules more often.
     function speakerOf(item) {
         if (item?.kind !== 'quote') return '';
         const fix = item.key != null ? cast.fixes[item.key] : undefined;
         if (fix !== undefined) return fix === '?' ? null : fix;
-        if (item.speaker) return item.speaker;
+        const ruled = item.key != null ? cast._rules?.[item.key]?.[0] : null;
+        if (ruled) return ruled;
+        if (item.speaker && !cast._rules) return item.speaker;
+        if (item.speaker && item.via === 'tag') return item.speaker;
         return (item.key != null ? cast._ai?.lines?.[item.key]?.[0] : null) ?? null;
     }
     // Italic/bold settings first; otherwise the mood the AI heard in a line.
@@ -222,7 +226,7 @@ window.FolioSpeechText = (() => {
         const styled = FolioVoices.styleFor(item);
         if (styled) return styled;
         if (item?.kind !== 'quote' || item.key == null) return null;
-        return FolioVoices.moodFor(cast._ai?.lines?.[item.key]?.[1]);
+        return FolioVoices.moodFor(cast._ai?.lines?.[item.key]?.[1] ?? cast._rules?.[item.key]?.[1]);
     }
     // The voice for a passage, with the styled-text blend for italics or bold.
     function voiceFor(item) {

@@ -98,6 +98,67 @@ public class ListenAiTests
         Assert.Null(gap[^1].Speaker);
     }
 
+    // A passage from a real book where the reader lost track of who was talking.
+    private static readonly string[] Rivals =
+    [
+        "Libby Rhodes had known Nico de Varona for four years, which was roughly four years too long.",
+        "Nico clicked his tongue before sniffing the air, facetious as always. “Hm. Do you smell smoke, Rhodes?”",
+        "Very funny. Hilarious.",
+        "“Careful, Varona. You know this auditorium’s on a fault line, don’t you?”",
+        "“Of course. Have to, seeing as I’ll be working on it next year, won’t I?” he mused, and then peered into the crowd, half a tick of laughter tugging at the corner of his mouth. “Ah, Fowler’s here too, I see.”",
+        "Libby bristled at the mention of Ezra. “Why wouldn’t he be here?”",
+        "“Oh, no reason. Just thought you might’ve leveled up by now, Rhodes.”",
+        "Do not engage, do not engage, do not engage—",
+        "“Ezra’s just been promoted, actually,” she said coolly.",
+        "“From mediocrity to competence?”",
+        "“No, from—”",
+        "Libby broke off, tightening one fist and counting silently to three.",
+        "“He’s a project manager now.”",
+        "“My goodness,” Nico said drily, “how impressive.”",
+        "She shot him a glare, and he smiled.",
+        "“Your tie’s crooked,” she informed him, giving her voice a lilt of impassivity as his hand reflexively rose to straighten it. “Did Gideon not fix it for you on your way in?”",
+        "“He did, but—” Nico broke off, catching himself, while Libby silently congratulated her success. “Very funny, Rhodes.”",
+        "“What’s funny?”",
+        "“Gideon’s my nanny, hilarious. Something new and different.”",
+        "“What, like mocking Ezra is suddenly revolutionary?”",
+        "“It’s not my fault the subject of Fowler’s inadequacy is evergreen,” Nico replied, and were it not for the fact that they were in front of all of their",
+    ];
+
+    [Fact]
+    public void A_two_person_argument_keeps_track_of_who_is_talking()
+    {
+        var q = SpeechRules.Resolve([.. Rivals]);
+        Assert.Equal(
+            ["Nico", "Libby", "Nico", "Nico", "Libby", "Nico", "Libby", "Nico", "Libby", "Libby", "Nico", "Nico", "Libby", "Libby",
+             "Nico", "Nico", "Libby", "Nico", "Libby", "Nico"],
+            q.Select(x => x.Speaker));
+        // The surnames are the same two people, not new characters.
+        Assert.DoesNotContain(q, x => x.Speaker is "Rhodes" or "Varona" or "Fowler" or "Ezra" or "Gideon");
+        var ctx = SpeechRules.Context.Learn(Rivals);
+        Assert.Equal(("Libby", "Nico"), (ctx.Canon("Rhodes"), ctx.Canon("Varona")));
+    }
+
+    [Fact]
+    public async Task The_reader_gets_the_rules_for_the_whole_book_without_ai()
+    {
+        using var factory = new FolioFactory { AllowRegistration = true };
+        var user = await JobTests.SignedIn(factory, "reader@example.com");
+        // The surnames are learned in chapter 1 and used in chapter 2.
+        var id = await JobTests.Add(user, Story([[Rivals[0], "“Ready?” asked Libby."], Rivals[1..]]), "rivals.epub");
+        var got = await user.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
+        var lines = got.GetProperty("lines");
+        Assert.Equal("Libby", lines.GetProperty(Dialogue.Key("“Careful, Varona. You know this auditorium’s on a fault line, don’t you?”"))[0].GetString());
+        Assert.Equal("Nico", lines.GetProperty(Dialogue.Key("“Oh, no reason. Just thought you might’ve leveled up by now, Rhodes.”"))[0].GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync($"/api/books/{Guid.NewGuid()}/speakers")).StatusCode);
+    }
+
+    [Fact]
+    public void Surnames_shared_by_a_family_stay_unlinked()
+    {
+        var ctx = SpeechRules.Context.Learn(["Ron Weasley ate.", "Ginny Weasley laughed.", "Ron ran. Ginny ran. Ron sat. Ginny sat."]);
+        Assert.Equal("Weasley", ctx.Canon("Weasley"));
+    }
+
     [Fact]
     public async Task A_long_chapter_with_no_speech_tags_is_sent_in_small_pieces()
     {
@@ -124,9 +185,9 @@ public class ListenAiTests
         Assert.True(got.ContainsKey(Dialogue.Key("“Line 12 of a quarrel.”")));
     }
 
-    private static byte[] Story()
+    private static byte[] Story(string[][]? chapters = null)
     {
-        string[][] chapters =
+        chapters ??=
         [
             [
                 "The kitchen was warm. Old Martha stood at the stove, a stern woman with a voice like gravel.",

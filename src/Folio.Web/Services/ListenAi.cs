@@ -98,6 +98,7 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         foreach (var json in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).Select(i => i.Json).ToListAsync(ct))
             Count(names, JsonSerializer.Deserialize<Dictionary<string, SpokenLine>>(json, Json)!);
 
+        var rules = SpeechRules.Context.Learn(chapters.SelectMany(c => c.Paragraphs));
         var steps = chapters.Count + 2;
         for (var c = 0; c < chapters.Count; c++)
         {
@@ -108,7 +109,7 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
                 if (await context.UrgentWaitingAsync()) throw JobContext.Yield();
                 await context.ReportAsync((double)c / steps, $"Finding speakers in “{title}” ({c + 1} of {chapters.Count})");
             }
-            var lines = await LabelChapterAsync(paras, names, ct);
+            var lines = await LabelChapterAsync(paras, names, ct, rules);
             Count(names, lines);
             db.BookInsights.Add(new BookInsight { BookId = book.Id, Kind = SpeakersKind, Key = Truncate(href, 300), Json = JsonSerializer.Serialize(lines, Json), Model = model });
             await db.SaveChangesAsync(ct);
@@ -145,10 +146,11 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
     /// beats, turns); the model only sees the lines left over, a few at a time with the paragraphs around
     /// them and a short list of who could be speaking. A batch that fails is skipped, not the book.
     /// </summary>
-    public async Task<Dictionary<string, SpokenLine>> LabelChapterAsync(List<string> paras, Dictionary<string, int> known, CancellationToken ct)
+    public async Task<Dictionary<string, SpokenLine>> LabelChapterAsync(List<string> paras, Dictionary<string, int> known, CancellationToken ct,
+        SpeechRules.Context? rules = null)
     {
         var result = new Dictionary<string, SpokenLine>();
-        var quotes = SpeechRules.Resolve(paras, known.Keys);
+        var quotes = SpeechRules.Resolve(paras, known.Keys, rules);
         foreach (var q in quotes.Where(q => q.Speaker is not null))
             result[Dialogue.Key(q.Text)] = new SpokenLine(q.Speaker!, q.Tone);
 
