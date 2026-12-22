@@ -128,7 +128,9 @@ window.FolioSpeechText = (() => {
                 audio.addEventListener('timeupdate', onTime);
                 audio.src = url;
                 const style = styleOf(item);
-                audio.playbackRate = FolioVoices.rateFor(prefs.speed, style);
+                const pitch = pitchOf(item);
+                if ('preservesPitch' in audio) audio.preservesPitch = !pitch;
+                audio.playbackRate = FolioVoices.rateFor(prefs.speed, style) * (1 + pitch);
                 FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
                 audio.play().catch(e => { if (e.name !== 'AbortError') onError(); });
             });
@@ -137,7 +139,7 @@ window.FolioSpeechText = (() => {
         stop() { this.cancel?.(); },
         pause() { audio.pause(); },
         resume() { audio.play().catch(() => { }); return true; },
-        setSpeed(s) { audio.playbackRate = FolioVoices.rateFor(s, styleOf(items[index])); },
+        setSpeed(s) { audio.playbackRate = FolioVoices.rateFor(s, styleOf(items[index])) * (1 + pitchOf(items[index])); },
     };
 
     const synth = window.speechSynthesis;
@@ -157,7 +159,9 @@ window.FolioSpeechText = (() => {
                     if (i >= parts.length) { this.cancel = null; resolve('ended'); return; }
                     const u = new SpeechSynthesisUtterance(parts[i]);
                     if (voice) { u.voice = voice; u.lang = voice.lang; }
-                    u.rate = Math.min(FolioVoices.rateFor(prefs.speed, style), 3);
+                    const pitch = pitchOf(item);
+                    u.rate = Math.min(FolioVoices.rateFor(prefs.speed, style) * (1 + pitch), 3);
+                    if (pitch) u.pitch = 1 + pitch * 4;
                     u.volume = Math.min(1, (style?.volume ?? 1) * FolioVoices.masterVolume());
                     u.onend = () => { i++; onProgress(i / parts.length); next(); };
                     u.onerror = e => {
@@ -235,16 +239,29 @@ window.FolioSpeechText = (() => {
         return style ? FolioVoices.mixVoice(base, style, knownVoice) : base;
     }
     function speakerVoice(item) {
-        if (!cast.enabled || item?.kind !== 'quote') return prefs.voice;
+        const mode = FolioVoices.modeOf(cast);
+        if (mode === 'off' || item?.kind !== 'quote') return prefs.voice;
         const who = speakerOf(item);
         if (who === '') return prefs.voice;
         const own = who ? cast.characters[who] : null;
         if (knownVoice(own)) return own;
+        if (mode === 'narrator') {
+            if (!who) return prefs.voice;
+            const v = FolioVoices.narratorVariant(who, prefs.voice, voiceList, cast).voice;
+            return v;   // built from the narrator and voices on the list, so always usable
+        }
         const automatic = who ? autoVoice(who) : null;
         if (knownVoice(automatic)) return automatic;
         const dialogue = FolioVoices.dialogueFor(cast, voiceList);
         if (knownVoice(dialogue)) return dialogue;
         return prefs.voice;
+    }
+    // How much higher or lower a character's version of the narrator is (0 for everyone else).
+    function pitchOf(item) {
+        if (FolioVoices.modeOf(cast) !== 'narrator' || item?.kind !== 'quote') return 0;
+        const who = speakerOf(item);
+        if (!who || knownVoice(cast.characters[who])) return 0;
+        return FolioVoices.narratorVariant(who, prefs.voice, voiceList, cast).pitch;
     }
     function prefetchAhead(list) {
         for (const it of list) {
@@ -642,7 +659,7 @@ window.FolioSpeechText = (() => {
     function showSpeaker(item) {
         chipItem = item;
         if (!chip) return;
-        if (!cast.enabled || item?.kind !== 'quote') { chip.hidden = true; return; }
+        if (FolioVoices.modeOf(cast) === 'off' || item?.kind !== 'quote') { chip.hidden = true; return; }
         const who = speakerOf(item);
         chip.hidden = false;
         chip.textContent = who === '' ? 'Narrator' : who ?? 'Unknown speaker';

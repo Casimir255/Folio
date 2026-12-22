@@ -63,6 +63,8 @@ window.FolioVoices = (() => {
         const d = await getDefaults();
         // A book you've never set up starts from your defaults.
         if (c.enabled === undefined && d.castOn) c.enabled = true;
+        // Books from before the modes: their own voices if you turned them on, otherwise your default mode.
+        if (c.mode === undefined && c.enabled === true && d.voiceMode === undefined) c.mode = 'cast';
         return Object.assign({ enabled: false, narrator: null, dialogue: null, characters: {}, fixes: {}, scan: {}, gender: {} }, c);
     }
     const putters = new Map();
@@ -101,13 +103,16 @@ window.FolioVoices = (() => {
     // The server's rules for who says each line ({ quoteKey: [speaker, tone] }); null when offline.
     async function getRules(bookId) {
         const res = await folio.api(`/api/books/${bookId}/speakers`).catch(() => null);
-        return res?.ok ? (await res.json()).lines ?? null : null;
+        return res?.ok ? await res.json() : null;
     }
-    function attachRules(cast, lines) {
+    // found: { lines: { quoteKey: [speaker, tone] }, people: [{ name, lines, gender }] } from the server.
+    function attachRules(cast, found) {
+        const lines = found?.lines ?? null;
         Object.defineProperty(cast, '_rules', { value: lines ?? null, enumerable: false, configurable: true, writable: true });
-        const counts = {};
-        for (const [who] of Object.values(lines ?? {})) counts[who] = (counts[who] ?? 0) + 1;
-        Object.defineProperty(cast, '_ruleCounts', { value: counts, enumerable: false, configurable: true, writable: true });
+        const counts = {}, genders = {};
+        for (const p of found?.people ?? []) { counts[p.name] = p.lines; if (p.gender) genders[p.name] = p.gender; }
+        Object.defineProperty(cast, '_ruleCounts', { value: found?.people ? counts : null, enumerable: false, configurable: true, writable: true });
+        Object.defineProperty(cast, '_ruleGender', { value: genders, enumerable: false, configurable: true, writable: true });
         return cast;
     }
     function attachAi(cast, state) {
@@ -146,6 +151,11 @@ window.FolioVoices = (() => {
             : /\bmale\b|\bman\b|daniel|david|mark|alex|fred|george|guy|ryan|james/.test(name) ? 'm' : null;
     }
     function ranked(cast) {
+        // The server's list when we have it: people who actually speak, busiest first, plus anyone you gave a voice.
+        if (cast._ruleCounts) {
+            const names = new Set([...Object.keys(cast._ruleCounts), ...Object.keys(cast.characters ?? {})]);
+            return [...names].sort((a, b) => (aiLines(cast, b) - aiLines(cast, a)) || a.localeCompare(b));
+        }
         const names = new Set([...Object.keys(cast.characters ?? {}), ...Object.keys(cast.scan ?? {}), ...(cast._ai?.characters ?? []).map(c => c.name),
             ...Object.entries(cast._ruleCounts ?? {}).filter(([, n]) => n >= 2).map(([name]) => name)]);
         return [...names].sort((a, b) => (aiLines(cast, b) - aiLines(cast, a)) || a.localeCompare(b));
@@ -176,7 +186,7 @@ window.FolioVoices = (() => {
         for (const name of ranked(cast)) {
             if (cast.characters?.[name]) continue;
             const traits = aiTraits(cast, name);
-            const g = cast.gender?.[name] ?? ({ male: 'm', female: 'f' }[traits?.gender] ?? null);
+            const g = (cast.gender?.[name] ?? cast._ruleGender?.[name]) ?? ({ male: 'm', female: 'f' }[traits?.gender] ?? null);
             if (aiLines(cast, name) >= MAIN_LINES) {
                 let l = g ? mainBy(g) : main;
                 if (!l.length) l = main.length ? main : pool;
@@ -244,6 +254,21 @@ window.FolioVoices = (() => {
         const s = styled();
         return s.on ? s[item.style] ?? null : null;
     }
+    // A Kokoro voice as parts: 'k:af_bella(17)+am_adam(3)@b' → { parts: [['af_bella', 17], ['am_adam', 3]], accent: 'b' }.
+    function parseKokoro(v) {
+        const [blend, accent = null] = v.slice(2).split('@');
+        const parts = blend.split('+').map(p => { const m = /^(.+?)(?:\(([\d.]+)\))?$/.exec(p); return [m[1], Number(m[2] ?? 1)]; });
+        return { parts, accent };
+    }
+    // Weights out of 20 (Kokoro adds them up itself), at most 4 voices, the biggest first.
+    function formatKokoro(parts, accent) {
+        const total = parts.reduce((n, [, w]) => n + w, 0) || 1;
+        const merged = new Map();
+        for (const [id, w] of parts) merged.set(id, (merged.get(id) ?? 0) + w / total);
+        const list = [...merged].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id, w]) => [id, Math.round(w * 20)]).filter(([, w]) => w > 0);
+        const body = list.length === 1 ? list[0][0] : list.map(([id, w]) => `${id}(${w})`).join('+');
+        return `k:${body}${accent ? '@' + accent : ''}`;
+    }
     /** A Kokoro voice blend, e.g. 'k:af_heart(7)+af_bella(3)'. Device voices can't blend, so the stronger one wins. */
     function mixVoice(base, style, usable = () => true) {
         const other = style?.voice;
@@ -251,11 +276,61 @@ window.FolioVoices = (() => {
         const mix = Math.min(1, Math.max(0.1, Number(style.mix) || 0.35));
         if (mix >= 0.95) return other;
         if (base?.startsWith('k:') && other.startsWith('k:')) {
-            const w = Math.round(mix * 10);
-            const a = base.slice(2).replace(/\(\d+\)/g, ''), b = other.slice(2);
-            return `k:${a}(${10 - w})+${b}(${w})`;
+            const a = parseKokoro(base), b = parseKokoro(other);
+            const scale = (parts, f) => { const t = parts.reduce((n, [, w]) => n + w, 0) || 1; return parts.map(([id, w]) => [id, w / t * f]); };
+            return formatKokoro([...scale(a.parts, 1 - mix), ...scale(b.parts, mix)], a.accent);
         }
         return mix >= 0.5 ? other : base;
+    }
+
+    // ---------- one narrator, a light touch per character ----------
+    // Modes: 'narrator' (default: everyone is read by the narrator, each character a steady variation of it),
+    // 'cast' (a different voice per character) and 'off' (the narrator reads everything the same).
+    const MODES = [['narrator', 'One narrator, a light touch per character'], ['cast', 'A different voice per character'], ['off', 'Narrator only, no changes']];
+    function modeOf(cast) {
+        const m = cast?.mode ?? defaults?.voiceMode ?? 'narrator';
+        return MODES.some(([v]) => v === m) ? m : 'narrator';
+    }
+    // How different characters sound from the narrator: 0 (not at all) to 1. Saved with your defaults.
+    const variation = () => { const v = Number(defaults?.variation); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.4; };
+    const accentsOn = () => defaults?.accents !== false;
+    const ACCENT_NAMES = { a: 'American', b: 'British' };
+    /**
+     * A character's version of the narrator, the same every time: a little of another voice blended in
+     * (up to 30%, matched to the character's gender when known), a slightly higher or lower voice, and for
+     * English, maybe the other accent (American or British). { voice, pitch (-0.05 to 0.05), label }.
+     */
+    function narratorVariant(name, narrator, list, cast) {
+        const s = variation();
+        if (!name || !narrator || s <= 0) return { voice: narrator, pitch: 0, label: 'Narrator' };
+        const h = FolioSpeakers.hash(name);
+        const traits = aiTraits(cast, name);
+        const g = cast?.gender?.[name] ?? cast?._ruleGender?.[name] ?? ({ male: 'm', female: 'f' }[traits?.gender] ?? FolioSpeakers.gender(name, null));
+        // Pitch: men a touch lower, women a touch higher, everyone else either way.
+        const size = 0.015 + ((h >>> 8) % 5) / 4 * 0.035;
+        const pitch = (g === 'm' ? -1 : g === 'f' ? 1 : ((h >>> 12) & 1 ? 1 : -1)) * size * s;
+        if (!narrator.startsWith('k:')) return { voice: narrator, pitch, label: pitch > 0 ? 'Narrator, a little higher' : 'Narrator, a little lower' };
+
+        const base = parseKokoro(narrator);
+        const lang = base.parts[0][0][0];
+        const mine = new Set(base.parts.map(([id]) => id));
+        let pool = list.filter(o => o.value.startsWith('k:') && !o.value.includes('+') && !mine.has(o.value.slice(2)));
+        const sameLang = pool.filter(o => o.value[2] === lang || ('ab'.includes(lang) && 'ab'.includes(o.value[2])));
+        if (sameLang.length) pool = sameLang;
+        const byGender = g ? pool.filter(o => voiceGender(o) === g) : [];
+        if (byGender.length) pool = byGender;
+        const touch = pool.length ? pool[h % pool.length] : null;
+        const weight = Math.round(s * 6) / 20;   // 0 to 30%
+        let accent = base.accent;
+        if (accentsOn() && 'ab'.includes(lang) && ((h >>> 4) % 3 === 0)) accent = (accent ?? lang) === 'a' ? 'b' : 'a';
+        if (accent === lang) accent = null;
+        const voice = touch && weight > 0 ? mixVoice(narrator, { voice: touch.value, mix: weight }) : narrator;
+        const withAccent = accent ? `${voice.replace(/@[a-z]$/, '')}@${accent}` : voice.replace(/@[a-z]$/, '');
+        const bits = [];
+        if (touch && weight > 0) bits.push(`${Math.round(weight * 100)}% ${shortLabel(list, touch.value)}`);
+        if (accent) bits.push(`${ACCENT_NAMES[accent]} accent`);
+        bits.push(pitch > 0 ? 'a little higher' : 'a little lower');
+        return { voice: withAccent, pitch, label: 'Narrator + ' + bits.join(', ') };
     }
     // Moods the AI heard in a line. Kokoro has no emotion control, so it's speed, volume and a touch of effect.
     const MOODS = {
@@ -344,8 +419,8 @@ window.FolioVoices = (() => {
             }).catch(() => null);
             if (!res?.ok) return false;
             samplePlayer = new Audio(URL.createObjectURL(await res.blob()));
-            samplePlayer.playbackRate = rate;
-            if ('preservesPitch' in samplePlayer) samplePlayer.preservesPitch = true;
+            samplePlayer.playbackRate = rate * (1 + (opts.pitch ?? 0));
+            if ('preservesPitch' in samplePlayer) samplePlayer.preservesPitch = !opts.pitch;
             applyEffect(samplePlayer, style?.effect ?? 'none', style?.volume ?? 1);
             await samplePlayer.play().catch(() => { });
             return true;
@@ -356,6 +431,7 @@ window.FolioVoices = (() => {
         const v = deviceVoices().find(x => x.voiceURI === voice.slice(2));
         if (v) { u.voice = v; u.lang = v.lang; }
         u.rate = Math.min(rate, 3);
+        if (opts.pitch) u.pitch = 1 + opts.pitch * 4;
         synth.cancel();
         synth.speak(u);
         return true;
@@ -417,15 +493,34 @@ window.FolioVoices = (() => {
             container.append(row('My default narrator (all books)', def,
                 sampleButton(effective(def, () => fallback), () => 'It was a quiet morning, and the river ran past the old stone mill.')));
 
-            const toggle = el('label', 'cast-toggle');
-            const box = el('input'); box.type = 'checkbox'; box.checked = !!cast.enabled; box.id = 'cast-enabled';
-            toggle.append(box, el('span', null, 'Give characters their own voices'));
-            box.addEventListener('change', () => {
-                cast.enabled = box.checked;
+            // How characters sound: one narrator with a light touch each (default), their own voices, or no change.
+            const mode = el('select'); mode.id = 'cast-mode';
+            for (const [v, label] of MODES) { const o = el('option', null, label); o.value = v; mode.append(o); }
+            mode.value = modeOf(cast);
+            mode.addEventListener('change', () => {
+                cast.mode = mode.value;
+                cast.enabled = mode.value !== 'off';
                 if (cast.enabled && !Object.keys(cast.scan ?? {}).length && ctx.scan && !scanning) scan();
                 ctx.save(); ctx.changed?.('enabled'); draw();
             });
-            container.append(toggle);
+            container.append(row('Characters sound', mode));
+            const current = modeOf(cast);
+            if (current === 'narrator') {
+                // Account-wide: how far a character's voice moves from the narrator, and whether accents vary.
+                const slider = el('input'); slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.step = '5'; slider.id = 'cast-variation';
+                slider.value = String(Math.round(variation() * 100));
+                const out = el('span', 'cast-note', variation() === 0 ? 'Off' : `${slider.value}%`);
+                slider.setAttribute('aria-label', 'Character variation');
+                slider.addEventListener('input', () => { out.textContent = slider.value === '0' ? 'Off' : `${slider.value}%`; });
+                slider.addEventListener('change', async () => { await setDefaults({ variation: Number(slider.value) / 100 }); ctx.changed?.('variation'); draw(); });
+                const box = el('div', 'cast-pick'); box.append(slider, out);
+                container.append(row('Character variation', box));
+                const acc = el('label', 'cast-toggle');
+                const cb = el('input'); cb.type = 'checkbox'; cb.checked = accentsOn(); cb.id = 'cast-accents';
+                acc.append(cb, el('span', null, 'Some characters get the other English accent (American or British)'));
+                cb.addEventListener('change', async () => { await setDefaults({ accents: cb.checked }); ctx.changed?.('variation'); draw(); });
+                container.append(acc);
+            }
 
             const dlg = el('select'); dlg.id = 'cast-dialogue';
             const defDialogue = defaults?.dialogue && list.some(o => o.value === defaults.dialogue) ? defaults.dialogue : null;
@@ -458,17 +553,20 @@ window.FolioVoices = (() => {
                 const matching = q ? names.filter(n => n.toLowerCase().includes(q)) : names;
                 const shown = q || showAll ? matching : matching.slice(0, TOP);
                 const auto = autoVoices(cast, list, narratorFor(cast, list, ctx.serverDefault), ctx.lang);
+                const touch = name => narratorVariant(name, narrVoice(), list, cast);
                 for (const name of shown) {
                     const sel = el('select'); sel.dataset.character = name;
-                    fillSelect(sel, list, cast.characters?.[name], `Automatic (${shortLabel(list, auto.voiceFor(name))})`);
+                    const light = modeOf(cast) === 'narrator';
+                    fillSelect(sel, list, cast.characters?.[name], light ? `Automatic (${touch(name).label})` : `Automatic (${shortLabel(list, auto.voiceFor(name))})`);
                     sel.addEventListener('change', () => {
                         cast.characters ??= {};
                         if (sel.value) cast.characters[name] = sel.value; else delete cast.characters[name];
                         ctx.save(); ctx.changed?.('character', name); drawList();
                     });
                     sel.id = `cast-char-${FolioSpeakers.hash(name).toString(36)}`;
-                    const r = row(name, sel, sampleButton(effective(sel, () => auto.voiceFor(name)), () => `“Hello. My name is ${name}.”`, `Hear ${name}`));
-                    const lines = cast.scan?.[name], g = cast.gender?.[name];
+                    const r = row(name, sel, sampleButton(effective(sel, () => light ? touch(name).voice : auto.voiceFor(name)), () => `“Hello. My name is ${name}.”`, `Hear ${name}`,
+                        () => ({ pitch: light && !sel.value ? touch(name).pitch : 0 })));
+                    const lines = cast._ruleCounts?.[name] ?? cast.scan?.[name], g = (cast.gender?.[name] ?? cast._ruleGender?.[name]);
                     const t = aiTraits(cast, name);
                     const sound = t ? [t.age, t.voice].filter(Boolean).join(', ') : '';
                     const n = lines ?? t?.lines;
@@ -499,13 +597,16 @@ window.FolioVoices = (() => {
             keep.type = 'button'; keep.id = 'cast-make-default';
             keep.title = 'New books start with this narrator, this unknown-speaker voice, and character voices on or off as here';
             keep.addEventListener('click', async () => {
-                await setDefaults({ voice: narratorFor(cast, list, ctx.serverDefault), dialogue: cast.dialogue ?? defaults?.dialogue ?? null, castOn: !!cast.enabled });
+                await setDefaults({ voice: narratorFor(cast, list, ctx.serverDefault), dialogue: cast.dialogue ?? defaults?.dialogue ?? null, castOn: modeOf(cast) !== 'off', voiceMode: modeOf(cast) });
                 ctx.toast?.('Saved as your defaults for every book.');
                 draw();
             });
             actions.append(keep);
             container.append(actions);
-            container.append(el('p', 'cast-note', 'Busy characters get their own voice automatically; people with a line or two share a few background voices. Pick a voice to override. If a line has the wrong speaker, tap the name above the text while listening; Folio remembers. Saved to your account.'));
+            container.append(el('p', 'cast-note', (modeOf(cast) === 'narrator'
+                ? 'Every character is read by your narrator with a light touch of their own: a little of another voice, a slightly higher or lower pitch, and sometimes the other accent. Turn variation down for less, or pick a voice to give someone their own. '
+                : 'Busy characters get their own voice automatically; people with a line or two share a few background voices. Pick a voice to override. ')
+                + 'If a line has the wrong speaker, tap the name above the text while listening; Folio remembers. Saved to your account.'));
             drawAi();
             drawPronunciations(narrVoice);
             drawStyled(narrVoice);
@@ -680,7 +781,7 @@ window.FolioVoices = (() => {
     }
 
     return {
-        getAi, attachAi, getRules, attachRules, moodFor, moodsOn,
+        getAi, attachAi, getRules, attachRules, moodFor, moodsOn, modeOf, narratorVariant, variation,
         masterVolume,
         sample, stopSample, styled, styleFor, mixVoice, rateFor, pronounce, applyEffect,
         server, options, deviceVoices, fillSelect, labelOf,

@@ -17,9 +17,22 @@ public static partial class NarrationEndpoints
     [GeneratedRegex(@"^([A-Za-z0-9_.\-]{1,40})(?:\((\d{1,2}(?:\.\d{1,2})?)\))?$")]
     private static partial Regex BlendPart();
 
+    /// <summary>Kokoro's accents for English: American and British. "af_bella@b" is Bella with a British accent.</summary>
+    private static readonly HashSet<string> Accents = ["a", "b"];
+
+    /// <summary>"af_bella(17)+am_adam(3)@b" → the blend and the accent (null for the voice's own).</summary>
+    public static (string Voice, string? Accent) SplitAccent(string voice)
+    {
+        var at = voice.LastIndexOf('@');
+        return at < 0 ? (voice, null) : (voice[..at], voice[(at + 1)..]);
+    }
+
     /// <summary>The voices in a Kokoro blend such as "af_heart(7)+af_bella(3)" (at most 4), or null if it isn't one.</summary>
     public static IReadOnlyList<string>? BlendVoices(string voice)
     {
+        var (blend, accent) = SplitAccent(voice);
+        if (accent is not null && !Accents.Contains(accent)) return null;
+        voice = blend;
         if (!VoicePattern().IsMatch(voice)) return null;
         var parts = voice.Split('+');
         if (parts.Length > 4) return null;
@@ -49,7 +62,7 @@ public static partial class NarrationEndpoints
             // A blend of voices ("af_heart(7)+af_bella(3)") is fine as long as none of them is turned off.
             if (BlendVoices(voice) is not { } parts) return Results.BadRequest(new { error = "Unknown voice." });
             var hidden = await narration.HiddenVoicesAsync();
-            if (hidden.Contains(voice) || parts.Any(hidden.Contains)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
+            if (hidden.Contains(SplitAccent(voice).Voice) || parts.Any(hidden.Contains)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
             try
             {
                 var path = await narration.SpeechFileAsync(text, voice, ct);

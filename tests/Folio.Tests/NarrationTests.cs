@@ -26,7 +26,7 @@ public class NarrationTests
     private sealed class FakeKokoro
     {
         public int SpeechCalls;
-        public string? LastVoice, LastText;
+        public string? LastVoice, LastText, LastLang;
         public bool Down;
 
         public HttpResponseMessage Handle(HttpRequestMessage req)
@@ -43,6 +43,7 @@ public class NarrationTests
                 using var doc = JsonDocument.Parse(req.Content!.ReadAsStringAsync().Result);
                 LastVoice = doc.RootElement.GetProperty("voice").GetString();
                 LastText = doc.RootElement.GetProperty("input").GetString();
+                LastLang = doc.RootElement.TryGetProperty("lang_code", out var l) ? l.GetString() : null;
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(FakeMp3) };
             }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
@@ -77,6 +78,14 @@ public class NarrationTests
         (await client.PostAsJsonAsync("/api/tts/speech", new { text = "Call me Ishmael." })).EnsureSuccessStatusCode();
         Assert.Equal(2, kokoro.SpeechCalls);
         Assert.Equal("af_heart", kokoro.LastVoice);
+
+        Assert.Null(kokoro.LastLang);
+
+        // A character's touch of the narrator: a little of another voice, and the British accent.
+        (await client.PostAsJsonAsync("/api/tts/speech", new { text = "Call me Ishmael.", voice = "af_heart(17)+bm_george(3)@b" })).EnsureSuccessStatusCode();
+        Assert.Equal(("af_heart(17)+bm_george(3)", "b"), (kokoro.LastVoice, kokoro.LastLang));
+        Assert.Equal(3, kokoro.SpeechCalls);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/tts/speech", new { text = "Hi", voice = "af_heart@x" })).StatusCode);
 
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/tts/speech", new { text = "" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/tts/speech", new { text = new string('a', 2001) })).StatusCode);

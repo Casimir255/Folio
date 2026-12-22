@@ -149,7 +149,66 @@ public class ListenAiTests
         var lines = got.GetProperty("lines");
         Assert.Equal("Libby", lines.GetProperty(Dialogue.Key("“Careful, Varona. You know this auditorium’s on a fault line, don’t you?”"))[0].GetString());
         Assert.Equal("Nico", lines.GetProperty(Dialogue.Key("“Oh, no reason. Just thought you might’ve leveled up by now, Rhodes.”"))[0].GetString());
+        Assert.Equal(["Nico", "Libby"], got.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync($"/api/books/{Guid.NewGuid()}/speakers")).StatusCode);
+    }
+
+    // From a real book's character list: sentence-start words, surnames, possessives and tag leaks.
+    [Theory]
+    [InlineData("To Reina", "Reina")]
+    [InlineData("Distantly Nico", "Nico")]
+    [InlineData("Whereas Nico", "Nico")]
+    [InlineData("Atlas’", "Atlas")]
+    [InlineData("Atlas’s", "Atlas")]
+    [InlineData("Libby Rhodes", "Libby")]
+    [InlineData("Rhodes", "Libby")]
+    [InlineData("Dalton Ellery", "Dalton")]
+    [InlineData("Ellery", "Dalton")]
+    [InlineData("She’d", null)]
+    [InlineData("Whereas", null)]
+    [InlineData("Whoever", null)]
+    [InlineData("Briefly", null)]
+    [InlineData("Magically", null)]
+    [InlineData("Magic", null)]
+    [InlineData("Surveillance", null)]
+    [InlineData("Layers", null)]
+    [InlineData("Kill", null)]
+    [InlineData("Very", null)]
+    [InlineData("Not", null)]
+    [InlineData("Did", null)]
+    [InlineData("Something", null)]
+    public void Only_real_names_count_as_characters(string raw, string? expected)
+    {
+        var ctx = SpeechRules.Context.Learn(
+        [
+            "Libby Rhodes found Dalton Ellery in the archive, where Dalton kept the surveillance logs and Libby kept her distance.",
+            "There was magic in the layers of the wards, and the magic felt like a body breathing. Atlas watched, as Atlas always did.",
+            "Reina said nothing. Nico laughed, and Libby rolled her eyes at Dalton.",
+        ]);
+        Assert.Equal(expected, SpeechRules.NameOf(raw, ctx));
+    }
+
+    [Fact]
+    public void The_book_list_has_only_speakers_busiest_first_with_he_or_she()
+    {
+        var found = SpeechRules.ResolveBook(
+        [
+            [.. Rivals],
+            [
+                "Nico ran a hand through his hair. Reina folded her arms, and she waited.",
+                "“Fine,” Reina said. Very well, then. Magic hummed.",
+                "Whereas Nico said, “Not today.”",
+                "Briefly, she wondered. “Later,” said Reina.",
+                "Nico shrugged; he didn’t care. Reina sighed as she sat.",
+                "Kill the lights. Something moved.",
+            ],
+        ]);
+        var names = found.People.Select(p => p.Name).ToList();
+        Assert.Equal(["Nico", "Libby", "Reina"], names);
+        Assert.Equal(found.People.Select(p => p.Lines).OrderDescending(), found.People.Select(p => p.Lines));
+        Assert.All(found.People, p => Assert.True(p.Lines > 0));
+        Assert.Equal("m", found.People.Single(p => p.Name == "Nico").Gender);
+        Assert.Equal("f", found.People.Single(p => p.Name == "Reina").Gender);
     }
 
     [Fact]
