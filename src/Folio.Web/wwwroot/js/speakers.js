@@ -17,6 +17,7 @@ window.FolioSpeakers = (() => {
         'noted', 'notes', 'grunted', 'grunts', 'whimpered', 'barked', 'barks', 'spat', 'drawled', 'drawls', 'sneered', 'sneers',
         'joked', 'jokes', 'teased', 'teases', 'called out', 'went on', 'piped up', 'spoke', 'speaks', 'confirmed', 'corrected',
         'promised', 'reminded', 'ordered', 'commanded', 'begged', 'whined', 'conceded', 'murmured softly', 'asked quietly',
+        'inquired', 'inquires', 'enquired', 'enquires', 'queried', 'questioned', 'reasoned', 'countered', 'objected', 'mused', 'ventured', 'prompted', 'pressed', 'persisted', 'interjected', 'chimed in', 'cut in', 'argued', 'boomed', 'croaked', 'rasped', 'purred', 'cooed', 'lamented', 'moaned', 'wailed', 'howled', 'sang', 'chanted', 'recalled', 'confessed', 'assured', 'accused', 'scolded', 'snorted', 'scoffed', 'huffed', 'panted', 'mouthed', 'uttered', 'proclaimed', 'stated', 'informed', 'instructed', 'advised', 'cautioned', 'assented', 'concluded', 'greeted', 'hollered', 'thundered', 'quipped', 'wheezed', 'blurted', 'blurted out', 'answered back', 'shouted back', 'called back', 'asserted', 'maintained', 'rejoined', 'returned', 'pointed out',
     ];
     const verbRe = VERBS.slice().sort((a, b) => b.length - a.length).map(v => v.replace(' ', '\\s+')).join('|');
     // A name: one to three capitalised words, allowing titles like "Mr." and "Professor".

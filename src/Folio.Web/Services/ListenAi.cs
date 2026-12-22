@@ -73,14 +73,11 @@ public static partial class Dialogue
 /// who speaks each line the rules couldn't place (and how: angry, whispered…), what the main characters
 /// sound like (for automatic voices), and how to say unusual names.
 /// </summary>
-public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai, AiSettings settings, BookStorage storage)
+public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai, AiSettings settings, BookStorage storage, ILogger<ListenAiService> logger)
 {
     public const string SpeakersKind = "speakers", CharactersKind = "characters", PronounceKind = "pronounce";
     public static readonly string[] Tones = ["neutral", "angry", "shouting", "whisper", "excited", "sad", "fearful", "laughing"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const int WindowChars = 2_400;   // text the model reads at once
-    private const int WindowQuotes = 12;      // lines it labels at once
-    private const int ContextChars = 700;     // text before the window, so it knows who was talking
 
     private const string SpeakerSystem = "You label dialogue in novels. For each numbered quote, say which character speaks it and the tone it is said in. " +
         "Use the character's name exactly as the text writes it. If the text doesn't make the speaker clear, write unknown. Never invent names. " +
@@ -140,57 +137,88 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
-    /// <summary>Who says each quote in a chapter: quote key → speaker and tone.</summary>
+    private const int BatchQuotes = 6;        // unplaced lines the model labels at once
+    private const int ParaChars = 900;        // a long paragraph is cut to the part around its quotes
+
+    /// <summary>
+    /// Who says each quote in a chapter: quote key → speaker and tone. The rules place what they can (tags,
+    /// beats, turns); the model only sees the lines left over, a few at a time with the paragraphs around
+    /// them and a short list of who could be speaking. A batch that fails is skipped, not the book.
+    /// </summary>
     public async Task<Dictionary<string, SpokenLine>> LabelChapterAsync(List<string> paras, Dictionary<string, int> known, CancellationToken ct)
     {
         var result = new Dictionary<string, SpokenLine>();
-        var p = 0;
-        while (p < paras.Count)
-        {
-            // A window of paragraphs with up to WindowQuotes quotes in it.
-            var start = p;
-            var text = new StringBuilder();
-            var quotes = new List<string>();
-            var around = new List<string>();   // each quote with the words next to it, to check the tone
-            while (p < paras.Count && (text.Length < WindowChars || quotes.Count == 0) && quotes.Count < WindowQuotes)
-            {
-                var para = paras[p];
-                var marked = new StringBuilder();
-                var last = 0;
-                foreach (var (qs, qe) in Dialogue.Quotes(para))
-                {
-                    if (quotes.Count >= WindowQuotes) break;
-                    quotes.Add(para[qs..qe]);
-                    around.Add(para[Math.Max(0, qs - 60)..Math.Min(para.Length, qe + 90)]);
-                    marked.Append(para, last, qs - last).Append($"[Q{quotes.Count}]").Append(para, qs, qe - qs);
-                    last = qe;
-                }
-                marked.Append(para, last, para.Length - last);
-                text.Append(marked).Append("\n\n");
-                p++;
-                if (quotes.Count >= WindowQuotes) break;
-            }
-            if (quotes.Count == 0) continue;
+        var quotes = SpeechRules.Resolve(paras, known.Keys);
+        foreach (var q in quotes.Where(q => q.Speaker is not null))
+            result[Dialogue.Key(q.Text)] = new SpokenLine(q.Speaker!, q.Tone);
 
-            var before = new StringBuilder();
-            for (var b = start - 1; b >= 0 && before.Length < ContextChars; b--) before.Insert(0, paras[b] + "\n\n");
-            var context = before.Length > ContextChars ? "…" + before.ToString()[^ContextChars..] : before.ToString();
-            var cast = known.OrderByDescending(k => k.Value).Take(25).Select(k => k.Key).ToList();
-            var prompt = (cast.Count > 0 ? $"Characters met so far: {string.Join(", ", cast)}.\n\n" : "") +
-                (context.Length > 0 ? $"Earlier text, for context:\n{context.Trim()}\n\n" : "") +
-                $"Text with quotes to label:\n{text.ToString().Trim()}\n\n" +
-                $"Label Q1 to Q{quotes.Count}, one line each: number | speaker | tone";
-            var reply = await ai.CompleteAsync(SpeakerSystem, prompt, 14 * quotes.Count + 20, ct);
-            var window = context + text;
-            foreach (var (n, speaker, tone) in ParseLabels(reply))
+        var open = quotes.Where(q => q.Speaker is null).ToList();
+        var i = 0;
+        while (i < open.Count)
+        {
+            // Lines close together go in one batch.
+            var batch = new List<RuleQuote> { open[i++] };
+            while (i < open.Count && batch.Count < BatchQuotes && open[i].Paragraph - batch[0].Paragraph <= 8) batch.Add(open[i++]);
+            try { await LabelBatchAsync(paras, quotes, batch, known, result, ct); }
+            catch (Exception e) when (e is not OperationCanceledException and not AiNotReadyException and not JobYieldException)
             {
-                if (n < 1 || n > quotes.Count) continue;
-                var name = CleanSpeaker(speaker, window, known);
-                if (name is null) continue;
-                result[Dialogue.Key(quotes[n - 1])] = new SpokenLine(name, CheckTone(tone, around[n - 1]));
+                logger.LogWarning(e, "Skipped {Count} lines the model couldn't label", batch.Count);
             }
         }
         return result;
+    }
+
+    private async Task LabelBatchAsync(List<string> paras, List<RuleQuote> all, List<RuleQuote> batch, Dictionary<string, int> known,
+        Dictionary<string, SpokenLine> result, CancellationToken ct)
+    {
+        int first = Math.Max(0, batch[0].Paragraph - 2), last = Math.Min(paras.Count - 1, batch[^1].Paragraph + 1);
+        var text = new StringBuilder();
+        for (var p = first; p <= last; p++)
+        {
+            var para = paras[p];
+            var marks = batch.Where(q => q.Paragraph == p).OrderBy(q => q.Start).ToList();
+            // Keep long paragraphs short: the text around the marked quotes, or the start when none are marked.
+            int from = 0, to = para.Length;
+            if (para.Length > ParaChars)
+            {
+                if (marks.Count > 0) { from = Math.Max(0, marks[0].Start - 250); to = Math.Min(para.Length, Math.Max(marks[^1].End + 250, from + ParaChars)); }
+                else to = ParaChars;
+            }
+            var line = new StringBuilder(from > 0 ? "…" : "");
+            var at = from;
+            foreach (var q in marks)
+            {
+                if (q.Start < at || q.End > to) continue;
+                line.Append(para, at, q.Start - at).Append($"[Q{batch.IndexOf(q) + 1}]").Append(para, q.Start, q.End - q.Start);
+                at = q.End;
+            }
+            line.Append(para, at, to - at);
+            if (to < para.Length) line.Append('…');
+            text.Append(line).Append("\n\n");
+        }
+        var window = text.ToString();
+
+        // Who could be speaking: people the rules placed nearby, then known speakers named in the window.
+        var nearby = all.Where(q => q.Speaker is not null && Math.Abs(q.Paragraph - batch[0].Paragraph) <= 12).Select(q => q.Speaker!);
+        var named = known.Keys.Where(k => window.Contains(k, StringComparison.Ordinal));
+        var candidates = nearby.Concat(named).Distinct().Take(8).ToList();
+        if (candidates.Count == 0) candidates = known.OrderByDescending(k => k.Value).Take(6).Select(k => k.Key).ToList();
+
+        var prompt = (candidates.Count > 0 ? $"Possible speakers: {string.Join(", ", candidates)}. Pick one of them, another character named in the text, or unknown.\n\n" : "") +
+            $"Text:\n{window.Trim()}\n\nLabel Q1 to Q{batch.Count}, one line each: number | speaker | tone";
+        var reply = await ai.CompleteAsync(SpeakerSystem, prompt, 12 * batch.Count + 16, ct);
+        var allowed = new Dictionary<string, int>(known);
+        foreach (var c in candidates) allowed.TryAdd(c, 0);
+        foreach (var (n, speaker, tone) in ParseLabels(reply))
+        {
+            if (n < 1 || n > batch.Count) continue;
+            var q = batch[n - 1];
+            var name = CleanSpeaker(speaker, window, allowed);
+            if (name is null) continue;
+            var para = paras[q.Paragraph];
+            var around = para[Math.Max(0, q.Start - 60)..Math.Min(para.Length, q.End + 90)];
+            result[Dialogue.Key(q.Text)] = new SpokenLine(name, q.Tone != "neutral" ? q.Tone : CheckTone(tone, around));
+        }
     }
 
     private static readonly Dictionary<string, Regex> ToneCues = new()
