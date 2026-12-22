@@ -14,7 +14,7 @@
         <h2 class="h5 m-0">Local AI</h2>
         <label class="form-check form-switch ms-auto m-0"><input class="form-check-input" type="checkbox" id="ai-enabled" /> <span class="form-check-label">On</span></label>
     </div>
-    <p class="small text-muted mt-2 mb-2">Powers “Previously on…” recaps. The model runs inside Folio on this server (CPU is fine, a GPU is faster). Nothing is sent to the cloud. Turning it on downloads the model once.</p>
+    <p class="small text-muted mt-2 mb-2">Powers “Previously on…” recaps, the story so far, and who is speaking where the text alone doesn’t settle it. The model runs inside Folio on this server (CPU is fine, a GPU is faster). Nothing is sent to the cloud. Turning it on downloads the model once.</p>
     <form id="ai-form" class="tts-form">
         <label class="form-label small m-0" for="ai-url">Model (a GGUF file)</label>
         <div class="d-flex gap-2 flex-wrap align-items-center">
@@ -27,6 +27,7 @@
         </div>
         <p class="small mt-2 mb-0" id="ai-state" role="status"></p>
         <div class="d-flex gap-2 flex-wrap mt-2">
+            <button type="button" class="btn btn-sm btn-light" id="ai-suggest" hidden title="A 1.3 GB download. Recaps, summaries and character notes made with the old model are made again in the background.">Switch to Qwen3.5 2B</button>
             <button type="button" class="btn btn-sm btn-light" id="ai-download">Download model</button>
             <button type="button" class="btn btn-sm btn-light" id="ai-test">Try it</button>
             <button type="button" class="btn btn-sm btn-light" id="ai-summarize-all">Summarize every book now</button>

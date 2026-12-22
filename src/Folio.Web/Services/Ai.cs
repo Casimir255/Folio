@@ -53,6 +53,11 @@ public interface ITextGenerator
     Task<string> CompleteAsync(string system, string prompt, int maxTokens, CancellationToken ct);
     /// <summary>Roughly how many tokens a text is, to keep prompts inside the model's window.</summary>
     int CountTokens(string text);
+    /// <summary>
+    /// Has the model pick one lettered answer for each question about the same text, without writing anything: for
+    /// each question, the chance of each of its answers. Much quicker than <see cref="CompleteAsync"/>.
+    /// </summary>
+    Task<double[][]> ChooseAsync(string system, string shared, IReadOnlyList<ChoiceQuestion> questions, CancellationToken ct);
 }
 
 public class AiNotReadyException(string message) : Exception(message);
@@ -70,6 +75,7 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
     private LLamaWeights? _weights;
     private ModelParams? _params;
     private string? _loadedKey;
+    private LlamaChooser? _chooser;
 
     private async Task<(LLamaWeights, ModelParams)> LoadAsync(CancellationToken ct)
     {
@@ -80,6 +86,8 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
 
         var key = $"{config.ModelPath}|{config.GpuLayers}|{config.ContextSize}|{config.Threads}";
         if (_weights is not null && _loadedKey == key) return (_weights, _params!);
+        _chooser?.Dispose();
+        _chooser = null;
         _weights?.Dispose();
         _weights = null;
         var p = new ModelParams(config.ModelPath)
@@ -106,6 +114,8 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
             template.Add("system", system);
             template.Add("user", prompt);
             var text = Encoding.UTF8.GetString(template.Apply());
+            // Some models think aloud before they answer, which uses up the answer's room: hand them an empty thought.
+            if (weights.Tokenize("<think>", false, true, Encoding.UTF8).Length == 1) text += "<think>\n\n</think>\n\n";
             // Prompt and answer must fit in the model's window, or llama.cpp fails part-way ("NoKvSlot").
             var window = (int)(p.ContextSize ?? 4096);
             var promptTokens = weights.Tokenize(text, true, true, Encoding.UTF8).Length;
@@ -124,7 +134,21 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
             await foreach (var piece in executor.InferAsync(text, inference, ct)) output.Append(piece);
             var result = output.ToString();
             foreach (var stop in inference.AntiPrompts) result = result.Replace(stop, "");
+            if (result.LastIndexOf("</think>", StringComparison.Ordinal) is >= 0 and var thought) result = result[(thought + 8)..];
             return result.Trim();
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<double[][]> ChooseAsync(string system, string shared, IReadOnlyList<ChoiceQuestion> questions, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            var (weights, p) = await LoadAsync(ct);
+            _chooser ??= new LlamaChooser(weights, p);
+            var chooser = _chooser;
+            return await Task.Run(() => chooser.Choose(system, shared, questions, ct), ct);
         }
         finally { _gate.Release(); }
     }
@@ -140,11 +164,11 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
     public async Task UnloadAsync()
     {
         await _gate.WaitAsync();
-        try { _weights?.Dispose(); _weights = null; _loadedKey = null; }
+        try { _chooser?.Dispose(); _chooser = null; _weights?.Dispose(); _weights = null; _loadedKey = null; }
         finally { _gate.Release(); }
     }
 
-    public void Dispose() => _weights?.Dispose();
+    public void Dispose() { _chooser?.Dispose(); _weights?.Dispose(); }
 }
 
 /// <summary>Downloads the model file, with progress, resuming a partial download when the server allows it.</summary>

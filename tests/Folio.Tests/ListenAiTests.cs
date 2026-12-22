@@ -26,21 +26,10 @@ public class ListenAiTests
     }
 
     [Fact]
-    public void Made_up_speakers_are_dropped()
+    public void Only_unusual_names_are_asked_about()
     {
-        var known = new Dictionary<string, int> { ["Martha"] = 3 };
-        Assert.Equal("Martha", ListenAiService.CleanSpeaker("martha", "", known));
-        Assert.Equal("Tom", ListenAiService.CleanSpeaker("Tom", "Tom laughed.", known));
-        Assert.Null(ListenAiService.CleanSpeaker("Alireza", "Tom laughed.", known));
-        Assert.Null(ListenAiService.CleanSpeaker("unknown", "", known));
-        Assert.Null(ListenAiService.CleanSpeaker("She", "She laughed.", known));
-        Assert.Equal([(1, "Martha", "angry"), (2, "unknown", "neutral")],
-            ListenAiService.ParseLabels("Q1 | Martha | angry\n2 | unknown\nnonsense").ToList());
         Assert.All(["Grizelda", "Hermione", "Daenerys", "Siobhan", "Nkosi"], w => Assert.True(ListenAiService.LooksUnusual(w), w));
         Assert.All(["Martha", "Abbott", "Postman", "Lily", "Tom", "Thomas", "Sarah"], w => Assert.False(ListenAiService.LooksUnusual(w), w));
-        Assert.Equal("whisper", ListenAiService.CheckTone("whisper", "“Run,” she whispered."));
-        Assert.Equal("neutral", ListenAiService.CheckTone("angry", "“The road was flooded,” said Tom."));
-        Assert.Equal("neutral", ListenAiService.CheckTone("bored", "“Fine!”"));
     }
 
     private static List<RuleQuote> Rules(params string[] paras) => SpeechRules.Resolve([.. paras]);
@@ -445,29 +434,63 @@ public class ListenAiTests
     }
 
     [Fact]
-    public async Task A_long_chapter_with_no_speech_tags_is_sent_in_small_pieces()
+    public async Task A_long_chapter_is_asked_about_in_small_pieces()
     {
         using var factory = new FolioFactory();
         var paras = new List<string>();
         for (var i = 0; i < 400; i++) paras.Add(new string('n', 900) + " plain narration.");   // ~360k chars of no dialogue
-        for (var i = 0; i < 30; i++) paras.Add($"“Line {i} of a quarrel.”");
+        paras.Add("“Ready?” asked Tom, looking at Martha.");
+        paras.Add("“Almost,” said Martha.");
+        for (var i = 0; i < 80; i++) paras.Add($"“Line {i} of a quarrel.”");
         paras.Add(new string('w', 20_000) + " “A quote buried in a huge paragraph.” " + new string('w', 20_000));
 
-        var reply = 0;
-        factory.Ai.Reply = p => ++reply == 2 ? throw new InvalidOperationException("llama_decode failed: 'NoKvSlot'") : "1 | Tom | neutral";
+        var asked = 0;
+        factory.Ai.Pick = (_, q) => ++asked == 2 ? throw new InvalidOperationException("llama_decode failed: 'NoKvSlot'") : Favor(q, "Tom");
         using var scope = factory.Services.CreateScope();
         var svc = scope.ServiceProvider.GetRequiredService<ListenAiService>();
-        var got = await svc.LabelChapterAsync(paras, new() { ["Tom"] = 5 }, CancellationToken.None);
+        var (got, picks) = await svc.LabelChapterAsync(paras, ["Tom", "Martha"], CancellationToken.None);
 
-        var prompts = factory.Ai.Prompts.Where(p => p.Contains("Label Q1")).ToList();
-        Assert.True(prompts.Count >= 6, $"{prompts.Count} prompts");
-        Assert.All(prompts, p => Assert.True(p.Length < 6_000, $"prompt of {p.Length} chars"));
-        Assert.All(prompts, p => Assert.Contains("Possible speakers: Tom", p));
-        // One batch failed and was skipped; the rest still came back.
-        Assert.NotEmpty(got);
-        Assert.True(got.ContainsKey(Dialogue.Key("“Line 0 of a quarrel.”")));
-        Assert.False(got.ContainsKey(Dialogue.Key("“Line 6 of a quarrel.”")));
-        Assert.True(got.ContainsKey(Dialogue.Key("“Line 12 of a quarrel.”")));
+        Assert.True(factory.Ai.Choices.Count >= 8, $"{factory.Ai.Choices.Count} questions");
+        Assert.All(factory.Ai.Choices, c => Assert.True(c.Shared.Length < 6_000, $"scene of {c.Shared.Length} chars"));
+        Assert.All(factory.Ai.Choices, c => Assert.Contains(") Tom", c.Question.Text));
+        // One group of questions failed and was skipped; the rest still came back, and the chapter counts as done.
+        Assert.True(picks.Done);
+        Assert.Contains(picks.Lines.Values, v => v.Count == 0);
+        Assert.Contains(picks.Lines.Values, v => v.Count == 2);
+        Assert.Contains(got, l => l.Value.Speaker == "Tom");
+    }
+
+    /// <summary>A fake model's answer: nearly sure of the answer whose text starts with <paramref name="option"/>, or an even split when it isn't offered.</summary>
+    internal static double[] Favor(ChoiceQuestion q, string option)
+    {
+        var answers = q.Text.Split('\n').Where(l => l.Length > 3 && l[1] == ')').ToList();
+        var at = answers.FindIndex(l => l[3..].StartsWith(option));
+        return [.. Enumerable.Range(0, q.Options).Select(i => at < 0 ? 1.0 / q.Options : i == at ? 0.97 : 0.03 / Math.Max(1, q.Options - 1))];
+    }
+
+    [Fact]
+    public async Task A_chapter_interrupted_part_way_carries_on_from_there()
+    {
+        using var factory = new FolioFactory();
+        var paras = new List<string> { "“Ready?” asked Tom, looking at Martha.", "“Almost,” said Martha." };
+        for (var i = 0; i < 40; i++) paras.Add($"“Line {i} of a quarrel.”");
+        factory.Ai.Pick = (_, q) => Favor(q, "Tom");
+        using var scope = factory.Services.CreateScope();
+        var svc = scope.ServiceProvider.GetRequiredService<ListenAiService>();
+        string[] known = ["Tom", "Martha"];
+
+        // Someone needs the model after the first scene: what was asked so far comes back, marked unfinished.
+        var calls = 0;
+        var (_, part) = await svc.LabelChapterAsync(paras, known, CancellationToken.None, pause: () => Task.FromResult(++calls > 1));
+        Assert.False(part.Done);
+        var first = factory.Ai.Choices.Count;
+        Assert.InRange(first, 1, 39);
+
+        // The second run asks only about the rest.
+        var (_, all) = await svc.LabelChapterAsync(paras, known, CancellationToken.None, resume: part);
+        Assert.True(all.Done);
+        Assert.Empty(factory.Ai.Choices.Skip(first).Select(c => c.Question.Text).Intersect(factory.Ai.Choices.Take(first).Select(c => c.Question.Text)));
+        Assert.True(factory.Ai.Choices.Count > first);
     }
 
     private static byte[] Story(string[][]? chapters = null)
@@ -483,9 +506,11 @@ public class ListenAiTests
             ],
             [
                 "Morning came slowly. Grizelda yawned on the windowsill.",
-                "“Is it still raining?”",
+                "“Not more rain!”",
                 "“Pouring,” said Tom.",
                 "“Then we stay in,” said Martha.",
+                "The rain kept on all morning.",
+                "“Put the kettle on,” said Martha.",
             ],
         ];
         using var ms = new MemoryStream();
@@ -514,17 +539,17 @@ public class ListenAiTests
 
         // Needs AI on.
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).StatusCode);
-        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ModelUrl })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl })).EnsureSuccessStatusCode();
         await factory.WaitForJobsAsync();
 
         factory.Ai.Reply = prompt =>
-            // The rules place "said Tom" themselves; the model gets the other two lines of chapter 1...
-            prompt.Contains("Label Q1 to Q2") && prompt.Contains("You’re late") ? "Q1 | Martha | angry\nQ2 | Zebedee | neutral" :   // Zebedee isn't in the book: dropped
-            // ...and the one untagged line of chapter 2.
-            prompt.Contains("Label Q1 to Q1") ? "1 | Martha | excited" :
             prompt.StartsWith("Character: Martha") ? "female | old | gravelly" :
             prompt.StartsWith("Character:") ? "male | young | bright" :
             prompt.Contains("Grizelda") ? "Grizelda -> griz-ZEL-duh\nMartha -> ok" : "?";
+        // The clues place "said Tom" themselves; the model is asked about the other lines, with the people it could be.
+        factory.Ai.Pick = (_, q) =>
+            q.Text.StartsWith("How is") ? Favor(q, "angrily") :
+            q.Text.Contains("You’re late") || q.Text.Contains("Not more rain") ? Favor(q, "Martha") : Favor(q, "nobody");
         (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).EnsureSuccessStatusCode();
         await factory.WaitForJobsAsync();
 
@@ -532,13 +557,21 @@ public class ListenAiTests
         Assert.Equal("done", got.GetProperty("job").GetProperty("status").GetString());
         var result = got.GetProperty("result");
         var lines = result.GetProperty("lines");
-        Assert.Equal(["Martha", "angry"], lines.GetProperty(Dialogue.Key("“You’re late!”")).EnumerateArray().Select(x => x.GetString()));
-        // The model said "excited", but nothing in the text backs that up.
-        Assert.Equal(["Martha", "neutral"], lines.GetProperty(Dialogue.Key("“Is it still raining?”")).EnumerateArray().Select(x => x.GetString()));
-        // Tagged lines come from the rules; the model never saw them.
+        // The clues lean to Martha and the model says Martha: together that is sure. "!" hints at a mood, so the model was asked how the line is said too.
+        Assert.Equal(["Martha", "angry"], lines.GetProperty(Dialogue.Key("“Not more rain!”")).EnumerateArray().Select(x => x.GetString()));
+        // Here the clues can't tell Martha from Tom. The model's word alone isn't enough for a voice: it stays a guess.
+        Assert.False(lines.TryGetProperty(Dialogue.Key("“You’re late!”"), out _));
+        // Nothing in the text hints at a mood for "Of course it was.", so nobody asked.
+        Assert.Equal(2, factory.Ai.Choices.Count(c => c.Question.Text.StartsWith("How is")));
+        // Tagged lines come from the clues; the model was never asked about them.
         Assert.Equal(["Tom", "neutral"], lines.GetProperty(Dialogue.Key("“Pouring,”")).EnumerateArray().Select(x => x.GetString()));
+        Assert.DoesNotContain(factory.Ai.Choices, c => c.Question.Text.Contains("Pouring") || c.Question.Text.Contains("The road was flooded"));
+        // The model had no idea about this one, and the clues aren't sure either: no voice.
         Assert.False(lines.TryGetProperty(Dialogue.Key("“Of course it was.”"), out _));
-        Assert.DoesNotContain(factory.Ai.Prompts, p => p.Contains("[Q1]“Pouring") || p.Contains("[Q2]“Pouring") || p.Contains("[Q1]“The road"));
+        // What the reader goes by has the model's picks weighed in, and says so.
+        var speakers = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
+        Assert.Equal(["Martha", "neutral", "ai"], speakers.GetProperty("lines").GetProperty(Dialogue.Key("“Not more rain!”")).EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal(["Martha", "neutral", "nearby"], speakers.GetProperty("lines").GetProperty(Dialogue.Key("“You’re late!”")).EnumerateArray().Select(x => x.GetString()));
         Assert.True(result.GetProperty("complete").GetBoolean());
         // Only characters with a few lines get described: Martha has 3, Tom 2.
         var martha = Assert.Single(result.GetProperty("characters").EnumerateArray());
@@ -550,10 +583,10 @@ public class ListenAiTests
         Assert.Equal("griz-ZEL-duh", tip.GetProperty("say").GetString());
 
         // Running again skips chapters that are done.
-        var before = factory.Ai.Prompts.Count(p => p.Contains("Label Q1"));
+        var before = factory.Ai.Choices.Count;
         (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).EnsureSuccessStatusCode();
         await factory.WaitForJobsAsync();
-        Assert.Equal(before, factory.Ai.Prompts.Count(p => p.Contains("Label Q1")));
+        Assert.Equal(before, factory.Ai.Choices.Count);
 
         // Other readers can't see books they have no access to.
         var other = await JobTests.SignedIn(factory, "other@example.com");

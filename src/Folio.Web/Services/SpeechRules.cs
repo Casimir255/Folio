@@ -138,11 +138,18 @@ public static partial class SpeechRules
     public const int Version = 10;
 
     /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
-    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct)
+    /// <param name="picks">What a local model made of each chapter's unsure lines, by the chapter's address in the book.</param>
+    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct,
+        IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null)
     {
         var chapters = new List<List<string>>();
-        await foreach (var c in EpubHandler.ReadParagraphsAsync(epubPath).WithCancellation(ct)) chapters.Add(c.Paragraphs);
-        return ResolveBook(chapters, people);
+        var asked = new List<Dictionary<int, Dictionary<string, double>>?>();
+        await foreach (var c in EpubHandler.ReadParagraphsAsync(epubPath).WithCancellation(ct))
+        {
+            chapters.Add(c.Paragraphs);
+            asked.Add(picks?.GetValueOrDefault(c.Href.Length <= 300 ? c.Href : c.Href[..300]));
+        }
+        return ResolveBook(chapters, people, picks: asked);
     }
 
     /// <param name="Lines">Quote key → [speaker, tone, how]: only quotes that have one answer wherever they appear in the book.</param>
@@ -152,19 +159,14 @@ public static partial class SpeechRules
     /// <summary>The lookup key for a quote in its place: its own key and the key of the quote before it in the chapter.</summary>
     public static string ContextKey(string key, string? previous) => $"{key}~{previous}";
 
-    /// <param name="placed">Filled with every quote of each chapter as the rules left it, for scoring them against a marked-up book.</param>
-    /// <param name="runs">Filled with each chapter's stretches of talk and their clues, for fitting the model.</param>
-    public static BookSpeakers ResolveBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? found = null, List<List<RuleQuote>>? placed = null,
-        List<List<SpeechModel.Run>>? runs = null)
+    /// <summary>
+    /// What a whole book teaches before any chapter is resolved: its names, who is heard speaking in it, and whose
+    /// "he said" and "she said" lines are whose. Resolving a chapter with these gives the same answer anywhere.
+    /// </summary>
+    public static (Context Rules, HashSet<string> Speakers) Study(List<List<string>> chapters, IReadOnlyDictionary<string, int>? found = null)
     {
         var ctx = Context.Learn(chapters.SelectMany(c => c), found);
         var known = new HashSet<string>(StringComparer.Ordinal);
-        var lines = new Dictionary<string, string[]>();
-        var count = new Dictionary<string, int>(StringComparer.Ordinal);
-        // The same words can be different people's in different places, so collect every answer for a key first.
-        var byKey = new Dictionary<string, List<string[]?>>(StringComparer.Ordinal);
-        var byContext = new Dictionary<string, List<string[]?>>(StringComparer.Ordinal);
-        static void Note(Dictionary<string, List<string[]?>> map, string key, string[]? value) => (map.TryGetValue(key, out var l) ? l : map[key] = []).Add(value);
         // A first pass to learn who the book's "he said" and "she said" lines belong to, where that is clear;
         // then the pass that counts, with those he's and she's known.
         for (var pass = 0; pass < 2; pass++)
@@ -182,11 +184,28 @@ public static partial class SpeechRules
             }
             ctx.Heard(heard);
         }
-        foreach (var paras in chapters)
+        return (ctx, known);
+    }
+
+    /// <param name="placed">Filled with every quote of each chapter as the rules left it, for scoring them against a marked-up book.</param>
+    /// <param name="runs">Filled with each chapter's stretches of talk and their clues, for fitting the model.</param>
+    /// <param name="picks">For each chapter, what a local model made of the lines it was asked about (see <see cref="Resolve"/>).</param>
+    public static BookSpeakers ResolveBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? found = null, List<List<RuleQuote>>? placed = null,
+        List<List<SpeechModel.Run>>? runs = null, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null)
+    {
+        var (ctx, known) = Study(chapters, found);
+        var lines = new Dictionary<string, string[]>();
+        var count = new Dictionary<string, int>(StringComparer.Ordinal);
+        // The same words can be different people's in different places, so collect every answer for a key first.
+        var byKey = new Dictionary<string, List<string[]?>>(StringComparer.Ordinal);
+        var byContext = new Dictionary<string, List<string[]?>>(StringComparer.Ordinal);
+        static void Note(Dictionary<string, List<string[]?>> map, string key, string[]? value) => (map.TryGetValue(key, out var l) ? l : map[key] = []).Add(value);
+        for (var c = 0; c < chapters.Count; c++)
         {
+            var paras = chapters[c];
             string? previous = null;
             var trace = runs is null ? null : new List<SpeechModel.Run>();
-            var quotes = Resolve(paras, known, ctx, trace);
+            var quotes = Resolve(paras, known, ctx, trace, picks?.ElementAtOrDefault(c));
             placed?.Add(quotes);
             runs?.Add(trace!);
             foreach (var q in quotes)
@@ -216,12 +235,16 @@ public static partial class SpeechRules
 
     /// <summary>How likely a placed line has to be before it gets a character's voice; below it, it is only a guess.</summary>
     public static double SureEnough { get; set; } = 0.85;
+    /// <summary>The same for a line a local model was asked about: its picks are wrong more often than the other clues, so it takes more.</summary>
+    public static double AiSureEnough => Math.Min(0.99, SureEnough + 0.05);
     private const double GuessEnough = 0.5;
     public static double TagEnough { get; set; } = 0.2;
 
     /// <summary>Every quote in a chapter, with its speaker where the clues make that likely enough (null where they don't).</summary>
     /// <param name="trace">Filled with each stretch of talk and its clues, for fitting and checking the model.</param>
-    public static List<RuleQuote> Resolve(List<string> paras, IEnumerable<string>? knownNames = null, Context? ctx = null, List<SpeechModel.Run>? trace = null)
+    /// <param name="picks">What a local model made of the lines it was asked about: paragraph → the chance it gave each person.</param>
+    public static List<RuleQuote> Resolve(List<string> paras, IEnumerable<string>? knownNames = null, Context? ctx = null, List<SpeechModel.Run>? trace = null,
+        IReadOnlyDictionary<int, Dictionary<string, double>>? picks = null)
     {
         ctx ??= Context.Learn(paras);
         var speakers = new HashSet<string>((knownNames ?? []).Select(ctx.Canon), StringComparer.Ordinal);
@@ -427,6 +450,7 @@ public static partial class SpeechRules
                 if (could.Count == 1) u.OnlyFit = could[0];
                 u.NoFit = could.Count == 0;
             }
+            if (picks is not null) foreach (var u in r.Items) if (picks.TryGetValue(u.Paragraph, out var asked)) u.Picks = asked;
             SpeechModel.Place(r);
             history.Add((r.Items[^1].Paragraph, r.Items.SelectMany(u => new[] { u.Tag, u.To }).Where(n => n is { Length: > 0 } && n != ctx.NarratorName).Select(n => n!).Distinct().ToList()));
         }
@@ -439,8 +463,9 @@ public static partial class SpeechRules
                 var u = r.Items[i];
                 var prev = i > 0 ? r.Items[i - 1] : null;
                 u.Via = u.Speaker is null ? ""
-                    : u.Sure < SureEnough ? "nearby"
+                    : u.Sure < (u.Picks is { Count: > 1 } ? AiSureEnough : SureEnough) ? "nearby"
                     : u.Speaker == u.Tag || (u.First && u.Speaker.Length == 0) ? "tag"
+                    : u.Picks is { Count: > 1 } ? "ai"
                     : u.Continues && prev?.Speaker == u.Speaker ? "continued"
                     : u.Speaker == u.Beat || u.Speaker == u.AfterBeat || u.Speaker == u.Actor ? "beat"
                     : u.Pronoun is not null && (u.Speaker == u.Near || u.Speaker == u.NearBefore) ? "pronoun"

@@ -16,6 +16,14 @@ public record CharacterVoice(string Name, int Lines, string? Gender, string? Age
 public record PronunciationTip(string Word, string Say);
 
 /// <summary>
+/// What the local model made of one chapter's unsure lines: for each paragraph it was asked about, the chance it
+/// gave each person offered (nothing when the question failed), and the mood it heard where the text hints at one.
+/// </summary>
+/// <param name="V">The <see cref="SpeechRules.Version"/> the questions were made with: other versions are asked again.</param>
+/// <param name="Done">False when the job was interrupted part-way through the chapter.</param>
+public record ChapterPicks(int V, Dictionary<int, Dictionary<string, double>> Lines, Dictionary<int, string> Tones, bool Done);
+
+/// <summary>
 /// Quotes in plain text, split the same way as the reader's speakers.js does, with the same stable key,
 /// so labels made here line up with the passages the reader speaks.
 /// </summary>
@@ -75,14 +83,9 @@ public static partial class Dialogue
 /// </summary>
 public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai, AiSettings settings, BookStorage storage, ILogger<ListenAiService> logger)
 {
-    public const string SpeakersKind = "speakers", CharactersKind = "characters", PronounceKind = "pronounce";
+    public const string SpeakersKind = "speakers", PicksKind = "picks", CharactersKind = "characters", PronounceKind = "pronounce";
     public static readonly string[] Tones = ["neutral", "angry", "shouting", "whisper", "excited", "sad", "fearful", "laughing"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    private const string SpeakerSystem = "You label dialogue in novels. For each numbered quote, say which character speaks it and the tone it is said in. " +
-        "Use the character's name exactly as the text writes it. If the text doesn't make the speaker clear, write unknown. Never invent names. " +
-        "Answer only with one line per quote: number | speaker | tone. Tone is one of: neutral, angry, shouting, whisper, excited, sad, fearful, laughing. " +
-        "Most lines are neutral: only use another tone when the text shows it, such as \"she shouted\", \"he whispered\", tears, laughter or an exclamation mark.";
 
     /// <summary>Labels every chapter not labelled yet, then describes the main characters and finds names to pronounce.</summary>
     public async Task AnalyzeAsync(Book book, JobContext? context, CancellationToken ct)
@@ -93,27 +96,36 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
 
         var chapters = new List<(string Href, string Chapter, List<string> Paragraphs)>();
         await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book.Id, book.Format)).WithCancellation(ct)) chapters.Add(c);
-        var done = (await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).Select(i => i.Key).ToListAsync(ct)).ToHashSet();
+        // A chapter is done when the model's answers for it were made with today's rules and it got to the end.
+        var picked = new Dictionary<string, ChapterPicks>();
+        foreach (var row in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == PicksKind).ToListAsync(ct))
+            if (JsonSerializer.Deserialize<ChapterPicks>(row.Json, Json) is { V: SpeechRules.Version } p) picked[row.Key] = p;
         var names = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var json in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).Select(i => i.Json).ToListAsync(ct))
-            Count(names, JsonSerializer.Deserialize<Dictionary<string, SpokenLine>>(json, Json)!);
+        foreach (var row in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).ToListAsync(ct))
+            if (picked.GetValueOrDefault(row.Key) is { Done: true }) Count(names, JsonSerializer.Deserialize<Dictionary<string, SpokenLine>>(row.Json, Json)!);
 
         var (people, _) = await FindNamesJob.LoadAsync(db, book.Id, ct);
-        var rules = SpeechRules.Context.Learn(chapters.SelectMany(c => c.Paragraphs), people);
+        // The same view of the book as the reader gets, so only lines that are unsure there are asked about.
+        var (rules, speakers) = SpeechRules.Study([.. chapters.Select(c => c.Paragraphs)], people);
         var steps = chapters.Count + 2;
         for (var c = 0; c < chapters.Count; c++)
         {
             var (href, title, paras) = chapters[c];
-            if (done.Contains(href)) continue;
+            var key = Truncate(href, 300);
+            if (picked.GetValueOrDefault(key) is { Done: true }) continue;
             if (context is not null)
             {
                 if (await context.UrgentWaitingAsync()) throw JobContext.Yield();
                 await context.ReportAsync((double)c / steps, $"Finding speakers in “{title}” ({c + 1} of {chapters.Count})");
             }
-            var lines = await LabelChapterAsync(paras, names, ct, rules);
-            Count(names, lines);
-            db.BookInsights.Add(new BookInsight { BookId = book.Id, Kind = SpeakersKind, Key = Truncate(href, 300), Json = JsonSerializer.Serialize(lines, Json), Model = model });
+            var (lines, picks) = await LabelChapterAsync(paras, speakers, ct, rules, picked.GetValueOrDefault(key), context is null ? null : context.UrgentWaitingAsync, SpeechAsk.CanAsk(model));
+            await db.BookInsights.Where(i => i.BookId == book.Id && i.Key == key && (i.Kind == SpeakersKind || i.Kind == PicksKind)).ExecuteDeleteAsync(ct);
+            db.BookInsights.Add(new BookInsight { BookId = book.Id, Kind = SpeakersKind, Key = key, Json = JsonSerializer.Serialize(lines, Json), Model = model });
+            db.BookInsights.Add(new BookInsight { BookId = book.Id, Kind = PicksKind, Key = key, Json = JsonSerializer.Serialize(picks, Json), Model = model });
             await db.SaveChangesAsync(ct);
+            // Someone needs the model now: what this chapter has so far is saved, and the job carries on from there later.
+            if (!picks.Done) throw JobContext.Yield();
+            Count(names, lines);
         }
 
         if (context is not null) await context.ReportAsync((double)chapters.Count / steps, "Picturing the main characters' voices");
@@ -151,90 +163,101 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
-    private const int BatchQuotes = 6;        // unplaced lines the model labels at once
-    private const int ParaChars = 900;        // a long paragraph is cut to the part around its quotes
+    /// <summary>What the model was told about each chapter's unsure lines, by chapter address, and a stamp that changes when they do.</summary>
+    public static async Task<(Dictionary<string, Dictionary<int, Dictionary<string, double>>> Picks, string Stamp)> LoadPicksAsync(ApplicationDbContext db, Guid bookId, CancellationToken ct)
+    {
+        var picks = new Dictionary<string, Dictionary<int, Dictionary<string, double>>>();
+        var rows = await db.BookInsights.AsNoTracking().Where(i => i.BookId == bookId && i.Kind == PicksKind).ToListAsync(ct);
+        foreach (var row in rows)
+            if (SpeechAsk.CanAsk(row.Model) && JsonSerializer.Deserialize<ChapterPicks>(row.Json, Json) is { V: SpeechRules.Version } p) picks[row.Key] = p.Lines;
+        return (picks, rows.Count == 0 ? "" : $"{rows.Count}.{rows.Max(r => r.CreatedAt).Ticks}");
+    }
+
+    private const string MoodSystem = "You are a careful reader of novels. You say how a line of dialogue is spoken, going only by what the text shows.";
 
     /// <summary>
-    /// Who says each quote in a chapter: quote key → speaker and tone. The rules place what they can (tags,
-    /// beats, turns); the model only sees the lines left over, a few at a time with the paragraphs around
-    /// them and a short list of who could be speaking. A batch that fails is skipped, not the book.
+    /// Who says each quote in a chapter: quote key → speaker and tone. The clues place what they can; for the lines
+    /// they leave unsure, the model is shown the scene and picks from the few people it could be, and its picks are
+    /// weighed in with the other clues. A question that fails is skipped, not the book.
     /// </summary>
-    public async Task<Dictionary<string, SpokenLine>> LabelChapterAsync(List<string> paras, Dictionary<string, int> known, CancellationToken ct,
-        SpeechRules.Context? rules = null)
+    /// <param name="resume">What an interrupted run already asked about this chapter.</param>
+    /// <param name="pause">Asked between scenes: true stops here, to carry on later.</param>
+    /// <param name="ask">False for a model whose picks haven't been scored: the clues alone decide then.</param>
+    public async Task<(Dictionary<string, SpokenLine> Lines, ChapterPicks Picks)> LabelChapterAsync(List<string> paras, IReadOnlyCollection<string> known, CancellationToken ct,
+        SpeechRules.Context? rules = null, ChapterPicks? resume = null, Func<Task<bool>>? pause = null, bool ask = true)
     {
-        var result = new Dictionary<string, SpokenLine>();
-        var quotes = SpeechRules.Resolve(paras, known.Keys, rules);
-        foreach (var q in quotes.Where(q => q.Speaker is not null))
-            result[Dialogue.Key(q.Text)] = new SpokenLine(q.Speaker!, q.Tone);
-
-        var open = quotes.Where(q => q.Speaker is null).ToList();
-        var i = 0;
-        while (i < open.Count)
+        rules ??= SpeechRules.Context.Learn(paras);
+        var picks = resume is { V: SpeechRules.Version } ? resume with { Done = true } : new ChapterPicks(SpeechRules.Version, [], [], true);
+        var runs = new List<SpeechModel.Run>();
+        SpeechRules.Resolve(paras, known, rules, runs);
+        foreach (var run in ask ? runs : [])
         {
-            // Lines close together go in one batch.
-            var batch = new List<RuleQuote> { open[i++] };
-            while (i < open.Count && batch.Count < BatchQuotes && open[i].Paragraph - batch[0].Paragraph <= 8) batch.Add(open[i++]);
-            try { await LabelBatchAsync(paras, quotes, batch, known, result, ct); }
-            catch (Exception e) when (e is not OperationCanceledException and not AiNotReadyException and not JobYieldException)
+            var open = Enumerable.Range(0, run.Items.Count).Where(i => run.Items[i] is { Unnamed: false } u && (u.Speaker is null || u.Sure < SpeechRules.SureEnough)
+                && !picks.Lines.ContainsKey(u.Paragraph)).ToList();
+            foreach (var asked in SpeechAsk.Build(paras, run, open, rules.NarratorName))
             {
-                logger.LogWarning(e, "Skipped {Count} lines the model couldn't label", batch.Count);
+                if (pause is not null && await pause()) return (Lines(paras, known, rules, picks), picks with { Done = false });
+                try
+                {
+                    var answers = await ai.ChooseAsync(SpeechAsk.System, asked.Shared, asked.Questions, ct);
+                    for (var q = 0; q < asked.Items.Count; q++)
+                        picks.Lines[run.Items[asked.Items[q]].Paragraph] = asked.People[q].Select((c, k) => (Name: run.People[c], Chance: Math.Round(answers[q][k], 4))).ToDictionary(x => x.Name, x => x.Chance);
+                    await HearMoodsAsync(paras, run, asked, picks, ct);
+                }
+                catch (Exception e) when (e is not OperationCanceledException and not AiNotReadyException and not JobYieldException)
+                {
+                    logger.LogWarning(e, "Skipped {Count} lines the model couldn't place", asked.Items.Count);
+                    // Not asked again: nothing says a second try would go better.
+                    foreach (var i in asked.Items) picks.Lines.TryAdd(run.Items[i].Paragraph, []);
+                }
             }
         }
+        return (Lines(paras, known, rules, picks), picks);
+    }
+
+    /// <summary>The chapter's lines with the model's picks weighed in: every quote whose speaker is sure. (The guesses are in the rules' own answer.)</summary>
+    private static Dictionary<string, SpokenLine> Lines(List<string> paras, IReadOnlyCollection<string> known, SpeechRules.Context rules, ChapterPicks picks)
+    {
+        var result = new Dictionary<string, SpokenLine>();
+        foreach (var q in SpeechRules.Resolve(paras, known, rules, null, picks.Lines).Where(q => q.Speaker is not null && q.Via != "nearby"))
+            result[Dialogue.Key(q.Text)] = new SpokenLine(q.Speaker!, q.Tone != "neutral" ? q.Tone : picks.Tones.GetValueOrDefault(q.Paragraph, "neutral"));
         return result;
     }
 
-    private async Task LabelBatchAsync(List<string> paras, List<RuleQuote> all, List<RuleQuote> batch, Dictionary<string, int> known,
-        Dictionary<string, SpokenLine> result, CancellationToken ct)
+    /// <summary>
+    /// The mood of the lines just asked about, where the text near them hints at one ("!", tears, a whisper): the
+    /// model chooses between plain and the moods hinted at, having already read the scene.
+    /// </summary>
+    private async Task HearMoodsAsync(List<string> paras, SpeechModel.Run run, SpeechAsk.Asked asked, ChapterPicks picks, CancellationToken ct)
     {
-        int first = Math.Max(0, batch[0].Paragraph - 2), last = Math.Min(paras.Count - 1, batch[^1].Paragraph + 1);
-        var text = new StringBuilder();
-        for (var p = first; p <= last; p++)
+        var questions = new List<ChoiceQuestion>();
+        var about = new List<(int Paragraph, List<string> Tones)>();
+        foreach (var i in asked.Items)
         {
-            var para = paras[p];
-            var marks = batch.Where(q => q.Paragraph == p).OrderBy(q => q.Start).ToList();
-            // Keep long paragraphs short: the text around the marked quotes, or the start when none are marked.
-            int from = 0, to = para.Length;
-            if (para.Length > ParaChars)
-            {
-                if (marks.Count > 0) { from = Math.Max(0, marks[0].Start - 250); to = Math.Min(para.Length, Math.Max(marks[^1].End + 250, from + ParaChars)); }
-                else to = ParaChars;
-            }
-            var line = new StringBuilder(from > 0 ? "…" : "");
-            var at = from;
-            foreach (var q in marks)
-            {
-                if (q.Start < at || q.End > to) continue;
-                line.Append(para, at, q.Start - at).Append($"[Q{batch.IndexOf(q) + 1}]").Append(para, q.Start, q.End - q.Start);
-                at = q.End;
-            }
-            line.Append(para, at, to - at);
-            if (to < para.Length) line.Append('…');
-            text.Append(line).Append("\n\n");
+            var p = run.Items[i].Paragraph;
+            if (Dialogue.Quotes(paras[p]) is not [var (s, e), ..]) continue;
+            var around = paras[p][Math.Max(0, s - 60)..Math.Min(paras[p].Length, e + 90)];
+            var hinted = ToneCues.Where(c => c.Value.IsMatch(around)).Select(c => c.Key).ToList();
+            if (hinted.Count == 0) continue;
+            var q = new StringBuilder($"How is the speech in paragraph [{i + 1}] said?\nA) in an ordinary voice\n");
+            for (var o = 0; o < hinted.Count; o++) q.Append($"{(char)('B' + o)}) {ToneWords[hinted[o]]}\n");
+            questions.Add(new ChoiceQuestion(q.Append("Answer with the letter only.").ToString(), hinted.Count + 1));
+            about.Add((p, hinted));
         }
-        var window = text.ToString();
-
-        // Who could be speaking: people the rules placed nearby, then known speakers named in the window.
-        var nearby = all.Where(q => q.Speaker is not null && Math.Abs(q.Paragraph - batch[0].Paragraph) <= 12).Select(q => q.Speaker!);
-        var named = known.Keys.Where(k => window.Contains(k, StringComparison.Ordinal));
-        var candidates = nearby.Concat(named).Distinct().Take(8).ToList();
-        if (candidates.Count == 0) candidates = known.OrderByDescending(k => k.Value).Take(6).Select(k => k.Key).ToList();
-
-        var prompt = (candidates.Count > 0 ? $"Possible speakers: {string.Join(", ", candidates)}. Pick one of them, another character named in the text, or unknown.\n\n" : "") +
-            $"Text:\n{window.Trim()}\n\nLabel Q1 to Q{batch.Count}, one line each: number | speaker | tone";
-        var reply = await ai.CompleteAsync(SpeakerSystem, prompt, 12 * batch.Count + 16, ct);
-        var allowed = new Dictionary<string, int>(known);
-        foreach (var c in candidates) allowed.TryAdd(c, 0);
-        foreach (var (n, speaker, tone) in ParseLabels(reply))
+        if (questions.Count == 0) return;
+        var answers = await ai.ChooseAsync(MoodSystem, asked.Shared, questions, ct);
+        for (var q = 0; q < questions.Count; q++)
         {
-            if (n < 1 || n > batch.Count) continue;
-            var q = batch[n - 1];
-            var name = CleanSpeaker(speaker, window, allowed);
-            if (name is null) continue;
-            var para = paras[q.Paragraph];
-            var around = para[Math.Max(0, q.Start - 60)..Math.Min(para.Length, q.End + 90)];
-            result[Dialogue.Key(q.Text)] = new SpokenLine(name, q.Tone != "neutral" ? q.Tone : CheckTone(tone, around));
+            var best = Array.IndexOf(answers[q], answers[q].Max());
+            if (best > 0 && answers[q][best] >= 0.6) picks.Tones[about[q].Paragraph] = about[q].Tones[best - 1];
         }
     }
+
+    private static readonly Dictionary<string, string> ToneWords = new()
+    {
+        ["angry"] = "angrily", ["shouting"] = "shouted", ["whisper"] = "whispered or under the breath", ["excited"] = "excitedly",
+        ["sad"] = "sadly", ["fearful"] = "afraid", ["laughing"] = "laughing",
+    };
 
     private static readonly Dictionary<string, Regex> ToneCues = new()
     {
@@ -250,30 +273,6 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
     /// <summary>A small model hears moods everywhere: keep one only when the text near the quote backs it up.</summary>
     public static string CheckTone(string tone, string around) =>
         ToneCues.TryGetValue(tone, out var cue) && cue.IsMatch(around) ? tone : "neutral";
-
-    [GeneratedRegex(@"^\W*Q?(\d+)\W*[|:\-–]\s*([^|]+?)\s*(?:\|\s*([A-Za-z]+))?\s*$", RegexOptions.Multiline)]
-    private static partial Regex LabelLine();
-
-    public static IEnumerable<(int N, string Speaker, string Tone)> ParseLabels(string reply)
-    {
-        foreach (Match m in LabelLine().Matches(reply))
-            yield return (int.Parse(m.Groups[1].Value), m.Groups[2].Value.Trim().Trim('"', '*', '.'), m.Groups[3].Success ? m.Groups[3].Value.ToLowerInvariant() : "neutral");
-    }
-
-    private static readonly HashSet<string> NotSpeakers = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "unknown", "narrator", "none", "n/a", "na", "nobody", "someone", "he", "she", "they", "i", "we", "you", "it", "unclear", "unnamed", "voice", "speaker",
-    };
-
-    /// <summary>A name the model gave, if it's one the text actually uses (so made-up names are dropped).</summary>
-    public static string? CleanSpeaker(string speaker, string window, Dictionary<string, int> known)
-    {
-        var s = Regex.Replace(Regex.Replace(speaker, @"\s+", " ").Trim(), @"['’]s$", "");
-        if (s.Length is < 2 or > 40 || NotSpeakers.Contains(s)) return null;
-        var same = known.Keys.FirstOrDefault(k => string.Equals(k, s, StringComparison.OrdinalIgnoreCase));
-        if (same is not null) return same;
-        return char.IsUpper(s[0]) && window.Contains(s, StringComparison.Ordinal) ? s : null;
-    }
 
     private const string CastingSystem = "You help cast voice actors for audiobooks. From a few passages about a character, describe how they should sound. " +
         "Answer with exactly one line: gender | age | voice. gender is male, female or unknown. age is child, young, adult or old. " +

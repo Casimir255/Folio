@@ -86,6 +86,16 @@ public class FolioFactory : WebApplicationFactory<Program>
         }
 
         public int CountTokens(string text) => text.Length / 4;
+
+        /// <summary>The questions asked as lettered choices, and how to answer them (an even split when not set).</summary>
+        public List<(string Shared, ChoiceQuestion Question)> Choices { get; } = [];
+        public Func<string, ChoiceQuestion, double[]>? Pick { get; set; }
+
+        public Task<double[][]> ChooseAsync(string system, string shared, IReadOnlyList<ChoiceQuestion> questions, CancellationToken ct)
+        {
+            lock (Choices) Choices.AddRange(questions.Select(q => (shared, q)));
+            return Task.FromResult(questions.Select(q => Pick?.Invoke(shared, q) ?? [.. Enumerable.Repeat(1.0 / q.Options, q.Options)]).ToArray());
+        }
     }
 
     private class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler

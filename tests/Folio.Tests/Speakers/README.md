@@ -39,3 +39,44 @@ That writes the score table, plus every wrong voice (`.mistakes.txt`) and every 
 
 `FOLIO_FIT_HALVES=1` also fits on half the books and scores on the other half, to show what to expect on a book
 it has never seen.
+
+## Asking a local model about the unsure lines
+
+About half the lines in a novel have no clue in the text that settles who says them. For those, the listening job
+asks the local model: it reads the scene written out as a script and picks, for each unsure line, between the two
+to five people it could be. Nothing is generated: the answer is read from how likely the model finds each letter,
+so it comes with a confidence, and the pick goes into `SpeechModel.cs` as one more clue with its own weight. A
+line the model was asked about needs to be a little surer than other lines before it gets a voice
+(`SpeechRules.AiSureEnough`).
+
+To compare models on the same unsure lines (GGUF files, `;` between them):
+
+    FOLIO_SCORE_BOOKS=/tmp/books FOLIO_AI_MODELS="/models/a.gguf;/models/b.gguf" FOLIO_AI_LINES=600 \
+      FOLIO_AI_OUT=/tmp/ai.md dotnet test --filter "FullyQualifiedName~Local_models_are_compared"
+
+That writes a table for each model and saves its answers (`.picks.tsv`). To find how much a model's answer should
+count next to the other clues, on half the scenes and scored on the other half:
+
+    FOLIO_SCORE_BOOKS=/tmp/books FOLIO_AI_PICKS=/tmp/ai.<model>.picks.tsv FOLIO_AI_OUT=/tmp/ai-fit.md \
+      dotnet test --filter "FullyQualifiedName~The_weight_of_the_models_pick"
+
+What that gave in December 2026, on a 4-core CPU with no GPU, all models as Q4_K_M GGUF files:
+
+| Model | Licence | File | Memory | Time per unsure line | Right on its own | Unsure lines that gain a voice |
+|---|---|--:|--:|--:|--:|---|
+| Qwen2.5 1.5B Instruct | Apache 2.0 | 1.0 GB | 1.3 GB | 2 s | under half | none worth having |
+| Qwen3.5 0.8B | Apache 2.0 | 0.5 GB | 0.8 GB | 2.1 s | 35 to 59% | about 1 in 15 |
+| **Qwen3.5 2B** | Apache 2.0 | 1.3 GB | 1.6 GB | 4.4 s | 44 to 67% | about 1 in 6, 95% of them right |
+| Qwen3.5 4B | Apache 2.0 | 2.7 GB | 3.1 GB | 8.9 s | 56 to 62% | about 1 in 5, 95% right |
+| Phi-4 mini | MIT | 2.5 GB | 3.1 GB | 7.1 s | 53 to 57% | more, but only 72 to 84% right: too sure of itself |
+| Gemma 4 E2B | Apache 2.0 | 3.1 GB | | | | LLamaSharp 1.1.2 has no chat template for it |
+
+"Right on its own" is the model's first pick with no other clue, on the classics and on the present-day scenes.
+The last column is with the clues weighed in. Qwen3.5 2B's weight was fitted on 595 unsure lines; over a whole
+novel it takes the share of lines with a character's voice from about 50% to about 59%, still about 96% right.
+`SpeechAsk.CanAsk` lists the models that were scored: any other model is not asked, because the weight was
+fitted to these and a weaker or cockier model at that weight would put wrong voices on lines.
+
+Things that were tried and made it worse: a "someone else" answer (the small models choose it three times out of
+four), listing the names once for the whole scene rather than under each question (67% right fell to 42%), and a
+worked example before the scene (67% fell to 49%).

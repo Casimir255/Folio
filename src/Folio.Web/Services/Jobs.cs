@@ -146,6 +146,11 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         var pending = await db.Books.Where(b => b.IndexedAt == null).Select(b => b.Id).ToListAsync(ct);
         foreach (var id in pending.Where(id => !waiting.Contains(id)))
             db.Jobs.Add(new Job { Kind = JobKinds.Index, BookId = id, Priority = JobQueue.Low });
+        // AI is on but its model isn't here (a new version of Folio can come with a different one): fetch it.
+        var ai = await services.GetRequiredService<AiSettings>().GetAsync();
+        if (ai.Enabled && !File.Exists(ai.ModelPath) && AiSettings.ValidUrl(ai.ModelUrl)
+            && !await db.Jobs.AnyAsync(j => j.Kind == JobKinds.DownloadModel && j.Input == null && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running), ct))
+            db.Jobs.Add(new Job { Kind = JobKinds.DownloadModel, Priority = JobQueue.Normal });
         await db.SaveChangesAsync(ct);
     }
 

@@ -31,7 +31,9 @@ public class AiOptions
     /// <summary>Off until an admin turns it on; the admin page can change it.</summary>
     public bool Enabled { get; set; } = false;
     /// <summary>Where to download the model (a GGUF file) the first time. Any https address.</summary>
-    public string ModelUrl { get; set; } = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf";
+    public string ModelUrl { get; set; } = SuggestedModelUrl;
+    /// <summary>Qwen3.5 2B (Apache 2.0, 1.3 GB): the smallest model whose picks of who is speaking held up on the marked-up books.</summary>
+    public const string SuggestedModelUrl = "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf";
     /// <summary>How much text the model looks at at once, in tokens.</summary>
     public int ContextSize { get; set; } = 4096;
     /// <summary>Model layers to put on the GPU. 0 runs on the CPU only; needs a GPU build of LLamaSharp to help.</summary>

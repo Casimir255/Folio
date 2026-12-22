@@ -324,10 +324,12 @@ public static class JobEndpoints
             // With AI on, the name finder reads the book once in the background; until then the rules guess names.
             var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
             if (names is null && (await ai.GetAsync()).Enabled) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
-            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}", async e =>
+            // Where the local model has been asked about the unsure lines, its picks are weighed in with the other clues.
+            var (picks, stamp) = await ListenAiService.LoadPicksAsync(db, id, ct);
+            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}:{stamp}", async e =>
             {
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
-                return await SpeechRules.ResolveBookAsync(path, names, ct);
+                return await SpeechRules.ResolveBookAsync(path, names, ct, picks);
             });
             return Results.Ok(new { lines = found!.Lines, context = found.Context, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
         });
@@ -363,7 +365,7 @@ public static class JobEndpoints
     }
 
     private static readonly string[] SpeakerKinds =
-        [ListenAiService.SpeakersKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
+        [ListenAiService.SpeakersKind, ListenAiService.PicksKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
 
     public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd);
 
@@ -380,6 +382,8 @@ public static class JobEndpoints
         {
             enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, summarizeOnAdd = c.SummarizeOnAdd,
             downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
+            // Whether this model is one that was scored on picking speakers; if not, the admin page offers the one that was.
+            speakerPicks = SpeechAsk.CanAsk(c.ModelName), suggestedModelUrl = AiOptions.SuggestedModelUrl,
             download = download is null ? null : ToDto(download, null),
             summaries, summarizedBooks = books,
             embedModelName = c.EmbedModelName, embedDownloaded = File.Exists(c.EmbedModelPath),

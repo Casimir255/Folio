@@ -31,6 +31,8 @@ public sealed class Utterance
     public bool Continues;
     /// <summary>0 when the speech before is in the paragraph right before; 1 when narration sits between.</summary>
     public int Gap;
+    /// <summary>What a local model made of the line, when it was asked: the chance it gave each of the people offered.</summary>
+    public IReadOnlyDictionary<string, double>? Picks;
 
     /// <summary>The answer: who, how likely (0 to 1), and the clue that carried it.</summary>
     public string? Speaker;
@@ -56,7 +58,7 @@ public static class SpeechModel
         Tag, Other, Narrator, Unnamed, First, GenderClash, GenderMatch, PronounNarrator, To, Beat, AfterBeat, Actor, Near, NearBefore,
         Mention, Between, Said, Carried, Share, Lead, Tail, Intro, Recent, OnlyFit, Cast, OtherNoFit,
         ContinuesSame, SameAdjacent, SameAfterNarration, Reply, BackTo, TurnAdjacent, TurnAfterNarration, OtherSame, OtherTurn, OtherBetween,
-        SameBeat,
+        SameBeat, Ai, AiOther,
         Count,
     }
 
@@ -73,7 +75,9 @@ public static class SpeechModel
         w[(int)F.OtherNoFit] = 0.72; w[(int)F.ContinuesSame] = 3.86; w[(int)F.SameAdjacent] = 0.31; w[(int)F.SameAfterNarration] = 2.05;
         w[(int)F.Reply] = 1.28; w[(int)F.BackTo] = 0.38; w[(int)F.TurnAdjacent] = 2.69; w[(int)F.TurnAfterNarration] = 1.69;
         w[(int)F.OtherSame] = 1.47; w[(int)F.OtherTurn] = 2.20; w[(int)F.OtherBetween] = 0.75;
-        w[(int)F.SameBeat] = -1.16;
+        w[(int)F.SameBeat] = -1.16; 
+        // A local model's pick, fitted to Qwen3.5 2B's answers on 595 unsure lines (see Speakers/README.md).
+        w[(int)F.Ai] = 0.50; w[(int)F.AiOther] = -0.50;
         // Two clues are surer than the marked-up books can show, because they are rare there: a paragraph that carries
         // on a speech has the same speaker, and "the guard said" is nobody on the list.
         w[(int)F.ContinuesSame] = Math.Max(w[(int)F.ContinuesSame], 6);
@@ -115,10 +119,14 @@ public static class SpeechModel
         if (who == Other)
         {
             if (fresh) s += Add(w, grad, scale, F.Other);
+            // The surer the model is of one of the people it was offered, the less likely it is none of them.
+            if (u.Picks is { Count: > 1 } offered) s += Add(w, grad, scale, F.AiOther, Math.Clamp(Math.Log(offered.Values.Max() * offered.Count), 0, 3));
             if (u.Unnamed) s += Add(w, grad, scale, F.Unnamed);
             if (u.NoFit) s += Add(w, grad, scale, F.OtherNoFit);
             return s;
         }
+        // The model's pick counts by how far it is from an even split between the people it was offered.
+        if (u.Picks is { Count: > 1 } picks && picks.TryGetValue(who, out var picked)) s += Add(w, grad, scale, F.Ai, Math.Clamp(Math.Log(picked * picks.Count), -3, 3));
         if (who.Length == 0)
         {
             if (fresh) s += Add(w, grad, scale, F.Narrator);
