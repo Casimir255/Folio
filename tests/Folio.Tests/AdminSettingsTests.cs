@@ -75,6 +75,10 @@ public class AdminSettingsTests
         var res = await admin.PostAsJsonAsync("/api/admin/settings/email/test", new { });
         Assert.Equal(HttpStatusCode.BadGateway, res.StatusCode);
         Assert.Contains("mail server", await res.Content.ReadAsStringAsync());
+
+        // It can't stop account emails' callers (signing up, a password reset), and shows on the health page.
+        await factory.Services.GetRequiredService<EmailSender>().SendEmailAsync("x@example.com", "Hello", "Hi");
+        Assert.Contains("Couldn't send the email", JsonDocument.Parse(await admin.GetStringAsync("/api/admin/health")).RootElement.GetProperty("problems")[0].GetProperty("message").GetString());
     }
 
     [Fact]

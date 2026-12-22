@@ -29,10 +29,14 @@ Upload your EPUBs, browse them as a cover grid, and read them in the browser. Yo
 - **Reading progress.** Saved to the server as you read and restored on any device.
 - **Shelf decor and Shelf shuffle.** Each shelf can wear decorations: holiday lights, snow, flowers, plants, autumn pumpkins, candles, or "Seasonal", which changes with the month. Shelf shuffle (on the Shelves page, each shelf, and the library ⋯ menu) runs a light along your shelves and picks a random unread book.
 - **Reading stats and goals.** From Folio's own data only: time with a book open (counted while you're active), page turns, books finished, a yearly goal with an on-pace marker, current and best streaks, minutes per day for the last 30 days, a calendar of the whole year, and most-read authors and tags.
-- **Accounts and admin.** The first account becomes the admin. The admin page adds people, resets passwords (gives a temporary one), makes or removes admins, locks or deletes accounts, and opens or closes sign-up. Each person has their own library, shelves, notes and progress.
+- **Accounts and admin.** The first account becomes the admin. The admin page adds people, resets passwords (gives a temporary one), makes or removes admins, locks or deletes accounts, and opens or closes sign-up. With sign-up closed, an invite link lets one person in. Books can have a storage limit, for everyone or per person, and two-factor sign-in can be required for admins. Each person has their own library, shelves, notes and progress.
 - **Family sharing.** Share any of your books with everyone on the server. They can read it and keep their own place, notes and shelves; only you can edit or remove it. The library can show everyone's books, only yours, or only shared ones.
 - **Two-factor sign-in and password reset.** Authenticator-app codes with a QR code, recovery codes, and password-reset emails when SMTP is configured.
 - **Backups and export.** Automatic daily database backups (keeps 14), "Back up now", and a one-click full backup zip with the database, every book and cover. Anyone can export their own library as a zip (books named "Author - Title", covers, library.json, notes in Markdown).
+- **Settings without the config file.** Server admin → Settings changes backups, the upload limit, space for narration audio, how many passages are voiced at once, and the mail server (with a test email). Changes apply right away and win over the config file.
+- **AI on your terms.** Server admin → Jobs & AI has a switch for each AI feature, hours when long AI jobs may run, a pause while someone listens with a Kokoro voice, and how sure Folio must be of a speaker before a line gets that character's voice. What a reader is waiting for always goes ahead, and *Run now* starts any waiting job early.
+- **Server health.** Server admin → Health & backups shows whether Kokoro, the AI models and backups are working, what uses the disk, and recent errors. It also restores a backup: one from the list, or a full backup zip from another server. The current database is saved first, so a restore can be undone.
+- **Activity log.** Sign-ins, failed tries and admin changes, kept for a year.
 - **Everyday tools.** Upload progress for big batches, bulk edits (select many books, then shelve, tag, mark finished or unread, share, or delete), and a duplicate finder that merges copies while keeping tags, shelves, progress and notes.
 - **Installable app with offline reading.** Install Folio from the browser on a phone or computer. Mark books "Available offline" and they open without a connection; progress made offline syncs when you're back.
 - **API ready for a mobile app.** Everything is a JSON endpoint, and `/api/auth/login` issues bearer tokens.
@@ -58,12 +62,12 @@ Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 ```bash
 dotnet run --project src/Folio.Web
 # then open the URL it prints, e.g. http://localhost:5203
-dotnet test   # 45 tests
+dotnet test
 ```
 
 ## Settings
 
-Set in `appsettings.json` or as environment variables (`Folio__DataPath` etc.).
+Set in `appsettings.json` or as environment variables (`Folio__DataPath` etc.). For most of these the admin page can change the value later, and what is saved there wins; `DataPath`, `Ai:ContextSize` and the search and name models are only set here.
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -84,7 +88,7 @@ Set in `appsettings.json` or as environment variables (`Folio__DataPath` etc.).
 | `Folio:Ai:SummarizeOnAdd` | `false` | Summarize every new book, not just the ones being read |
 | `Folio:Smtp:Host`, `Port`, `Username`, `Password`, `From` | empty | Mail server for password-reset emails. Without it, the admin resets passwords instead |
 
-`Folio:AllowRegistration` is only the starting value: the admin page can open or close sign-up at any time.
+`DataPath/keys` holds the keys that lock sign-in cookies and the saved mail password. Keep the folder when you move the server, or everyone signs in again and the mail password has to be entered again. It is not part of backups.
 
 ## API
 
@@ -92,7 +96,7 @@ All endpoints need a signed-in user: either the website cookie (writes also need
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /api/auth/register`, `/login`, `/refresh` (ASP.NET Core Identity) |
+| Auth | `POST /api/auth/register` (`?invite=` when sign-up is closed), `/login`, `/refresh` (ASP.NET Core Identity) |
 | Books | `GET /api/books?q=&tag=&status=&sort=&desc=`, `POST /api/books` (multipart `files`), `GET/PATCH/DELETE /api/books/{id}`, `GET /file`, `GET/PUT /cover`, `GET/PUT /progress`, `GET /pages`, `GET /pages/{n}` (comics), `GET /search?q=`, `POST /metadata` |
 | Shelves | `GET/POST /api/shelves`, `GET/PATCH/DELETE /api/shelves/{id}`, `PUT/DELETE /api/shelves/{id}/books/{bookId}`, `PUT /api/shelves/{id}/books` (order), `PUT /api/shelves/order` |
 | Notes | `GET/POST /api/books/{id}/annotations`, `PATCH/DELETE /api/annotations/{id}`, `GET /api/books/{id}/annotations.md`, `GET /api/annotations.md` |
@@ -101,10 +105,11 @@ All endpoints need a signed-in user: either the website cookie (writes also need
 | Character voices | `GET/PUT /api/books/{id}/cast` (your own settings for a book, as JSON), `GET/PUT /api/me/listen` (your listening defaults); admin `PUT /api/admin/tts` takes `hiddenVoices` |
 | Listening AI | `GET /api/books/{id}/listen-ai` (speakers, moods, character voices and name suggestions made so far, plus the job's progress), `POST` to start or continue it |
 | Story and glossary | `GET /api/books/{id}/story?href=` (summaries and glossary before that chapter; starts any missing ones in the background), `POST /api/books/{id}/whois` `{name, href, offset, quote}` → a job to watch at `/api/jobs/{id}` |
-| Jobs & AI | admin: `GET /api/admin/jobs`, `POST /api/admin/jobs/{pause,resume,index-all,summarize-all}`, `POST /api/admin/jobs/{id}/{cancel,rerun}`, `DELETE /api/admin/jobs/finished`, `GET/PUT /api/admin/ai`, `POST /api/admin/ai/{download,test}` |
+| Jobs & AI | admin: `GET /api/admin/jobs`, `POST /api/admin/jobs/{pause,resume,index-all,summarize-all}`, `POST /api/admin/jobs/{id}/{cancel,rerun,run-now}`, `DELETE /api/admin/jobs/finished`, `GET/PUT /api/admin/ai`, `POST /api/admin/ai/{download,test}` |
 | Recaps | `POST /api/books/{id}/recap` (`{href, offset, quote}` → a finished recap, or a job to watch), `GET /api/jobs/{id}`, `GET /api/ai` |
 | Narration | `GET /api/tts` (Kokoro status and voices), `POST /api/tts/speech` (`{text, voice}` → MP3), admin: `GET/PUT /api/admin/tts`, `POST /api/admin/tts/test`, `DELETE /api/admin/tts/cache` |
-| Admin | `GET/POST /api/admin/users`, `POST /users/{id}/reset-password`, `PUT /users/{id}/admin`, `PUT /users/{id}/lock`, `DELETE /users/{id}`, `GET/PUT /api/admin/settings`, `GET/POST /api/admin/backups`, `GET /api/admin/backup.zip` |
+| Admin | `GET/POST /api/admin/users`, `POST /users/{id}/reset-password`, `PUT /users/{id}/admin`, `PUT /users/{id}/lock`, `DELETE /users/{id}`, `PUT /users/{id}/storage`, `GET/POST /api/admin/invites`, `DELETE /api/admin/invites/{id}`, `GET /api/admin/activity?kind=&before=`, `GET/PUT /api/admin/settings`, `PUT /api/admin/settings/email`, `POST /api/admin/settings/email/test` |
+| Health and backups | admin: `GET /api/admin/health`, `DELETE /api/admin/health/problems`, `GET/POST /api/admin/backups`, `GET /api/admin/backup.zip`, `POST /api/admin/backups/{name}/restore`, `POST /api/admin/restore` (a backup file as the request body) |
 | Other | `GET /api/search?q=`, `GET /api/tags`, `GET /api/metadata/search?title=&author=&isbn=`, `GET /api/dictionary/{word}` |
 
 ## Project layout

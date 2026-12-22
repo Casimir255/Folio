@@ -26,10 +26,10 @@ public sealed class RecentProblems : ILoggerProvider
 
     private sealed class Logger(RecentProblems owner, string category) : ILogger
     {
-        // Folio's own warnings, and errors from anywhere. Without a mail server the email sender logs whole
+        // Errors from anywhere, and Folio's own warnings. Without a mail server the email sender's warnings hold whole
         // messages, reset links included, so those stay in the server log only.
-        public bool IsEnabled(LogLevel level) => category != typeof(EmailSender).FullName
-            && (level >= LogLevel.Error || level == LogLevel.Warning && category.StartsWith("Folio.", StringComparison.Ordinal)) && level != LogLevel.None;
+        public bool IsEnabled(LogLevel level) => level is LogLevel.Error or LogLevel.Critical
+            || level == LogLevel.Warning && category.StartsWith("Folio.", StringComparison.Ordinal) && category != typeof(EmailSender).FullName;
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 

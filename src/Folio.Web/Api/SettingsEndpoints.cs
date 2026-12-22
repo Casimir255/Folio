@@ -108,7 +108,7 @@ public static class SettingsEndpoints
         if (!MimeKit.MailboxAddress.TryParse(to ?? "", out _)) return Results.BadRequest(new { error = "Enter an email address to send it to." });
         try
         {
-            await email.SendEmailAsync(to!, "Folio test email", "<p>Email works on your Folio server. People can now reset their own passwords.</p>");
+            await email.DeliverAsync(to!, "Folio test email", "<p>Email works on your Folio server. People can now reset their own passwords.</p>");
             return Results.Ok(new { to });
         }
         catch (Exception e) when (e is MailKit.ProtocolException or MailKit.CommandException or MailKit.Security.AuthenticationException

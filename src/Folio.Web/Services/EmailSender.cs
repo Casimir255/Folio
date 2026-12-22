@@ -22,7 +22,15 @@ public class SmtpOptions
 public class EmailSender(IServiceScopeFactory scopes, ILogger<EmailSender> logger)
     : Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, IEmailSender<IdentityUser>
 {
+    /// <summary>Sends an account email. A mail server that fails is logged, so it can't break signing up or a password reset.</summary>
     public async Task SendEmailAsync(string email, string subject, string htmlMessage)
+    {
+        try { await DeliverAsync(email, subject, htmlMessage); }
+        catch (Exception e) { logger.LogError(e, "Couldn't send the email “{Subject}”", subject); }
+    }
+
+    /// <summary>Sends an email, or throws when the mail server doesn't take it.</summary>
+    public async Task DeliverAsync(string email, string subject, string htmlMessage)
     {
         SmtpOptions smtp;
         using (var scope = scopes.CreateScope()) smtp = await scope.ServiceProvider.GetRequiredService<ServerSettings>().SmtpAsync();
