@@ -18,6 +18,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<BookCast> BookCasts => Set<BookCast>();
     public DbSet<Job> Jobs => Set<Job>();
     public DbSet<ChapterSummary> ChapterSummaries => Set<ChapterSummary>();
+    public DbSet<BookInsight> BookInsights => Set<BookInsight>();
     public DbSet<DismissedDuplicate> DismissedDuplicates => Set<DismissedDuplicate>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -112,6 +113,15 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             x.HasKey(c => new { c.BookId, c.Ordinal });
             x.HasOne(c => c.Book).WithMany().HasForeignKey(c => c.BookId).OnDelete(DeleteBehavior.Cascade);
             x.Property(c => c.CreatedAt).HasConversion(Ticks);
+        });
+        builder.Entity<BookInsight>(x =>
+        {
+            x.HasKey(i => new { i.BookId, i.Kind, i.Key });
+            x.Property(i => i.Kind).HasMaxLength(40);
+            x.Property(i => i.Key).HasMaxLength(300);
+            x.Property(i => i.Model).HasMaxLength(200);
+            x.HasOne(i => i.Book).WithMany().HasForeignKey(i => i.BookId).OnDelete(DeleteBehavior.Cascade);
+            x.Property(i => i.CreatedAt).HasConversion(Ticks);
         });
         builder.Entity<BookCast>(x =>
         {

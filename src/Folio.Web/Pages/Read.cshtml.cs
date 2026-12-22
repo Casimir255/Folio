@@ -30,6 +30,7 @@ public class ReadModel(ApplicationDbContext db, AiSettings ai, JobQueue jobs) : 
 
         // Someone is reading this book: get its chapter summaries ready in the background, so a
         // "Previously on…" later is quick. Skipped when every part already has one.
+        // (The cut-off is a variable: SQLite stores these times as ticks, so EF can compare it but not compute it.)
         var dayAgo = DateTimeOffset.UtcNow.AddDays(-1);
         if (Format != BookFormat.Cbz && (await ai.GetAsync()).Enabled
             && !await db.ChapterSummaries.AnyAsync(s => s.BookId == id && s.CreatedAt > dayAgo)

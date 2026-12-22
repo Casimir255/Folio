@@ -150,7 +150,13 @@ public class NarrationTests
         Assert.Equal(["af_heart"], readerView.Voices.Select(v => v.Id));
         var refused = await admin.PostAsJsonAsync("/api/tts/speech", new { text = "Hello", voice = "bm_george" });
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        // A blend that sneaks in a turned-off voice is refused too; a blend of voices that are on is fine.
+        var sneaky = await admin.PostAsJsonAsync("/api/tts/speech", new { text = "Hello", voice = "af_heart(7)+bm_george(3)" });
+        Assert.Equal(HttpStatusCode.BadRequest, sneaky.StatusCode);
         Assert.Equal(0, kokoro.SpeechCalls);
+        (await admin.PostAsJsonAsync("/api/tts/speech", new { text = "Hello", voice = "af_heart(7)+af_heart(3)" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/tts/speech", new { text = "Hello", voice = "af_heart()+x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/tts/speech", new { text = "Hello", voice = "a+b+c+d+e" })).StatusCode);
 
         (await admin.PutAsJsonAsync("/api/admin/tts", new { hiddenVoices = Array.Empty<string>() })).EnsureSuccessStatusCode();
         Assert.Equal(3, (await admin.GetFromJsonAsync<NarrationStatus>("/api/tts", Json))!.Voices.Count);

@@ -547,3 +547,24 @@ a.shelf-name:hover { color: var(--accent); }
 .pill.job-done { background: #e6f4ea; color: #1e6b34; }
 .pill.job-failed { background: #fde8e6; color: #a2281d; }
 .pill.job-canceled { background: #f1efe9; color: #8a8278; }
+.book-voices .cast-pick { display: flex; gap: .3rem; align-items: center; min-width: 0; }
+.book-voices .cast-pick select { flex: 1 1 auto; min-width: 0; }
+.book-voices .cast-sample {
+    flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: transparent;
+    color: var(--accent); font-size: .7rem; cursor: pointer; padding: 0; line-height: 1;
+}
+.book-voices .cast-sample.busy { opacity: .5; }
+/* pronunciations and styled text, inside Character voices */
+.book-voices .cast-more { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .4rem; }
+.book-voices .cast-more > summary { cursor: pointer; font-weight: 600; font-size: .85rem; padding: .3rem 0; }
+.book-voices .pron-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: .3rem; align-items: center; padding: .2rem 0; }
+.book-voices .pron-row input, .book-voices .styled-group select {
+    min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: .8rem; padding: 0 .45rem;
+}
+.book-voices .styled-group { margin-top: .3rem; }
+.book-voices .styled-slider { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.book-voices .styled-slider input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.book-voices .styled-value { flex: none; width: 4.2rem; text-align: right; font-size: .75rem; font-variant-numeric: tabular-nums; opacity: .8; }
+.book-voices .cast-ai { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .2rem; }
+.book-voices .pron-suggest { margin: .3rem 0 .5rem; }
+.book-voices .pron-suggest .pron-row span { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }

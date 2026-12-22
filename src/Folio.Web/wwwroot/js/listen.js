@@ -81,13 +81,14 @@ window.FolioSpeechText = (() => {
     const kokoro = {
         cache: new Map(),            // "voice|text" -> Promise<object URL>
         ready: new Set(),            // keys whose audio has arrived
-        isReady(item, voice) { return this.ready.has(`${voice}|${item.text}`); },
+        isReady(item, voice) { return this.ready.has(`${voice}|${spoken(item, true)}`); },
         fetch(item, voice) {
-            const key = `${voice}|${item.text}`;
+            const text = spoken(item, true);
+            const key = `${voice}|${text}`;
             if (!this.cache.has(key)) {
                 const p = folio.api('/api/tts/speech', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ text: item.text, voice }),
+                    body: JSON.stringify({ text, voice }),
                 }).then(async res => {
                     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `The server answered ${res.status}.`);
                     const url = URL.createObjectURL(await res.blob());
@@ -126,7 +127,9 @@ window.FolioSpeechText = (() => {
                 audio.addEventListener('error', onError);
                 audio.addEventListener('timeupdate', onTime);
                 audio.src = url;
-                audio.playbackRate = prefs.speed;
+                const style = styleOf(item);
+                audio.playbackRate = FolioVoices.rateFor(prefs.speed, style);
+                FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
                 audio.play().catch(e => { if (e.name !== 'AbortError') onError(); });
             });
         },
@@ -134,7 +137,7 @@ window.FolioSpeechText = (() => {
         stop() { this.cancel?.(); },
         pause() { audio.pause(); },
         resume() { audio.play().catch(() => { }); return true; },
-        setSpeed(s) { audio.playbackRate = s; },
+        setSpeed(s) { audio.playbackRate = FolioVoices.rateFor(s, styleOf(items[index])); },
     };
 
     const synth = window.speechSynthesis;
@@ -144,7 +147,8 @@ window.FolioSpeechText = (() => {
             return new Promise((resolve, reject) => {
                 if (!synth) { reject(new Error('This browser has no built-in voices.')); return; }
                 // Some engines stop after about 15 seconds of one utterance, so speak short pieces.
-                const parts = FolioSpeechText.split(item.text, 160).map(p => p.text);
+                const parts = FolioSpeechText.split(spoken(item, false), 160).map(p => p.text);
+                const style = styleOf(item);
                 const voice = this.voices().find(v => v.voiceURI === voiceUri) ?? null;
                 let i = 0, stopped = false;
                 this.cancel = () => { stopped = true; synth.cancel(); resolve('stopped'); };
@@ -153,7 +157,8 @@ window.FolioSpeechText = (() => {
                     if (i >= parts.length) { this.cancel = null; resolve('ended'); return; }
                     const u = new SpeechSynthesisUtterance(parts[i]);
                     if (voice) { u.voice = voice; u.lang = voice.lang; }
-                    u.rate = Math.min(prefs.speed, 3);
+                    u.rate = Math.min(FolioVoices.rateFor(prefs.speed, style), 3);
+                    u.volume = Math.min(1, (style?.volume ?? 1) * FolioVoices.masterVolume());
                     u.onend = () => { i++; onProgress(i / parts.length); next(); };
                     u.onerror = e => {
                         if (stopped || e.error === 'interrupted' || e.error === 'canceled') return;
@@ -174,6 +179,8 @@ window.FolioSpeechText = (() => {
     };
 
     const engineFor = v => v?.startsWith('k:') ? kokoro : device;
+    // The words sent to the voice: the book's pronunciation list applied (IPA only for server voices).
+    const spoken = (item, serverVoice) => FolioVoices.pronounce(item.text, cast.pronounce, serverVoice);
     const voiceId = v => v?.slice(2) ?? null;
 
     // ---------- character voices ----------
@@ -183,20 +190,47 @@ window.FolioSpeechText = (() => {
     let castLoaded = null;
     let kokoroDown = false;        // the server voice failed: use the narrator's device voice for everyone
     function loadCast() {
-        castLoaded ??= FolioVoices.getCast(bookId).then(c => { cast = c; }).catch(() => { });
+        castLoaded ??= Promise.all([FolioVoices.getCast(bookId), FolioVoices.getAi(bookId).catch(() => null)])
+            .then(([c, ai]) => { cast = FolioVoices.attachAi(c, ai); resumeSpot = c.lastSpot ?? null; }).catch(() => { });
         return castLoaded;
+    }
+    // Where listening got to, so leaving the reader and coming back (on any device) picks up at the
+    // same sentence and opens on its page.
+    let resumeSpot = null;       // { location, quote } from the last visit
+    function rememberSpot(item) {
+        const location = item.startCfi ?? (item.page ? `page:${item.page}` : null);
+        if (!location) return;
+        FolioReader.remember?.(location);
+        cast.lastSpot = { location, quote: item.text.slice(0, 80), at: new Date().toISOString() };
+        saveCast();
     }
     function saveCast() { FolioVoices.saveCast(bookId, cast, () => FolioReader.toast("Character voices couldn't be saved.")); }
     const knownVoice = v => !!v && [...voiceSelect.options].some(o => o.value === v) && !(kokoroDown && v.startsWith('k:'));
 
     // Who says this passage: a name, '' for the narrator, or null when nobody knows.
+    // Order: the reader's own fix, then the rules (speech tags, beats, two-person turns), then the server AI's
+    // label for lines the rules couldn't place. A small model is right most of the time, the rules more often.
     function speakerOf(item) {
         if (item?.kind !== 'quote') return '';
         const fix = item.key != null ? cast.fixes[item.key] : undefined;
         if (fix !== undefined) return fix === '?' ? null : fix;
-        return item.speaker ?? null;
+        if (item.speaker) return item.speaker;
+        return (item.key != null ? cast._ai?.lines?.[item.key]?.[0] : null) ?? null;
     }
+    // Italic/bold settings first; otherwise the mood the AI heard in a line.
+    function styleOf(item) {
+        const styled = FolioVoices.styleFor(item);
+        if (styled) return styled;
+        if (item?.kind !== 'quote' || item.key == null) return null;
+        return FolioVoices.moodFor(cast._ai?.lines?.[item.key]?.[1]);
+    }
+    // The voice for a passage, with the styled-text blend for italics or bold.
     function voiceFor(item) {
+        const base = speakerVoice(item);
+        const style = styleOf(item);
+        return style ? FolioVoices.mixVoice(base, style, knownVoice) : base;
+    }
+    function speakerVoice(item) {
         if (!cast.enabled || item?.kind !== 'quote') return prefs.voice;
         const who = speakerOf(item);
         if (who === '') return prefs.voice;
@@ -258,7 +292,8 @@ window.FolioSpeechText = (() => {
     async function fetchServerVoices() {
         server = await FolioVoices.server();
         const d = await FolioVoices.getDefaults();
-        if (d.speed && SPEEDS.includes(String(d.speed))) { prefs.speed = Number(d.speed); speedSelect.value = String(prefs.speed); audio.playbackRate = prefs.speed; }
+        if (d.speed) { prefs.speed = clampSpeed(d.speed); showSpeed(); audio.playbackRate = prefs.speed; }
+        if (d.volume != null) { prefs.volume = Math.min(1, Math.max(0, Number(d.volume) || 0)); showVolume(); }
         await loadCast();
         await fillVoices();
     }
@@ -297,6 +332,7 @@ window.FolioSpeechText = (() => {
             }
             await ownMove(() => adapter.speech.show(item));
             if (token !== run) return;
+            rememberSpot(item);
             caption.textContent = item.text;
             showSpeaker(item);
             const voice = voiceFor(item), engine = engineFor(voice);
@@ -340,8 +376,19 @@ window.FolioSpeechText = (() => {
     }
 
     async function startFromPage() {
+        // Back where listening stopped last time: carry on from that sentence, not the top of the page.
+        const spot = resumeSpot;
+        resumeSpot = null;
+        if (spot?.location && isOnScreen(spot.location)) {
+            const there = await ownMove(() => adapter.speech.at(spot.location, MAX_LEN, spot.quote));
+            if (there.items.length) { items = there.items; index = there.index; return; }
+        }
         const here = await adapter.speech.fromHere(MAX_LEN);
         items = here.items; index = here.index;
+    }
+    function isOnScreen(location) {
+        if (location.startsWith('page:')) return adapter.speech.isVisible({ page: Number(location.slice(5)) });
+        return adapter.speech.isVisible({ startCfi: location, endCfi: location });
     }
 
     async function play() {
@@ -444,15 +491,90 @@ window.FolioSpeechText = (() => {
     $('listen-prev').addEventListener('click', () => skip(-1));
     $('listen-next').addEventListener('click', () => skip(1));
 
-    const SPEEDS = [...speedSelect.options].map(o => o.value);
-    speedSelect.value = String(prefs.speed);
-    if (speedSelect.value !== String(prefs.speed)) { prefs.speed = 1; speedSelect.value = '1'; }
-    speedSelect.addEventListener('change', () => {
-        prefs.speed = Number(speedSelect.value);
+    // Volume: 0 to 100%, saved with your defaults. Styled text and moods are louder or softer relative to it.
+    const volumeBtn = $('listen-volume'), volumePop = $('volume-pop'), volumeRange = $('listen-volume-range');
+    let unmuted = 1;
+    function showVolume() {
+        const v = prefs.volume ?? 1;
+        volumeRange.value = String(v);
+        $('listen-volume-label').textContent = `${Math.round(v * 100)}%`;
+        volumeBtn.textContent = v === 0 ? '🔇' : v < 0.5 ? '🔉' : '🔊';
+        volumeBtn.setAttribute('aria-label', `Volume ${Math.round(v * 100)}%`);
+        $('listen-mute').textContent = v === 0 ? 'Unmute' : 'Mute';
+    }
+    let volumeRestart;
+    async function setVolume(v) {
+        prefs.volume = Math.min(1, Math.max(0, Math.round(Number(v) * 100) / 100));
+        showVolume();
+        savePrefs();
+        await FolioVoices.setDefaults({ volume: prefs.volume });
+        const style = styleOf(items[index]);
+        FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
+        clearTimeout(volumeRestart);
+        if (playing && engineFor(currentVoice ?? prefs.voice) === device) volumeRestart = setTimeout(restartCurrent, 350);
+    }
+    prefs.volume ??= 1;
+    FolioVoices.getDefaults().then(d => { if (d.volume == null && prefs.volume !== 1) FolioVoices.setDefaults({ volume: prefs.volume }); });
+    showVolume();
+    volumeRange.addEventListener('input', () => setVolume(volumeRange.value));
+    $('listen-mute').addEventListener('click', e => {
+        e.stopPropagation();
+        if (prefs.volume > 0) { unmuted = prefs.volume; setVolume(0); } else setVolume(unmuted || 1);
+    });
+    volumeBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        volumePop.hidden = !volumePop.hidden;
+        volumeBtn.setAttribute('aria-expanded', String(!volumePop.hidden));
+        if (!volumePop.hidden) { speedPop.hidden = true; volumeRange.focus(); }
+    });
+    volumePop.addEventListener('click', e => e.stopPropagation());
+    document.addEventListener('click', () => { if (!volumePop.hidden) { volumePop.hidden = true; volumeBtn.setAttribute('aria-expanded', 'false'); } });
+
+    // Speed: 0.5× to 3× in 0.05× steps, with −/+ buttons and a slider.
+    const speedRange = $('listen-speed-range'), speedPop = $('speed-pop');
+    function clampSpeed(v) { const n = Math.round(Number(v) * 20) / 20; return Number.isFinite(n) ? Math.min(3, Math.max(0.5, n)) : 1; }
+    function showSpeed() {
+        const label = `${Number(prefs.speed.toFixed(2))}×`;
+        speedSelect.textContent = label;
+        speedSelect.setAttribute('aria-label', `Speed ${label}`);
+        speedRange.value = String(prefs.speed);
+        $('listen-slower').disabled = prefs.speed <= 0.5;
+        $('listen-faster').disabled = prefs.speed >= 3;
+    }
+    let speedRestart;
+    function setSpeed(v) {
+        const next = clampSpeed(v);
+        if (next === prefs.speed) { showSpeed(); return; }
+        prefs.speed = next;
+        showSpeed();
         savePrefs();
         FolioVoices.setDefaults({ speed: prefs.speed });
         kokoro.setSpeed(prefs.speed);
-        if (engineFor(currentVoice ?? prefs.voice) === device) restartCurrent();
+        // Device voices can't change speed mid-sentence: restart the passage once the slider settles.
+        clearTimeout(speedRestart);
+        if (engineFor(currentVoice ?? prefs.voice) === device) speedRestart = setTimeout(restartCurrent, 350);
+    }
+    prefs.speed = clampSpeed(prefs.speed);
+    showSpeed();
+    $('listen-slower').addEventListener('click', () => setSpeed(prefs.speed - 0.05));
+    $('listen-faster').addEventListener('click', () => setSpeed(prefs.speed + 0.05));
+    speedRange.addEventListener('input', () => setSpeed(speedRange.value));
+    speedSelect.addEventListener('click', e => {
+        e.stopPropagation();
+        speedPop.hidden = !speedPop.hidden;
+        speedSelect.setAttribute('aria-expanded', String(!speedPop.hidden));
+        if (!speedPop.hidden) speedRange.focus();
+    });
+    speedPop.addEventListener('click', e => {
+        e.stopPropagation();
+        const b = e.target.closest('[data-speed]');
+        if (b) setSpeed(b.dataset.speed);
+    });
+    document.addEventListener('click', () => { if (!speedPop.hidden) { speedPop.hidden = true; speedSelect.setAttribute('aria-expanded', 'false'); } });
+    document.addEventListener('keydown', e => {
+        if (bar.hidden || e.target.closest?.('input, textarea, select')) return;
+        if (e.key === '[') setSpeed(prefs.speed - 0.05);
+        else if (e.key === ']') setSpeed(prefs.speed + 0.05);
     });
     voiceSelect.addEventListener('change', () => {
         prefs.voice = voiceSelect.value;
@@ -504,6 +626,7 @@ window.FolioSpeechText = (() => {
         setLoading(true);
         setMedia();
         await loadCast();
+        resumeSpot = null;
         const here = await ownMove(() => adapter.speech.at(target.location, MAX_LEN, target.quote));
         items = here.items; index = here.index;
         loop(run);
@@ -584,7 +707,7 @@ window.FolioSpeechText = (() => {
     function renderCast() {
         if (!castBody) return;
         editorHandle = FolioVoices.editor(castBody, {
-            cast, list: voiceList, serverDefault: server.defaultVoice, lang: bookLang(),
+            cast, bookId, list: voiceList, serverDefault: server.defaultVoice, lang: bookLang(),
             save: saveCast, toast: FolioReader.toast,
             scan: adapter?.speech.scanSpeakers ? f => adapter.speech.scanSpeakers(f) : null,
             changed(what) {
@@ -603,5 +726,5 @@ window.FolioSpeechText = (() => {
     });
 
     // Used by the readers (tap to listen) and by tests.
-    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, currentVoice, loading: playBtn.classList.contains('loading'), kind: items[index]?.kind ?? null, speaker: items[index] ? speakerOf(items[index]) : null, cast, rate: audio.playbackRate, item: items[index]?.text ?? null }) };
+    window.folioListen = { isOpen: () => !bar.hidden, startAt, state: () => ({ playing, index, count: items.length, voice: prefs.voice, currentVoice, loading: playBtn.classList.contains('loading'), kind: items[index]?.kind ?? null, style: items[index]?.style ?? null, speaker: items[index] ? speakerOf(items[index]) : null, cast, rate: audio.playbackRate, volume: audio.volume, item: items[index]?.text ?? null }) };
 })();

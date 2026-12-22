@@ -129,6 +129,34 @@ public class EpubHandler : IFormatHandler
         }
     }
 
+    private static readonly System.Text.RegularExpressions.Regex BlockEnd = new(
+        @"</(?:p|div|h[1-6]|li|blockquote|dd|dt|tr|section|aside)\s*>|<br\s*/?>|<hr[^>]*>",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    /// <summary>Each chapter file's paragraphs as plain text, in reading order (for the listening AI).</summary>
+    public static async IAsyncEnumerable<(string Href, string Chapter, List<string> Paragraphs)> ReadParagraphsAsync(string path)
+    {
+        using var book = await OpenAsync(path);
+        var titles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var nav in Flatten(book.GetNavigation() ?? []))
+                if (nav.Link?.ContentFilePath is { } file && !titles.ContainsKey(file)) titles[file] = nav.Title;
+        }
+        catch { }
+        var n = 0;
+        foreach (var item in book.GetReadingOrder())
+        {
+            n++;
+            string html;
+            try { html = await item.ReadContentAsync(); } catch { continue; }
+            var body = html.IndexOf("<body", StringComparison.OrdinalIgnoreCase) is var at and >= 0 ? html[at..] : html;
+            var paras = BlockEnd.Split(body).Select(Text.StripTags).Where(t => !string.IsNullOrWhiteSpace(t)).Select(t => t!).ToList();
+            if (paras.Count == 0) continue;
+            yield return (item.Key, titles.GetValueOrDefault(item.FilePath) ?? $"Section {n}", paras);
+        }
+    }
+
     private static IEnumerable<EpubNavigationItemRef> Flatten(IEnumerable<EpubNavigationItemRef> items) =>
         items.SelectMany(i => new[] { i }.Concat(Flatten(i.NestedItems)));
 }

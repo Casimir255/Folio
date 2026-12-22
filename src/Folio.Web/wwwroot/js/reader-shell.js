@@ -315,6 +315,7 @@ window.FolioReader = (() => {
                 <span class="sep"></span>
                 <button data-act="note">Note</button>
                 ${word ? '<button data-act="define">Define</button>' : ''}
+                ${window.folioStory?.canAsk(sel.quote) ? '<button data-act="whois" title="Who or what is this, from what you\'ve read so far">Who\'s this?</button>' : ''}
                 <button data-act="copy">Copy</button>
                 ${adapter.speech ? '<button data-act="listen" title="Read aloud from here">🎧 Listen</button>' : ''}
             </div>
@@ -397,6 +398,8 @@ window.FolioReader = (() => {
             });
         } else if (b.dataset.act === 'define') {
             define(p.quote.trim(), pop._rect);
+        } else if (b.dataset.act === 'whois') {
+            window.folioStory.whoIs(p.quote, pop.querySelector('.pop-extra'), () => place(pop._rect));
         } else if (b.dataset.act === 'copy') {
             const text = p.annotation?.quote ?? p.quote;
             try { await navigator.clipboard.writeText(text); toast('Copied'); } catch { toast('Could not copy'); }
@@ -483,6 +486,13 @@ window.FolioReader = (() => {
         start, scrubberReady, settings, esc, toast, ready,
         /** Reading progress as it was when the book was opened (before this visit moved it). */
         savedAtOpen: () => savedAtOpen,
+        /** Saves a more exact place than the top of the page, e.g. the sentence being read aloud. */
+        remember(location) {
+            if (!location) return;
+            current.location = location;
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveProgress, 1500);
+        },
         onRelocated: fn => relocateListeners.push(fn),
         closePanels,
     };
