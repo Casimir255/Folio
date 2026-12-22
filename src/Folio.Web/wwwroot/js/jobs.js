@@ -73,6 +73,8 @@
         $('ai-enabled').checked = s.enabled;
         if (document.activeElement !== $('ai-url')) $('ai-url').value = s.modelUrl;
         if (document.activeElement !== $('ai-gpu')) $('ai-gpu').value = s.gpuLayers;
+        if (document.activeElement !== $('ai-threads')) $('ai-threads').value = s.threads;
+        $('ai-threads-help').textContent = `0 lets Folio choose. This server has ${s.processors}.`;
         $('ai-onadd').checked = s.summarizeOnAdd;
         const d = s.download;
         let text;
@@ -95,7 +97,7 @@
     }
     $('ai-enabled').addEventListener('change', () => saveAi({ enabled: $('ai-enabled').checked }));
     $('ai-onadd').addEventListener('change', () => saveAi({ summarizeOnAdd: $('ai-onadd').checked }));
-    $('ai-form').addEventListener('submit', e => { e.preventDefault(); saveAi({ modelUrl: $('ai-url').value.trim(), gpuLayers: Number($('ai-gpu').value || 0) }); });
+    $('ai-form').addEventListener('submit', e => { e.preventDefault(); saveAi({ modelUrl: $('ai-url').value.trim(), gpuLayers: Number($('ai-gpu').value || 0), threads: Number($('ai-threads').value || 0) }); });
     $('ai-download').addEventListener('click', async () => { await post('/api/admin/ai/download'); loadAi(); loadJobs(); });
     $('ai-summarize-all').addEventListener('click', async () => { await post('/api/admin/jobs/summarize-all'); loadJobs(); });
     $('ai-reset-speakers').addEventListener('click', () => { $('ai-reset-speakers-confirm').hidden = false; });

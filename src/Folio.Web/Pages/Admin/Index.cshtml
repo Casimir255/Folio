@@ -6,10 +6,7 @@
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
 
-<div class="library-toolbar">
-    <h1 class="h3 m-0">Server admin</h1>
-    <a class="btn btn-light btn-sm ms-auto" href="/admin/jobs">Background jobs &amp; AI →</a>
-</div>
+<partial name="_AdminNav" model='"people"' />
 
 <section class="admin-card">
     <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -61,46 +58,6 @@
 </section>
 
 <section class="admin-card">
-    <h2 class="h5">Password resets</h2>
-    @if (Model.EmailConfigured)
-    {
-        <p class="mb-0">Email is set up, so people can reset their own password from the sign-in page.</p>
-    }
-    else
-    {
-        <p class="mb-1">Email isn't set up, so people can't reset their own password by email. Use <strong>Reset password</strong> above to give someone a temporary password.</p>
-        <p class="small text-muted mb-0">To turn on reset emails, set <code>Folio__Smtp__Host</code>, <code>Folio__Smtp__Port</code>, <code>Folio__Smtp__Username</code>, <code>Folio__Smtp__Password</code> and <code>Folio__Smtp__From</code> in docker-compose.yml.</p>
-    }
-</section>
-
-<section class="admin-card" id="tts-card">
-    <h2 class="h5">Narration (listen mode)</h2>
-    <p class="small text-muted">Folio reads books aloud with voices built into each reader's device. For natural AI voices, run a
-        <a href="https://github.com/remsky/Kokoro-FastAPI" target="_blank" rel="noopener">Kokoro-FastAPI</a> server (it's in docker-compose.yml) and enter its address here.</p>
-    <form id="tts-form" class="tts-form">
-        <label class="form-label small m-0" for="tts-url">Kokoro address</label>
-        <div class="d-flex gap-2 flex-wrap">
-            <input class="form-control form-control-sm" id="tts-url" name="kokoroUrl" placeholder="http://kokoro:8880 (empty: device voices only)" style="max-width:340px" />
-            <button class="btn btn-sm btn-primary">Save and test</button>
-        </div>
-        <label class="form-label small mt-2 mb-0" for="tts-voice">Default voice</label>
-        <div class="d-flex gap-2 flex-wrap align-items-center">
-            <select class="form-select form-select-sm" id="tts-voice" name="defaultVoice" style="max-width:340px" disabled><option>Connect Kokoro to see its voices</option></select>
-            <button type="button" class="btn btn-sm btn-light" id="tts-sample" disabled>▶ Hear it</button>
-        </div>
-        <p class="small mt-2 mb-0" id="tts-state" role="status"></p>
-        <details class="tts-voices mt-2" id="tts-voices" hidden>
-            <summary class="small">Voices readers can use <span id="tts-voices-count" class="text-muted"></span></summary>
-            <p class="small text-muted mb-1 mt-2">Untick a voice to hide it from every voice menu and from automatic character voices.</p>
-            <div class="d-flex gap-2 flex-wrap mb-2" id="tts-voices-quick"></div>
-            <div id="tts-voices-list" class="tts-voices-list"></div>
-        </details>
-        <p class="small text-muted mb-0">Generated audio is saved so each passage is only made once. <span id="tts-cache"></span>
-            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="tts-clear">Clear saved audio</button></p>
-    </form>
-</section>
-
-<section class="admin-card">
     <div class="d-flex align-items-center gap-2 flex-wrap">
         <h2 class="h5 m-0">Backups</h2>
         <button class="btn btn-light btn-sm ms-auto" id="backup-now">Back up database now</button>
@@ -108,6 +65,7 @@
     </div>
     <p class="small text-muted mt-2">
         @(Model.BackupHours > 0 ? $"The database is backed up automatically every {Model.BackupHours} hours into the backups folder." : "Automatic backups are off.")
+        <a href="/admin/settings#backups">Change how often</a>.
         The full backup is one zip with the database, every book file and every cover. Keep a copy somewhere other than this server.
     </p>
     @if (Model.Backups.Count == 0)

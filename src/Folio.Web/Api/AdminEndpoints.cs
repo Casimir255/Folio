@@ -3,7 +3,6 @@ using Folio.Web.Data;
 using Folio.Web.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Api;
 
@@ -25,13 +24,6 @@ public static class AdminEndpoints
         api.MapPut("/users/{id}/admin", SetAdminAsync);
         api.MapPut("/users/{id}/lock", SetLockAsync);
         api.MapDelete("/users/{id}", DeleteUserAsync);
-        api.MapGet("/settings", async (ServerSettings settings, IOptions<FolioOptions> options) =>
-            Results.Ok(new { allowRegistration = await settings.AllowRegistrationAsync(), emailConfigured = options.Value.Smtp.Configured }));
-        api.MapPut("/settings", async (SettingsInput body, ServerSettings settings) =>
-        {
-            if (body.AllowRegistration is { } allow) await settings.SetAllowRegistrationAsync(allow);
-            return Results.NoContent();
-        });
         api.MapGet("/backups", (BackupService backups) => Results.Ok(backups.List()));
         api.MapPost("/backups", async (BackupService backups) => Results.Ok(await backups.CreateAsync()));
         api.MapGet("/backups/{name}", (string name, BackupService backups) =>
@@ -40,7 +32,6 @@ public static class AdminEndpoints
             Results.File(await backups.FullArchiveAsync(), "application/zip", $"folio-full-backup-{DateTime.UtcNow:yyyy-MM-dd}.zip"));
     }
 
-    public record SettingsInput(bool? AllowRegistration);
     public record AdminFlag(bool IsAdmin);
     public record LockFlag(bool Locked);
 

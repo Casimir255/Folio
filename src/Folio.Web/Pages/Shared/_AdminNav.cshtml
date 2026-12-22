@@ -1,0 +1,18 @@
+@model string
+@{
+    (string Key, string Text, string Href)[] tabs =
+    [
+        ("people", "People", "/admin"),
+        ("settings", "Settings", "/admin/settings"),
+        ("jobs", "Jobs & AI", "/admin/jobs"),
+    ];
+}
+<div class="library-toolbar">
+    <h1 class="h3 m-0">Server admin</h1>
+    <nav class="admin-tabs" aria-label="Server admin">
+        @foreach (var t in tabs)
+        {
+            <a href="@t.Href" class="@(t.Key == Model ? "active" : "")" aria-current="@(t.Key == Model ? "page" : null)">@t.Text</a>
+        }
+    </nav>
+</div>

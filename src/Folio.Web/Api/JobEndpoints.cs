@@ -112,10 +112,12 @@ public static class JobEndpoints
             if (body.ModelUrl is { Length: > 0 } url && !AiSettings.ValidUrl(url))
                 return Results.BadRequest(new { error = "The model address must be an https link to a .gguf file." });
             if (body.GpuLayers is < 0 or > 999) return Results.BadRequest(new { error = "GPU layers must be between 0 and 999." });
+            if (body.Threads is { } threads && !NumberSetting.AiThreads.Allows(threads)) return Results.BadRequest(new { error = "Processor threads must be between 0 and 256." });
             var before = await ai.GetAsync();
             if (body.Enabled is { } e) await settings.SetAsync(AiSettings.EnabledKey, e ? "true" : "false");
             if (body.ModelUrl is not null) await settings.SetAsync(AiSettings.ModelUrlKey, body.ModelUrl.Length == 0 ? null : body.ModelUrl.Trim());
             if (body.GpuLayers is { } g) await settings.SetAsync(AiSettings.GpuLayersKey, g.ToString());
+            if (body.Threads is { } t) await settings.SetNumberAsync(NumberSetting.AiThreads, t);
             if (body.SummarizeOnAdd is { } a) await settings.SetAsync(AiSettings.SummarizeOnAddKey, a ? "true" : "false");
             var after = await ai.GetAsync();
             if (generator is LlamaTextGenerator llama && (!after.Enabled || after.ModelPath != before.ModelPath || after.GpuLayers != before.GpuLayers))
@@ -365,7 +367,7 @@ public static class JobEndpoints
     private static readonly string[] SpeakerKinds =
         [ListenAiService.SpeakersKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
 
-    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd);
+    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd, int? Threads = null);
 
     private static async Task<object> AiStatusAsync(AiSettings ai, ApplicationDbContext db)
     {
@@ -378,7 +380,7 @@ public static class JobEndpoints
         var books = await db.ChapterSummaries.Select(s => s.BookId).Distinct().CountAsync();
         return new
         {
-            enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, summarizeOnAdd = c.SummarizeOnAdd,
+            enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, threads = c.Threads, processors = Environment.ProcessorCount, summarizeOnAdd = c.SummarizeOnAdd,
             downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
             download = download is null ? null : ToDto(download, null),
             summaries, summarizedBooks = books,

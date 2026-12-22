@@ -71,7 +71,7 @@ public class NarrationService(
     public const string HiddenVoicesKey = "Tts.HiddenVoices";
     public const int MaxTextLength = 2000;
 
-    private static SemaphoreSlim? _gate;
+    private static readonly WorkGate Gate = new();
     private static readonly ConcurrentDictionary<string, Lazy<Task<string>>> InFlight = new();
     private static int _writes;
 
@@ -140,15 +140,17 @@ public class NarrationService(
         }
 
         // Two readers asking for the same paragraph share one Kokoro request.
-        var job = InFlight.GetOrAdd(path, _ => new Lazy<Task<string>>(() => GenerateAsync(url, text, voice, path)));
+        // The limits are read here because the clip can outlive the request (and its database connection).
+        var atOnce = await settings.NumberAsync(NumberSetting.TtsConcurrent);
+        var cacheMb = await settings.NumberAsync(NumberSetting.TtsCacheMb);
+        var job = InFlight.GetOrAdd(path, _ => new Lazy<Task<string>>(() => GenerateAsync(url, text, voice, path, atOnce, cacheMb)));
         try { return await job.Value.WaitAsync(ct); }
         finally { if (job.Value.IsCompleted) InFlight.TryRemove(path, out _); }
     }
 
-    private async Task<string> GenerateAsync(Uri url, string text, string voice, string path)
+    private async Task<string> GenerateAsync(Uri url, string text, string voice, string path, int atOnce, int cacheMb)
     {
-        var gate = LazyInitializer.EnsureInitialized(ref _gate, () => new SemaphoreSlim(Math.Max(1, Options.Tts.MaxConcurrent)));
-        await gate.WaitAsync();
+        await Gate.EnterAsync(atOnce);
         try
         {
             if (File.Exists(path)) return path;
@@ -158,21 +160,21 @@ public class NarrationService(
             var temp = path + ".tmp";
             await File.WriteAllBytesAsync(temp, audio);
             File.Move(temp, path, overwrite: true);
-            if (Interlocked.Increment(ref _writes) % 50 == 0) _ = Task.Run(Prune);
+            if (Interlocked.Increment(ref _writes) % 50 == 0) _ = Task.Run(() => Prune(cacheMb));
             return path;
         }
-        finally { gate.Release(); }
+        finally { Gate.Exit(); }
     }
 
     /// <summary>Removes the least recently played audio once the cache is over its size.</summary>
-    public void Prune()
+    public void Prune(int limitMb)
     {
         try
         {
             var dir = new DirectoryInfo(CacheDir);
             if (!dir.Exists) return;
             var files = dir.EnumerateFiles("*.mp3", SearchOption.AllDirectories).OrderByDescending(f => f.LastWriteTimeUtc).ToList();
-            long limit = Math.Max(16, Options.Tts.CacheMb) * 1024L * 1024L, total = 0;
+            long limit = limitMb * 1024L * 1024L, total = 0;
             foreach (var f in files)
             {
                 total += f.Length;

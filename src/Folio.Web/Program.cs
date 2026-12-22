@@ -1,6 +1,7 @@
 using Folio.Web.Api;
 using Folio.Web.Data;
 using Folio.Web.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -19,6 +20,9 @@ builder.Services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(connectionS
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+// Sign-in cookies and the saved mail password are locked with these keys. Kept with the data, so replacing the
+// container doesn't sign everyone out or lose the password.
+builder.Services.AddDataProtection().PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(dataPath, "keys")));
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
 builder.Services.AddScoped<ServerSettings>();

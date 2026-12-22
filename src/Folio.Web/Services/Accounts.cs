@@ -1,5 +1,4 @@
 using Folio.Web.Data;
-using Folio.Web.Domain;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -24,34 +23,6 @@ public class FolioUserManager(
         if (result.Succeeded && (await GetUsersInRoleAsync(Roles.Admin)).Count == 0)
             await AddToRoleAsync(user, Roles.Admin);
         return result;
-    }
-}
-
-/// <summary>Server-wide settings stored in the database, falling back to appsettings.</summary>
-public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> options)
-{
-    public const string AllowRegistrationKey = "AllowRegistration";
-
-    public async Task<bool> AllowRegistrationAsync()
-    {
-        var value = await db.AppSettings.Where(s => s.Key == AllowRegistrationKey).Select(s => s.Value).FirstOrDefaultAsync();
-        return value is null ? options.Value.AllowRegistration : value == "true";
-    }
-
-    public Task SetAllowRegistrationAsync(bool allow) => SetAsync(AllowRegistrationKey, allow ? "true" : "false");
-
-    /// <summary>A setting saved from the admin page, or null when it was never set there.</summary>
-    public Task<string?> GetAsync(string key) =>
-        db.AppSettings.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync();
-
-    /// <summary>Saves a setting; null removes it so the appsettings value applies again.</summary>
-    public async Task SetAsync(string key, string? value)
-    {
-        var setting = await db.AppSettings.FindAsync(key);
-        if (value is null) { if (setting is not null) db.AppSettings.Remove(setting); }
-        else if (setting is null) db.AppSettings.Add(new AppSetting { Key = key, Value = value });
-        else setting.Value = value;
-        await db.SaveChangesAsync();
     }
 }
 

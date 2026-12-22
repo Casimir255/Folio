@@ -2,7 +2,6 @@ using System.Security.Cryptography;
 using Folio.Web.Data;
 using Folio.Web.Domain;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
 
@@ -16,7 +15,7 @@ public class BookImportService(
     BookStorage storage,
     FormatRegistry formats,
     JobQueue jobs,
-    IOptions<FolioOptions> options,
+    ServerSettings settings,
     ILogger<BookImportService> logger)
 {
     public async Task<ImportResult> ImportAsync(string userId, Stream content, string fileName, CancellationToken ct = default)
@@ -26,7 +25,8 @@ public class BookImportService(
         if (handler is null)
             return new(fileName, ImportStatus.Rejected, Error: $"Unsupported file type. Folio reads {formats.SupportedList}.");
 
-        var maxBytes = (long)options.Value.MaxUploadMb * 1024 * 1024;
+        var maxMb = await settings.NumberAsync(NumberSetting.MaxUploadMb);
+        var maxBytes = maxMb * 1024L * 1024L;
         var temp = Path.Combine(Path.GetTempPath(), $"folio-{Guid.NewGuid():N}.tmp");
         try
         {
@@ -42,7 +42,7 @@ public class BookImportService(
                 {
                     size += read;
                     if (size > maxBytes)
-                        return new(fileName, ImportStatus.Rejected, Error: $"File is larger than {options.Value.MaxUploadMb} MB.");
+                        return new(fileName, ImportStatus.Rejected, Error: $"File is larger than {maxMb} MB.");
                     sha.AppendData(buffer, 0, read);
                     await file.WriteAsync(buffer.AsMemory(0, read), ct);
                 }

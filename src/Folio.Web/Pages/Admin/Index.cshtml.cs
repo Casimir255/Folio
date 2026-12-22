@@ -1,17 +1,15 @@
 using Folio.Web.Api;
 using Folio.Web.Services;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Pages.Admin;
 
-public class IndexModel(AdminService admin, ServerSettings settings, BackupService backups, IOptions<FolioOptions> options) : PageModel
+public class IndexModel(AdminService admin, ServerSettings settings, BackupService backups) : PageModel
 {
     public List<AdminUserDto> Users { get; private set; } = [];
     public bool AllowRegistration { get; private set; }
-    public bool EmailConfigured => options.Value.Smtp.Configured;
     public List<BackupInfo> Backups { get; private set; } = [];
-    public int BackupHours => options.Value.Backups.IntervalHours;
+    public int BackupHours { get; private set; }
     public string MeId => User.UserId();
 
     public async Task OnGetAsync()
@@ -19,6 +17,7 @@ public class IndexModel(AdminService admin, ServerSettings settings, BackupServi
         Users = await admin.UsersAsync();
         AllowRegistration = await settings.AllowRegistrationAsync();
         Backups = backups.List();
+        BackupHours = await settings.NumberAsync(NumberSetting.BackupHours);
     }
 
     public static string Size(long bytes) => bytes switch

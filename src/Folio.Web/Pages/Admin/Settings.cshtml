@@ -1,0 +1,89 @@
+@page
+@{
+    ViewData["Title"] = "Server settings";
+    ViewData["Nav"] = "admin";
+}
+
+<partial name="_AdminNav" model='"settings"' />
+<p class="small text-muted">Changes here are saved as you make them and take effect right away. They win over docker-compose.yml and appsettings.json.</p>
+
+<section class="admin-card" id="tts-card">
+    <h2 class="h5">Narration (listen mode)</h2>
+    <p class="small text-muted">Folio reads books aloud with voices built into each reader's device. For natural AI voices, run a
+        <a href="https://github.com/remsky/Kokoro-FastAPI" target="_blank" rel="noopener">Kokoro-FastAPI</a> server (it's in docker-compose.yml) and enter its address here.</p>
+    <form id="tts-form" class="tts-form">
+        <label class="form-label small m-0" for="tts-url">Kokoro address</label>
+        <div class="d-flex gap-2 flex-wrap">
+            <input class="form-control form-control-sm" id="tts-url" name="kokoroUrl" placeholder="http://kokoro:8880 (empty: device voices only)" style="max-width:340px" />
+            <button class="btn btn-sm btn-primary">Save and test</button>
+        </div>
+        <label class="form-label small mt-2 mb-0" for="tts-voice">Default voice</label>
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            <select class="form-select form-select-sm" id="tts-voice" name="defaultVoice" style="max-width:340px" disabled><option>Connect Kokoro to see its voices</option></select>
+            <button type="button" class="btn btn-sm btn-light" id="tts-sample" disabled>▶ Hear it</button>
+        </div>
+        <p class="small mt-2 mb-0" id="tts-state" role="status"></p>
+        <details class="tts-voices mt-2" id="tts-voices" hidden>
+            <summary class="small">Voices readers can use <span id="tts-voices-count" class="text-muted"></span></summary>
+            <p class="small text-muted mb-1 mt-2">Untick a voice to hide it from every voice menu and from automatic character voices.</p>
+            <div class="d-flex gap-2 flex-wrap mb-2" id="tts-voices-quick"></div>
+            <div id="tts-voices-list" class="tts-voices-list"></div>
+        </details>
+        <div class="setting-row mt-3">
+            <label for="set-tts-cache">Space for saved audio</label>
+            <span class="setting-input"><input class="form-control form-control-sm" id="set-tts-cache" type="number" min="16" max="1048576" data-setting="ttsCacheMb" /> MB</span>
+            <span class="setting-help">When it fills up, the audio played longest ago is removed first.</span>
+        </div>
+        <div class="setting-row">
+            <label for="set-tts-concurrent">Passages voiced at once</label>
+            <span class="setting-input"><input class="form-control form-control-sm" id="set-tts-concurrent" type="number" min="1" max="16" data-setting="ttsConcurrent" /></span>
+            <span class="setting-help">More keeps up better when several people listen, but works the server harder.</span>
+        </div>
+        <p class="small text-muted mb-0">Generated audio is saved so each passage is only made once. <span id="tts-cache"></span>
+            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="tts-clear">Clear saved audio</button></p>
+    </form>
+</section>
+
+<section class="admin-card" id="backups">
+    <h2 class="h5">Backups</h2>
+    <div class="setting-row">
+        <label for="set-backup-hours">Back up the database every</label>
+        <span class="setting-input"><input class="form-control form-control-sm" id="set-backup-hours" type="number" min="0" max="2160" data-setting="backupHours" /> hours</span>
+        <span class="setting-help">0 turns automatic backups off.</span>
+    </div>
+    <div class="setting-row">
+        <label for="set-backup-keep">Backups to keep</label>
+        <span class="setting-input"><input class="form-control form-control-sm" id="set-backup-keep" type="number" min="1" max="365" data-setting="backupKeep" /></span>
+        <span class="setting-help">Older ones are deleted when the next backup is made.</span>
+    </div>
+</section>
+
+<section class="admin-card" id="uploads">
+    <h2 class="h5">Uploads</h2>
+    <div class="setting-row">
+        <label for="set-upload">Largest book file</label>
+        <span class="setting-input"><input class="form-control form-control-sm" id="set-upload" type="number" min="1" max="4096" data-setting="maxUploadMb" /> MB</span>
+        <span class="setting-help">Comics and scanned PDFs can be big. If Folio is behind a proxy, it may have its own limit.</span>
+    </div>
+</section>
+
+<section class="admin-card" id="email">
+    <h2 class="h5">Email</h2>
+    <p class="small text-muted">With a mail server, people can reset their own password from the sign-in page. Without one, you give them a temporary password under People.</p>
+    <form id="email-form" class="email-form" autocomplete="off">
+        <label>Mail server<input class="form-control form-control-sm" name="host" placeholder="smtp.example.com (empty: no email)" maxlength="255" /></label>
+        <label>Port<input class="form-control form-control-sm" name="port" type="number" min="1" max="65535" value="587" /></label>
+        <label>User name<input class="form-control form-control-sm" name="username" autocomplete="off" /></label>
+        <label>Password<input class="form-control form-control-sm" name="password" type="password" autocomplete="new-password" /></label>
+        <label class="email-from">Emails come from<input class="form-control form-control-sm" name="from" placeholder="Folio &lt;folio@example.com&gt;" /></label>
+        <div class="email-actions">
+            <button class="btn btn-sm btn-primary">Save</button>
+            <button type="button" class="btn btn-sm btn-light" id="email-test">Send me a test email</button>
+        </div>
+    </form>
+    <p class="small mt-2 mb-0" id="email-state" role="status"></p>
+</section>
+
+@section Scripts {
+    <script src="~/js/admin-settings.js" asp-append-version="true"></script>
+}

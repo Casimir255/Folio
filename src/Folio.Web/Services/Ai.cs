@@ -31,7 +31,7 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
         var gpu = int.TryParse(await settings.GetAsync(GpuLayersKey), out var g) ? g : o.GpuLayers;
         var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
         var embed = await settings.GetAsync(EmbedModelUrlKey) ?? o.EmbedModelUrl;
-        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed));
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, await settings.NumberAsync(NumberSetting.AiThreads), onAdd, embed, ModelPathFor(embed));
     }
 
     public string ModelPathFor(string url)

@@ -4,10 +4,7 @@
     ViewData["Nav"] = "admin";
 }
 
-<div class="library-toolbar">
-    <h1 class="h3 m-0">Background jobs &amp; AI</h1>
-    <a class="btn btn-light btn-sm ms-auto" href="/admin">← Server admin</a>
-</div>
+<partial name="_AdminNav" model='"jobs"' />
 
 <section class="admin-card" id="ai-card">
     <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -23,6 +20,8 @@
         </div>
         <div class="d-flex gap-3 flex-wrap mt-2 small align-items-center">
             <label>GPU layers <input class="form-control form-control-sm d-inline-block" id="ai-gpu" type="number" min="0" max="999" style="width:5.5rem" /></label>
+            <label>Processor threads <input class="form-control form-control-sm d-inline-block" id="ai-threads" type="number" min="0" max="256" style="width:5.5rem" /></label>
+            <span class="text-muted" id="ai-threads-help"></span>
             <label class="form-check m-0"><input class="form-check-input" type="checkbox" id="ai-onadd" /> <span class="form-check-label">Summarize every new book right away (otherwise only books people are reading)</span></label>
         </div>
         <p class="small mt-2 mb-0" id="ai-state" role="status"></p>

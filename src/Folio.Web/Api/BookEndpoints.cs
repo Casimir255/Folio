@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http.Features;
 using System.IO.Compression;
 using System.Security.Claims;
 using Folio.Web.Data;
@@ -58,12 +59,15 @@ public static class BookEndpoints
         string? q, string? tag, ReadStatus? status, LibrarySort? sort, bool? desc, bool? mine) =>
         Results.Ok(await library.ListAsync(user.UserId(), q, tag, status, sort ?? LibrarySort.Added, desc ?? false, mine));
 
-    private static async Task<IResult> UploadAsync(HttpRequest request, ClaimsPrincipal user, BookImportService importer, CancellationToken ct)
+    private static async Task<IResult> UploadAsync(HttpRequest request, ClaimsPrincipal user, BookImportService importer, ServerSettings settings, CancellationToken ct)
     {
         if (!request.HasFormContentType)
             return Results.BadRequest(new { error = "Send the files as multipart/form-data." });
 
-        var form = await request.ReadFormAsync(ct);
+        // Several books can come in one request; each file is checked against the limit on its own as it is imported.
+        var limit = await settings.NumberAsync(NumberSetting.MaxUploadMb) * 1024L * 1024L * 20;
+        if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body) body.MaxRequestBodySize = limit;
+        var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = limit }, ct);
         if (form.Files.Count == 0)
             return Results.BadRequest(new { error = "No files were sent." });
 

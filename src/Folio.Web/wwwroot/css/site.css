@@ -391,6 +391,24 @@ a.shelf-name:hover { color: var(--accent); }
 
 /* ---------- admin ---------- */
 .admin-card { background: #fff; border-radius: 12px; padding: 1.25rem 1.5rem; margin-bottom: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.admin-tabs { display: flex; gap: .25rem; flex-wrap: wrap; margin-left: auto; }
+.admin-tabs a { padding: .3rem .8rem; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: .92rem; }
+.admin-tabs a:hover { background: #ebe7de; }
+.admin-tabs a.active { background: #fff; color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.setting-row { display: grid; grid-template-columns: 13rem 10rem 1fr; gap: .15rem 1rem; align-items: center; padding: .4rem 0; font-size: .9rem; }
+.setting-input { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.setting-input input[type=number] { width: 6.5rem; }
+.setting-help { color: var(--muted); font-size: .82rem; }
+.setting-state { grid-column: 2 / -1; font-size: .8rem; color: #1e6b34; }
+.email-form { display: grid; grid-template-columns: 2fr 7rem; gap: .6rem 1rem; max-width: 560px; font-size: .88rem; }
+.email-form .email-from, .email-form .email-actions { grid-column: 1 / -1; }
+.email-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+@media (max-width: 640px) {
+    .admin-tabs { margin-left: 0; }
+    .setting-row { grid-template-columns: 1fr; }
+    .setting-state { grid-column: 1; }
+    .email-form { grid-template-columns: 1fr; }
+}
 .admin-table th { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .pill { display: inline-block; font-size: .68rem; padding: 1px 7px; border-radius: 10px; background: #ebe7de; color: var(--muted); margin-left: .3rem; vertical-align: middle; }
 .pill-accent { background: #f5dfd0; color: var(--accent); }

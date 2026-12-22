@@ -1,5 +1,5 @@
 @inject Microsoft.AspNetCore.Antiforgery.IAntiforgery Antiforgery
-@inject Microsoft.Extensions.Options.IOptions<Folio.Web.Services.FolioOptions> FolioOptions
+@inject Folio.Web.Services.ServerSettings ServerSettings
 @{
     var path = Context.Request.Path.Value ?? "";
     var csrf = Antiforgery.GetAndStoreTokens(Context).RequestToken;
@@ -45,7 +45,7 @@
         </div>
     </header>
     <main role="main" class="container py-4">
-        @if (path.StartsWith("/Identity/Account/ForgotPassword", StringComparison.OrdinalIgnoreCase) && !FolioOptions.Value.Smtp.Configured)
+        @if (path.StartsWith("/Identity/Account/ForgotPassword", StringComparison.OrdinalIgnoreCase) && !(await ServerSettings.SmtpAsync()).Configured)
         {
             <div class="notice">Email isn't set up on this Folio server, so no reset email will arrive. Ask your Folio admin to give you a temporary password.</div>
         }
