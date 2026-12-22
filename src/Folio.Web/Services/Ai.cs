@@ -51,6 +51,9 @@ public interface ITextGenerator
 
 public class AiNotReadyException(string message) : Exception(message);
 
+/// <summary>The text sent to the model doesn't fit in its window.</summary>
+public class PromptTooLongException(string message) : Exception(message);
+
 /// <summary>
 /// Runs a GGUF model in-process with LLamaSharp: no separate server or app. The model is loaded the
 /// first time it's needed and kept in memory; one request runs at a time.
@@ -97,6 +100,12 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
             template.Add("system", system);
             template.Add("user", prompt);
             var text = Encoding.UTF8.GetString(template.Apply());
+            // Prompt and answer must fit in the model's window, or llama.cpp fails part-way ("NoKvSlot").
+            var window = (int)(p.ContextSize ?? 4096);
+            var promptTokens = weights.Tokenize(text, true, true, Encoding.UTF8).Length;
+            if (promptTokens + 32 >= window)
+                throw new PromptTooLongException($"The prompt is {promptTokens} tokens; the model's window is {window}.");
+            maxTokens = Math.Min(maxTokens, window - promptTokens - 8);
 
             var executor = new StatelessExecutor(weights, p);
             var inference = new InferenceParams
