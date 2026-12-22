@@ -319,7 +319,7 @@ public static class JobEndpoints
             var userId = user.UserId();
             var book = await db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
             if (book is null) return Results.NotFound();
-            if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>(), people = Array.Empty<object>() });
+            if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>(), context = new Dictionary<string, string[]>(), people = Array.Empty<object>() });
             var path = storage.BookPath(book.Id, book.Format);
             // With AI on, the name finder reads the book once in the background; until then the rules guess names.
             var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
@@ -329,7 +329,7 @@ public static class JobEndpoints
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
                 return await SpeechRules.ResolveBookAsync(path, names, ct);
             });
-            return Results.Ok(new { lines = found!.Lines, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
+            return Results.Ok(new { lines = found!.Lines, context = found.Context, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
         });
         // Start over on this book's characters and speakers. ?keep=false also drops your own voice picks and fixes.
         // What the server found is shared by everyone who reads the book, so only its owner or an admin clears that.

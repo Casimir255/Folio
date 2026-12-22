@@ -217,13 +217,17 @@ window.FolioSpeechText = (() => {
     // Order: the reader's own fix, then the server's rules (they see the whole book: surnames, who's being
     // spoken to, two-person turns), then this page's simpler rules (offline), then the server AI's label for
     // lines the rules couldn't place. A small model is right most of the time, the rules more often.
+    // The server's answer for a line: by its words when they have one answer in the whole book, else by its place.
+    const ruleOf = item => item?.key == null ? null
+        : cast._rules?.[item.key] ?? (item.contextKey != null ? cast._rulesContext?.[item.contextKey] : null) ?? null;
     function speakerOf(item) {
         if (item?.kind !== 'quote') return '';
-        const fix = item.key != null ? cast.fixes[item.key] : undefined;
+        // Your fix for this very line (in its place) first, then one made before lines had places.
+        const fix = item.key != null ? (item.contextKey != null ? cast.fixes[item.contextKey] : undefined) ?? cast.fixes[item.key] : undefined;
         if (fix !== undefined) return fix === '?' ? null : fix;
         // "Only when sure" (the default): a line nobody is sure about stays with the narrator instead of a guess.
         const sure = FolioVoices.sureOnly();
-        const rule = item.key != null ? cast._rules?.[item.key] : null;
+        const rule = ruleOf(item);
         if (rule?.[0] === '') return '';   // "I said" in a first-person book: the narrator's own line
         if (rule?.[0] && (!sure || rule[2] !== 'nearby')) return rule[0];
         if (item.speaker && item.via === 'tag') return item.speaker;
@@ -236,7 +240,7 @@ window.FolioSpeechText = (() => {
         const styled = FolioVoices.styleFor(item);
         if (styled) return styled;
         if (item?.kind !== 'quote' || item.key == null) return null;
-        return FolioVoices.moodFor(cast._ai?.lines?.[item.key]?.[1] ?? cast._rules?.[item.key]?.[1]);
+        return FolioVoices.moodFor(cast._ai?.lines?.[item.key]?.[1] ?? ruleOf(item)?.[1]);
     }
     // The voice for a passage, with the styled-text blend for italics or bold.
     function voiceFor(item) {
@@ -675,7 +679,7 @@ window.FolioSpeechText = (() => {
     function hideSpeakerMenu() { if (menu) menu.hidden = true; }
     function fixSpeaker(item, who) {
         if (!item?.key) return;
-        cast.fixes[item.key] = who;
+        cast.fixes[item.contextKey ?? item.key] = who;
         if (who && who !== '?') cast.scan[who] ??= 1;
         saveCast();
         hideSpeakerMenu();
