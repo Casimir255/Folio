@@ -126,6 +126,13 @@ search model and the name finder's `names` folder, as in `DataPath/models`):
 Add `Folio__Ai__SpeakerPicks=true` to time it with the model's speaker picks on. The output ends with what was
 written (summaries, recap, glossary, character notes), so a change that is quicker but writes worse shows.
 
+`AiEngineReal.cs` checks the engine itself with a real model: an ask stopped part-way (while the shared start is
+read, while the asks are read, while they are written) must leave nothing behind, so the next ask works. Before
+that was fixed, a job that was paused, canceled or restarted while it used the model left every later job failing
+with "The model couldn't read the prompt (InvalidInputBatch)" until the server was restarted. About four minutes:
+
+    FOLIO_ENGINE_MODEL=/data/models/Qwen3.5-2B-Q4_K_M.gguf dotnet test --filter "FullyQualifiedName~AiEngineReal"
+
 December 2026, the first seven chapters of *Alice's Adventures in Wonderland* (15,000 words), Qwen3.5 2B on a
 4-core CPU with no GPU. "Before" is every step as its own job, each loading its own view of the text; "after"
 is one *Prepare this book* job on one engine (`AiEngine.cs`).

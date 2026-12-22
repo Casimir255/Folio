@@ -39,7 +39,9 @@ public sealed class LlamaEngine : IDisposable
     private const int WorthKeeping = 16;    // a shared start shorter than this isn't worth a copy
 
     private readonly LLamaWeights _weights;
-    private readonly BatchedExecutor _executor;
+    private readonly string _modelPath;
+    private readonly int _gpuLayers;
+    private BatchedExecutor _executor;
     private readonly int _window;
     private readonly LLamaToken[][] _letters;              // the tokens that mean "A", "B", …
     private readonly int _think = -1;                      // the token a model that thinks aloud starts with, when it has one
@@ -55,16 +57,11 @@ public sealed class LlamaEngine : IDisposable
     public LlamaEngine(LLamaWeights weights, string modelPath, int window, int gpuLayers, int threads, int parallel)
     {
         _weights = weights;
+        _modelPath = modelPath;
+        _gpuLayers = gpuLayers;
         Parallel = Math.Clamp(parallel, 1, 8);
         Threads = Math.Max(1, threads);
-        var p = new ModelParams(modelPath)
-        {
-            ContextSize = (uint)window, GpuLayerCount = gpuLayers, BatchSize = 512,
-            // One buffer for every ask: copies of a reading share its cells instead of each needing their own window.
-            SeqMax = (uint)(Parallel + 1), KVUnified = true,
-            Threads = Threads, BatchThreads = Threads,
-        };
-        _executor = new BatchedExecutor(weights, p);
+        _executor = Open(window);
         _window = (int)_executor.Context.ContextSize;
         _letters = [.. Enumerable.Range(0, MaxOptions).Select(i => LettersFor((char)('A' + i)))];
         if (weights.Tokenize("<think>", false, true, Encoding.UTF8) is [var think]) _think = (int)think;
@@ -72,6 +69,31 @@ public sealed class LlamaEngine : IDisposable
 
     /// <summary>The model's window: what it has read and what it writes must fit in it together.</summary>
     public int Window => _window;
+
+    /// <summary>How many times the model's memory had to be started afresh after a stop or an error.</summary>
+    public int Restarts { get; private set; }
+
+    private BatchedExecutor Open(int window) => new(_weights, new ModelParams(_modelPath)
+    {
+        ContextSize = (uint)window, GpuLayerCount = _gpuLayers, BatchSize = 512,
+        // One buffer for every ask: copies of a reading share its cells instead of each needing their own window.
+        SeqMax = (uint)(Parallel + 1), KVUnified = true,
+        Threads = Threads, BatchThreads = Threads,
+    });
+
+    /// <summary>
+    /// Starts the model's memory afresh. What was handed to it and not yet read can't be taken back: left alone it
+    /// would be read at the start of the next ask, as part of a text that is no longer there, and that ask and every
+    /// one after it would fail. So after a stop part-way or an error, the memory is thrown away and a new one opened.
+    /// The model itself stays loaded; only the kept reading is lost.
+    /// </summary>
+    private void Restart()
+    {
+        Forget();
+        _executor.Dispose();
+        _executor = Open(_window);
+        Restarts++;
+    }
 
     private LLamaToken[] LettersFor(char letter) =>
         [.. new[] { $"{letter}", $" {letter}" }.Select(t => _weights.Tokenize(t, false, false, Encoding.UTF8)).Where(t => t.Length == 1).Select(t => t[0]).Distinct()];
@@ -95,15 +117,20 @@ public sealed class LlamaEngine : IDisposable
         }
         var tried = candidates.Where(t => t >= 1).Distinct().OrderBy(t => t).ToList();
         if (tried.Count < 2) return Threads;
-        await TimeAsync(Threads);   // the first pass also pages the model in: not counted
-        var best = (Threads: tried[0], Seconds: double.MaxValue);
-        foreach (var t in tried)
+        try
         {
-            var seconds = await TimeAsync(t);
-            // More threads must earn their keep: the rest of the server wants a core now and then too.
-            if (seconds < best.Seconds * 0.95) best = (t, seconds);
+            await TimeAsync(Threads);   // the first pass also pages the model in: not counted
+            var best = (Threads: tried[0], Seconds: double.MaxValue);
+            foreach (var t in tried)
+            {
+                var seconds = await TimeAsync(t);
+                // More threads must earn their keep: the rest of the server wants a core now and then too.
+                if (seconds < best.Seconds * 0.95) best = (t, seconds);
+            }
+            _executor.Context.GenerationThreads = _executor.Context.BatchThreads = Threads = best.Threads;
         }
-        _executor.Context.GenerationThreads = _executor.Context.BatchThreads = Threads = best.Threads;
+        // Stopped during the trial: carry on with the threads it started with, and nothing left half-read.
+        catch { Restart(); throw; }
         return Threads;
     }
 
@@ -125,6 +152,7 @@ public sealed class LlamaEngine : IDisposable
     {
         var answers = new AiAnswer[asks.Count];
         if (asks.Count == 0) return answers;
+        if (_executor.BatchQueueCount > 0) Restart();   // never start on top of something left over
         LLamaToken[] Prompt(int i) => Tokens(system, shared, asks[i].Prompt, asks[i].Options > 0 ? _thinksBeforeChoosing : _think >= 0);
         var prompts = Enumerable.Range(0, asks.Count).Select(Prompt).ToArray();
         var (read, reused, written, readSeconds, writeSeconds) = (0L, 0L, 0L, 0.0, 0.0);
@@ -230,8 +258,9 @@ public sealed class LlamaEngine : IDisposable
         catch (Exception e)
         {
             while (active.Count > 0) Finish(active, active.Count - 1);
-            // After anything but a plain stop, what the model holds can't be trusted to match what we think it read.
-            if (e is not OperationCanceledException and not PromptTooLongException) Forget();
+            // Whatever was waiting to be read when this stopped has to go, and after an error what the model holds can't
+            // be trusted either (see Restart). A stop or a too-long prompt that left nothing waiting keeps the reading.
+            if (_executor.BatchQueueCount > 0 || e is not (OperationCanceledException or PromptTooLongException)) Restart();
             throw;
         }
         finally { Stats += new AiStats(asks.Count, read, reused, written, readSeconds, writeSeconds); }
@@ -247,7 +276,11 @@ public sealed class LlamaEngine : IDisposable
 
     private async Task StepAsync(CancellationToken ct)
     {
-        var status = await _executor.Infer(ct);
+        // Stopping is only looked at between passes: a pass that was handed over is always seen through.
+        ct.ThrowIfCancellationRequested();
+        // Whoever asks for a pass is waiting for something to be read. With nothing there the wait would never end.
+        if (_executor.BatchQueueCount == 0) throw new InvalidOperationException("The model had nothing to read where something was expected.");
+        var status = await _executor.Infer(CancellationToken.None);
         if (status == DecodeResult.Ok) return;
         throw new InvalidOperationException(status == DecodeResult.NoKvSlot ? "The model ran out of room for what it was reading." : $"The model couldn't read the prompt ({status}).");
     }

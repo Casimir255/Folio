@@ -260,6 +260,7 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         _running[job.Id] = cts;
         var lastWrite = DateTimeOffset.MinValue;
+        string? lastWritten = null;
         var urgentKinds = services.GetServices<IJobHandler>().Where(h => h.Lane == handler.Lane).Select(h => h.Kind).ToList();
         var schedule = services.GetRequiredService<AiSchedule>();
         string? held = null;   // set when the job has to stop for AI hours or a listener, not for a more urgent job
@@ -268,8 +269,11 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
             {
                 tracked.Progress = progress;
                 if (message is not null) tracked.Message = message;
-                if (DateTimeOffset.UtcNow - lastWrite < TimeSpan.FromSeconds(1) && progress < 1) return;
+                // Progress on the same step is written once a second at most; a new step is always written, so the
+                // page never shows the step before while a long one runs.
+                if (DateTimeOffset.UtcNow - lastWrite < TimeSpan.FromSeconds(1) && progress < 1 && tracked.Message == lastWritten) return;
                 lastWrite = DateTimeOffset.UtcNow;
+                lastWritten = tracked.Message;
                 await db.SaveChangesAsync(CancellationToken.None);
             },
             async () =>
