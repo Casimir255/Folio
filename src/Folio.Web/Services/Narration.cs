@@ -31,8 +31,11 @@ public class KokoroClient(HttpClient http, ILogger<KokoroClient> log)
 
     public async Task<byte[]> SpeakAsync(Uri baseUrl, string text, string voice, CancellationToken ct)
     {
-        var body = new { model = "kokoro", input = text, voice, response_format = "mp3", speed = 1.0, stream = false };
-        var json = JsonSerializer.Serialize(body);
+        // "af_bella@b": the same voice read with Kokoro's British English rules (lang_code), for a different accent.
+        var (blend, accent) = Api.NarrationEndpoints.SplitAccent(voice);
+        var json = accent is null
+            ? JsonSerializer.Serialize(new { model = "kokoro", input = text, voice = blend, response_format = "mp3", speed = 1.0, stream = false })
+            : JsonSerializer.Serialize(new { model = "kokoro", input = text, voice = blend, response_format = "mp3", speed = 1.0, stream = false, lang_code = accent });
         HttpResponseMessage res;
         try { res = await PostAsync(); }
         catch (HttpRequestException e) when (e.StatusCode is null && !ct.IsCancellationRequested)

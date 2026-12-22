@@ -3,7 +3,10 @@ using System.Text.RegularExpressions;
 namespace Folio.Web.Services;
 
 /// <summary>One quote in a chapter and who the rules think says it.</summary>
-public record RuleQuote(int Paragraph, int Start, int End, string Text, string? Speaker, string Via, string Tone);
+public record RuleQuote(int Paragraph, int Start, int End, string Text, string? Speaker, string Via, string Tone, string? Pronoun = null);
+
+/// <summary>A character the rules found: how many lines they speak and, when the book makes it clear, he or she.</summary>
+public record RulePerson(string Name, int Lines, string? Gender);
 
 /// <summary>
 /// The server's copy of the reader's speaker rules (speakers.js): speech tags ("said Tom", "Tom asked"),
@@ -44,10 +47,38 @@ public static partial class SpeechRules
     private static readonly Regex NameActing = new($@"{Name}(?=\s+\p{{Ll}})|(?<=(?:{VerbRe})\s+){Name}", RegexOptions.Compiled);
     private static readonly Regex Beat = new($@"^\s*{Name}\s+\p{{Ll}}", RegexOptions.Compiled);
 
+    // Words that start sentences but aren't anyone: "Whereas Nico said", "Briefly, she…", "To Reina, he said".
+    private static readonly HashSet<string> CommonWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "whereas", "whoever", "whatever", "whichever", "wherever", "whenever", "however", "once", "twice", "did", "do", "does", "done", "not",
+        "to", "too", "more", "most", "less", "very", "because", "good", "bad", "something", "anything", "nothing", "everything", "somewhere",
+        "stupid", "magic", "hell", "pleasure", "body", "layers", "surveillance", "kill", "will", "would", "could", "should", "might", "must",
+        "can", "shall", "may", "maybe", "perhaps", "surely", "certainly", "obviously", "clearly", "still", "yet", "also", "only", "even",
+        "never", "always", "sometimes", "often", "again", "already", "almost", "finally", "suddenly", "instead", "meanwhile", "besides",
+        "though", "although", "unless", "until", "while", "since", "whether", "either", "neither", "nor", "both", "each", "every", "all",
+        "some", "any", "many", "much", "few", "several", "such", "other", "others", "next", "last", "first", "later", "soon", "now", "then",
+        "today", "tonight", "tomorrow", "yesterday", "fine", "okay", "ok", "right", "sure", "please", "thanks", "thank", "sorry", "hello",
+        "hey", "hi", "goodbye", "yeah", "yep", "nope", "ah", "uh", "um", "hmm", "huh", "god", "damn", "christ", "jesus", "fuck", "shit",
+        "from", "into", "onto", "over", "under", "about", "above", "below", "between", "through", "during", "without", "within", "against",
+        "toward", "towards", "upon", "by", "like", "unlike", "except", "behind", "beside", "beyond", "inside", "outside", "around", "across",
+        "along", "among", "despite", "having", "being", "getting", "going", "looking", "thinking", "let", "lets", "let’s", "let's", "these",
+        "those", "which", "whose", "whom", "everybody", "anybody", "anyone", "no one", "someone", "nobody", "people", "everything", "nor",
+    };
+
+    /// <summary>The character a name in the text means, or null if it isn't one: "To Reina" → Reina, "Rhodes" → Libby, "Magic" → null.</summary>
+    public static string? NameOf(string raw, Context ctx) => Clean(raw) is { } n && ctx.Canon(n) is var c && ctx.Plausible(c) ? c : null;
+
     private static string? Clean(string? n)
     {
         if (n is null) return null;
-        n = Regex.Replace(Regex.Replace(n, @"['’]s$", ""), @"\s+", " ").Trim();
+        n = Regex.Replace(Regex.Replace(n, @"['’]s$|['’]$", ""), @"\s+", " ").Trim();
+        // "To Reina", "Distantly Nico", "Whereas Nico": drop the words in front that aren't part of a name.
+        var words = n.Split(' ').ToList();
+        while (words.Count > 1 && !Titles.Contains(words[0].TrimEnd('.')) && (CommonWords.Contains(words[0]) || NotNames.Contains(words[0]) || words[0].EndsWith("ly", StringComparison.Ordinal)))
+            words.RemoveAt(0);
+        n = string.Join(' ', words);
+        if (words.Any(w => CommonWords.Contains(w) || Regex.IsMatch(w, @"['’](d|ll|re|ve|m|t)$", RegexOptions.IgnoreCase))) return null;
+        if (words.Count == 1 && n.EndsWith("ly", StringComparison.Ordinal) && n.Length > 4) return null;
         var first = n.Split(' ')[0].TrimEnd('.');
         if (NotNames.Contains(n) || (NotNames.Contains(first) && !Regex.IsMatch(first, "^(Mr|Mrs|Ms|Miss|Dr|Sir|Lady|Lord|Madam)$"))) return null;
         return n.Length is < 2 or > 40 ? null : n;
@@ -82,6 +113,21 @@ public static partial class SpeechRules
         public Dictionary<string, string> Aliases { get; } = new(StringComparer.Ordinal);
         /// <summary>Capitalised words seen mid-sentence ("asked Ron", "smoke, Rhodes"), so likely names, not "Very" or "Morning".</summary>
         public HashSet<string> Names { get; } = new(StringComparer.Ordinal);
+        /// <summary>How often each word appears in lowercase ("magic", "will"): a capitalised one is then most likely just a sentence start.</summary>
+        public Dictionary<string, int> Lower { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, int> Mid { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Whether a name looks like a real person in this book, not a word that happened to start a sentence.</summary>
+        public bool Plausible(string name)
+        {
+            foreach (var w in name.Split(' '))
+            {
+                if (Titles.Contains(w.TrimEnd('.'))) continue;
+                var lower = Lower.GetValueOrDefault(w.ToLowerInvariant());
+                if (lower > 0 && lower >= 2 * Math.Max(1, Mid.GetValueOrDefault(w))) return false;
+            }
+            return true;
+        }
 
         public static Context Learn(IEnumerable<string> paragraphs)
         {
@@ -97,8 +143,14 @@ public static partial class SpeechRules
                     (pairs.TryGetValue(last, out var set) ? set : pairs[last] = []).Add(first);
                 }
                 foreach (Match m in Regex.Matches(para, @"\b(\p{Lu}\p{Ll}+)\b(?!\s+\p{Lu})")) alone[m.Groups[1].Value] = alone.GetValueOrDefault(m.Groups[1].Value) + 1;
-                foreach (Match m in Regex.Matches(para, @"(?<=[\p{Ll},;]\s+)(\p{Lu}\p{Ll}+)\b"))
-                    if (!NotNames.Contains(m.Groups[1].Value) && !Titles.Contains(m.Groups[1].Value)) ctx.Names.Add(m.Groups[1].Value);
+                foreach (Match m in Regex.Matches(para, @"(?<=[\p{Ll},;”’""]\s+)(\p{Lu}\p{Ll}+)\b"))
+                {
+                    var w = m.Groups[1].Value;
+                    if (NotNames.Contains(w) || Titles.Contains(w) || CommonWords.Contains(w)) continue;
+                    ctx.Names.Add(w);
+                    ctx.Mid[w] = ctx.Mid.GetValueOrDefault(w) + 1;
+                }
+                foreach (Match m in Regex.Matches(para, @"(?<![\p{L}'’])(\p{Ll}+)\b")) ctx.Lower[m.Groups[1].Value] = ctx.Lower.GetValueOrDefault(m.Groups[1].Value) + 1;
             }
             foreach (var (last, firsts) in pairs)
             {
@@ -128,24 +180,64 @@ public static partial class SpeechRules
     }
 
     /// <summary>Bumped when the rules change, so cached results are worked out again.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
-    /// <summary>Every placed line in a book: quote key → [speaker, tone].</summary>
-    public static async Task<Dictionary<string, string[]>> ResolveBookAsync(string epubPath, CancellationToken ct)
+    /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
+    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, CancellationToken ct)
     {
         var chapters = new List<List<string>>();
         await foreach (var c in EpubHandler.ReadParagraphsAsync(epubPath).WithCancellation(ct)) chapters.Add(c.Paragraphs);
+        return ResolveBook(chapters);
+    }
+
+    public record BookSpeakers(Dictionary<string, string[]> Lines, List<RulePerson> People);
+
+    public static BookSpeakers ResolveBook(List<List<string>> chapters)
+    {
         var ctx = Context.Learn(chapters.SelectMany(c => c));
         var known = new HashSet<string>(StringComparer.Ordinal);
         var lines = new Dictionary<string, string[]>();
+        var count = new Dictionary<string, int>(StringComparer.Ordinal);
+        var votes = new Dictionary<string, (int He, int She)>(StringComparer.Ordinal);
+        void Vote(string who, string pronoun)
+        {
+            var (he, she) = votes.GetValueOrDefault(who);
+            votes[who] = pronoun is "he" or "his" or "him" ? (he + 1, she) : (he, she + 1);
+        }
         foreach (var paras in chapters)
             foreach (var q in Resolve(paras, known, ctx))
             {
                 if (q.Speaker is null) continue;
                 known.Add(q.Speaker);
                 lines[Dialogue.Key(q.Text)] = [q.Speaker, q.Tone];
+                count[q.Speaker] = count.GetValueOrDefault(q.Speaker) + 1;
+                // "…,” she said, placed by a name nearby or the turns: a vote for she.
+                if (q.Pronoun is not null && q.Via is "pronoun" or "turns" or "spoken to") Vote(q.Speaker, q.Pronoun);
             }
-        return lines;
+        // "Nico ran a hand through his hair": the first he/she/his/her after a name in the same sentence.
+        var names = count.Keys.ToHashSet(StringComparer.Ordinal);
+        foreach (var para in chapters.SelectMany(c => c))
+        {
+            var text = para.ToCharArray();
+            foreach (var (st, en) in Dialogue.Quotes(para)) Array.Fill(text, ' ', st, en - st);
+            foreach (Match m in Regex.Matches(new string(text), @"(?<![\p{L}])(\p{Lu}[\p{L}'’-]+)\b([^.!?;]{0,80}?)\b(he|she|his)\b"))
+            {
+                var who = ctx.Canon(m.Groups[1].Value);
+                if (!names.Contains(who)) continue;
+                // Another person named in between: the pronoun could be theirs.
+                if (Regex.Matches(m.Groups[2].Value, @"\b\p{Lu}\p{Ll}+").Any(x => names.Contains(ctx.Canon(x.Value)))) continue;
+                Vote(who, m.Groups[3].Value.ToLowerInvariant());
+            }
+        }
+        string? GenderOf(string who)
+        {
+            var (he, she) = votes.GetValueOrDefault(who);
+            if (he + she < 2) return null;
+            return he > she * 2 ? "m" : she > he * 2 ? "f" : null;
+        }
+        var people = count.Where(kv => kv.Value >= 1).OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => new RulePerson(kv.Key, kv.Value, GenderOf(kv.Key))).ToList();
+        return new BookSpeakers(lines, people);
     }
 
     /// <summary>Every quote in a chapter, with the rules' speaker where they can tell (null where they can't).</summary>
@@ -154,6 +246,7 @@ public static partial class SpeechRules
         ctx ??= Context.Learn(paras);
         var speakers = new HashSet<string>((knownNames ?? []).Select(ctx.Canon), StringComparer.Ordinal);
         string? Canon(string? n) => n is null ? null : ctx.Canon(n);
+        string? Person(string? raw) => Canon(Clean(raw)) is { } n && ctx.Plausible(n) ? n : null;
         bool Likely(string? n) => n is not null && (speakers.Contains(n) || ctx.Names.Contains(n.Split(' ')[0]) || ctx.Aliases.ContainsKey(n));
 
         // "…,” she said: the nearest name doing something in the narration before it.
@@ -163,7 +256,7 @@ public static partial class SpeechRules
             {
                 var text = paras[q].ToCharArray();
                 foreach (var (s, e) in Dialogue.Quotes(paras[q])) Array.Fill(text, ' ', s, e - s);
-                var hits = NameActing.Matches(new string(text, 0, Math.Min(end, text.Length))).Select(m => Canon(Clean(m.Groups[m.Groups[1].Success ? 1 : 2].Value)))
+                var hits = NameActing.Matches(new string(text, 0, Math.Min(end, text.Length))).Select(m => Person(m.Groups[m.Groups[1].Success ? 1 : 2].Value))
                     .Where(n => n is not null).ToList();
                 if (hits.LastOrDefault(speakers.Contains) is { } known) return (known, q == p);
                 if (hits.Count > 0) return (hits[^1], q == p);
@@ -182,7 +275,7 @@ public static partial class SpeechRules
             if (spans.Count == 0)
             {
                 if (text.Length > 200) { runs.Add(paraLines.Count); actor = null; }   // long narration ends a conversation
-                else actor = Acts.Match(text) is { Success: true } a && Canon(Clean(a.Groups[1].Value)) is { } who && Likely(who) ? who : null;
+                else actor = Acts.Match(text) is { Success: true } a && Person(a.Groups[1].Value) is { } who && Likely(who) ? who : null;
                 continue;
             }
             var lines = new List<Line>();
@@ -194,9 +287,9 @@ public static partial class SpeechRules
                 var after = text[e..(i + 1 < spans.Count ? spans[i + 1].Start : text.Length)];
                 var before = text[(i > 0 ? spans[i - 1].End : 0)..s];
                 string? who = null, verb = null, pronoun = null;
-                if (TagAfter.Match(after) is { Success: true } m1) { who = Clean(m1.Groups[1].Value); verb = Regex.Match(after, VerbRe).Value; }
-                else if (TagAfterName.Match(after) is { Success: true } m2) { who = Clean(m2.Groups[1].Value); verb = m2.Groups[2].Value; }
-                else if (TagBefore.Match(before) is { Success: true } m3) { who = Clean(m3.Groups[1].Value); verb = m3.Groups[2].Value; }
+                if (TagAfter.Match(after) is { Success: true } m1) { who = Person(m1.Groups[1].Value); verb = Regex.Match(after, VerbRe).Value; }
+                else if (TagAfterName.Match(after) is { Success: true } m2) { who = Person(m2.Groups[1].Value); verb = m2.Groups[2].Value; }
+                else if (TagBefore.Match(before) is { Success: true } m3) { who = Person(m3.Groups[1].Value); verb = m3.Groups[2].Value; }
                 if (who is null && PronounTag.Match(after) is { Success: true } m5)
                 {
                     verb = m5.Groups[1].Success ? m5.Groups[1].Value : m5.Groups[2].Value;
@@ -206,15 +299,15 @@ public static partial class SpeechRules
                 who = Canon(who);
                 if (who is not null) { speakers.Add(who); paraSpeaker ??= who; via = "tag"; }
                 var quote = text[s..e];
-                var line = new Line(new RuleQuote(p, s, e, quote, who, who is null ? "" : "tag", ToneOf(verb))) { Pronoun = pronoun };
-                if (Vocative.Match(quote) is { Success: true } v && Canon(Clean(v.Groups[1].Success ? v.Groups[1].Value : v.Groups[2].Value)) is { } to && Likely(to)) line.To = to;
+                var line = new Line(new RuleQuote(p, s, e, quote, who, who is null ? "" : "tag", ToneOf(verb), pronoun)) { Pronoun = pronoun };
+                if (Vocative.Match(quote) is { Success: true } v && Person(v.Groups[1].Success ? v.Groups[1].Value : v.Groups[2].Value) is { } to && Likely(to)) line.To = to;
                 lines.Add(line);
             }
             // A pronoun tag with someone named earlier in this same paragraph: "Hermione looked up. “Hi,” she said."
             if (paraSpeaker is null && lines.FirstOrDefault(l => l.Pronoun is not null) is { } pl && Nearest(p, pl.Q.Start) is ({ } near, true))
             { paraSpeaker = near; via = "pronoun"; }
             // "Martha sighed. “…”"
-            if (paraSpeaker is null && Beat.Match(text[..spans[0].Start]) is { Success: true } beat && Canon(Clean(beat.Groups[1].Value)) is { } b && !b.StartsWith("Old ")) { paraSpeaker = b; via = "beat"; }
+            if (paraSpeaker is null && Beat.Match(text[..spans[0].Start]) is { Success: true } beat && Person(beat.Groups[1].Value) is { } b && !b.StartsWith("Old ")) { paraSpeaker = b; via = "beat"; }
             // "“No, from—” / Libby broke off, counting to three. / “He's a project manager now.”"
             if (paraSpeaker is null && actor is not null && lines.All(l => l.Pronoun is null)) { paraSpeaker = actor; via = "beat"; }
             if (paraSpeaker == lines.Select(l => l.To).FirstOrDefault(t => t is not null) && via != "tag") { paraSpeaker = null; via = ""; }   // you don't talk to yourself

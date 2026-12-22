@@ -306,14 +306,14 @@ public static class JobEndpoints
             var userId = user.UserId();
             var book = await db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
             if (book is null) return Results.NotFound();
-            if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>() });
+            if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>(), people = Array.Empty<object>() });
             var path = storage.BookPath(book.Id, book.Format);
-            var lines = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{SpeechRules.Version}", async e =>
+            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{SpeechRules.Version}", async e =>
             {
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
                 return await SpeechRules.ResolveBookAsync(path, ct);
             });
-            return Results.Ok(new { lines });
+            return Results.Ok(new { lines = found!.Lines, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
         });
         api.MapPost("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
         {
