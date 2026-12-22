@@ -6,7 +6,7 @@
 }
 <form method="get" class="search-hero">
     <input class="form-control form-control-lg" name="q" value="@Model.Q" type="search" placeholder="Search the text of every book" autofocus />
-    <p class="small text-muted mt-1">Every word must appear. Use "quotes" for an exact phrase.</p>
+    <p class="small text-muted mt-1">Every word must appear. Use "quotes" for an exact phrase. With AI on, you can also describe a book: "the one where the lighthouse keeper finds a map".</p>
 </form>
 
 @if (!string.IsNullOrWhiteSpace(Model.Q))
@@ -23,6 +23,31 @@
                 </a>
             }
         </div>
+    }
+
+    @if (Model.MeaningReady)
+    {
+        <h2 class="h6 section-label mt-4">Close in meaning</h2>
+        @if (Model.Meaning.Count == 0)
+        {
+            <p class="text-muted small">Nothing close in meaning@(Model.MeaningMissing > 0 ? $" yet ({Model.MeaningMissing} books are still being read for this)" : "").</p>
+        }
+        <div class="meaning-results">
+            @foreach (var m in Model.Meaning)
+            {
+                <a class="meaning-hit" href="@(m.Href is { } h ? $"/read/{m.Book.Id}?at={Uri.EscapeDataString(h)}" : $"/books/{m.Book.Id}")">
+                    <span class="picker-cover">@if (m.Book.HasCover) { <img loading="lazy" src="/api/books/@m.Book.Id/cover" alt="" /> }</span>
+                    <span>
+                        <strong>@m.Book.Title</strong> <span class="small text-muted">@m.Book.Authors</span>
+                        @if (m.Snippet is { } snip) { <span class="hit-snippet d-block">@(m.Chapter is { Length: > 0 } ch ? ch + ": " : "")@snip</span> }
+                    </span>
+                </a>
+            }
+        </div>
+        @if (Model.Meaning.Count > 0 && Model.MeaningMissing > 0)
+        {
+            <p class="text-muted small">@Model.MeaningMissing books are still being read for this kind of search.</p>
+        }
     }
 
     <h2 class="h6 section-label mt-4">Inside books</h2>

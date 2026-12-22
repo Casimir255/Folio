@@ -42,6 +42,20 @@ public class ChapterSummary
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 }
 
+/// <summary>An embedding of a book (Ordinal -1) or of one passage in it, for search by meaning.</summary>
+public class BookVector
+{
+    public long Id { get; set; }
+    public Guid BookId { get; set; }
+    public Book? Book { get; set; }
+    public int Ordinal { get; set; }
+    public required byte[] Vector { get; set; }
+    public required string Model { get; set; }
+    public string? Snippet { get; set; }
+    public string? Href { get; set; }
+    public string? Chapter { get; set; }
+}
+
 /// <summary>
 /// Something the local model worked out about a book, shared by all its readers: e.g. who speaks each line
 /// of a chapter (Kind "speakers", Key = the chapter file). Json holds the details.

@@ -4,6 +4,7 @@ using Folio.Web.Domain;
 using LLama;
 using LLama.Common;
 using LLama.Sampling;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
@@ -138,7 +139,7 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
 }
 
 /// <summary>Downloads the model file, with progress, resuming a partial download when the server allows it.</summary>
-public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<DownloadModelJob> logger) : IJobHandler
+public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<DownloadModelJob> logger, ApplicationDbContext db, JobQueue queue) : IJobHandler
 {
     public const string ClientName = "ModelDownload";
     public const string EmbedInput = "embed";
@@ -190,6 +191,10 @@ public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<Do
         }
         File.Move(part, path, overwrite: true);
         logger.LogInformation("Downloaded AI model to {Path}", path);
+        // With the search model here, index every book for search by meaning in the background.
+        if (job.Input == EmbedInput)
+            foreach (var id in await db.Books.Where(b => b.Format != BookFormat.Cbz).Select(b => b.Id).ToListAsync(ct))
+                await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Low);
         return "Downloaded.";
     }
 }
