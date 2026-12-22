@@ -4,12 +4,14 @@
 @{
     ViewData["Title"] = Model.Shelf.Name;
     ViewData["Nav"] = "shelves";
+    var smart = Model.Shelf.Rules is not null;
+    var sorts = new[] { (ShelfSort.Manual, "My order (drag to arrange)"), (ShelfSort.Title, "Title"), (ShelfSort.Author, "Author"), (ShelfSort.Series, "Series"), (ShelfSort.Added, smart ? "Recently added" : "Recently shelved"), (ShelfSort.Recent, "Recently read"), (ShelfSort.Progress, "Progress"), (ShelfSort.Rating, "Rating") };
 }
 
 <nav class="crumbs"><a href="/shelves">Shelves</a> /</nav>
-<div class="library-toolbar" data-shelf="@Model.Shelf.Id" data-name="@Model.Shelf.Name" data-description="@Model.Shelf.Description" data-wood="@Model.Shelf.Wood" data-decor="@Model.Shelf.Decor">
+<div class="library-toolbar" data-shelf="@Model.Shelf.Id" data-name="@Model.Shelf.Name" data-description="@Model.Shelf.Description" data-wood="@Model.Shelf.Wood" data-decor="@Model.Shelf.Decor" data-rules="@Model.Shelf.Rules?.ToJson()">
     <div>
-        <h1 class="h3 m-0">@Model.Shelf.Name <span class="count">@Model.Books.Count</span></h1>
+        <h1 class="h3 m-0">@Model.Shelf.Name <span class="count">@Model.Books.Count</span> @if (smart) { <span class="auto-badge">Fills itself</span> }</h1>
         @if (Model.Shelf.Description is not null) { <p class="text-muted m-0">@Model.Shelf.Description</p> }
     </div>
     <div class="library-actions">
@@ -18,7 +20,7 @@
         <div class="dropdown">
             <button class="btn btn-light" data-bs-toggle="dropdown">Shelf ⋯</button>
             <ul class="dropdown-menu dropdown-menu-end">
-                <li><button class="dropdown-item" data-edit-shelf>Rename, wood and decor</button></li>
+                <li><button class="dropdown-item" data-edit-shelf>@(smart ? "Rules, name and look" : "Rename, wood and decor")</button></li>
                 <li><button class="dropdown-item text-danger" data-delete-shelf>Delete shelf</button></li>
             </ul>
         </div>
@@ -31,14 +33,23 @@
         <a class="@(Model.Covers ? "active" : "")" href="?display=covers">Covers</a>
     </div>
     <select class="form-select form-select-sm nav-select ms-auto" id="shelf-sort" aria-label="Sort shelf" style="max-width:280px">
-        @foreach (var (sort, label) in new[] { (ShelfSort.Manual, "My order (drag to arrange)"), (ShelfSort.Title, "Title"), (ShelfSort.Author, "Author"), (ShelfSort.Series, "Series"), (ShelfSort.Added, "Recently shelved"), (ShelfSort.Recent, "Recently read"), (ShelfSort.Progress, "Progress"), (ShelfSort.Rating, "Rating") })
+        @foreach (var (sort, label) in sorts.Where(s => !smart || s.Item1 != ShelfSort.Manual))
         {
             <option value="@sort" selected="@(Model.Shelf.Sort == sort)">Sort: @label</option>
         }
     </select>
 </div>
 
-<partial name="_Bookcase" model='new BookcaseModel(Model.Books, Model.Shelf.Wood, Model.Shelf.Id, Model.Shelf.Sort == ShelfSort.Manual, Model.Covers, "This shelf is empty. Click Add books to fill it.", Model.Shelf.Decor)' />
+<partial name="_Bookcase" model='new BookcaseModel(Model.Books, Model.Shelf.Wood, Model.Shelf.Id, Model.Shelf.Sort == ShelfSort.Manual, Model.Covers, smart ? "No book fits the rules yet." : "This shelf is empty. Click Add books to fill it.", Model.Shelf.Decor, Model.Shelf.RulesText)' />
+
+@if (Model.Shelf.Note is not null) { <p class="shelf-note">@Model.Shelf.Note</p> }
+@if (Model.Removed.Count > 0)
+{
+    <div class="kept-off">
+        <span class="text-muted small">You took these off this shelf:</span>
+        @foreach (var b in Model.Removed) { <span class="tag">@b.Title<button data-put-back="@b.Id" title="Put it back" aria-label="Put @b.Title back">↩</button></span> }
+    </div>
+}
 
 <dialog id="picker" class="folio-dialog wide">
     <h2 class="h5">Add books to @Model.Shelf.Name</h2>

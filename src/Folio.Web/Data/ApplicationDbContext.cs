@@ -9,6 +9,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Book> Books => Set<Book>();
     public DbSet<ReadingProgress> ReadingProgress => Set<ReadingProgress>();
     public DbSet<BookTag> BookTags => Set<BookTag>();
+    public DbSet<DismissedTag> DismissedTags => Set<DismissedTag>();
     public DbSet<Shelf> Shelves => Set<Shelf>();
     public DbSet<ShelfBook> ShelfBooks => Set<ShelfBook>();
     public DbSet<Annotation> Annotations => Set<Annotation>();
@@ -48,6 +49,13 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             t.HasKey(x => new { x.BookId, x.Name });
             t.Property(x => x.Name).HasMaxLength(60);
             t.HasOne(x => x.Book).WithMany(b => b.Tags).HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<DismissedTag>(t =>
+        {
+            t.HasKey(x => new { x.BookId, x.Name });
+            t.Property(x => x.Name).HasMaxLength(60).UseCollation("NOCASE");
+            t.HasOne(x => x.Book).WithMany().HasForeignKey(x => x.BookId).OnDelete(DeleteBehavior.Cascade);
         });
 
         builder.Entity<Shelf>(s =>

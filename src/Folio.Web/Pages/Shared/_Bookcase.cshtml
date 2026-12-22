@@ -6,6 +6,7 @@
 <div class="bookcase wood-@Model.Wood decor-@Model.ActiveDecor @(Model.Covers ? "show-covers" : "")"
      data-shelf-id="@Model.ShelfId" data-reorderable="@(Model.Reorderable ? "true" : "false")">
     @if (Model.ActiveDecor == "lights") { <div class="garland" aria-hidden="true">@for (var i = 0; i < 40; i++) { <span></span> }</div> }
+    @if (Model.Plate is not null) { <div class="shelf-plate" title="This shelf fills itself: @Model.Plate"><span>@Model.Plate</span></div> }
     <div class="bookcase-inner">
         @for (var index = 0; index < Model.Books.Count; index++)
         {

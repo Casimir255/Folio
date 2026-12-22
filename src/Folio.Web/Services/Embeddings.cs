@@ -24,7 +24,8 @@ public sealed class LlamaEmbedderService(IServiceScopeFactory scopes, ILogger<Ll
 {
     // bge models want this in front of a search query (not in front of the passages).
     private const string QueryPrefix = "Represent this sentence for searching relevant passages: ";
-    private const int MaxChars = 1_600;   // about 400 tokens: the model reads at most 512
+    private const int MaxTokens = 512;    // the most the model reads at once
+    private const int MaxChars = 1_600;   // about 400 tokens of ordinary prose
     private readonly SemaphoreSlim _gate = new(1, 1);
     private LLamaWeights? _weights;
     private LLamaEmbedder? _embedder;
@@ -45,7 +46,7 @@ public sealed class LlamaEmbedderService(IServiceScopeFactory scopes, ILogger<Ll
                 _embedder?.Dispose(); _weights?.Dispose();
                 var p = new ModelParams(config.EmbedModelPath)
                 {
-                    ContextSize = 512, BatchSize = 512, UBatchSize = 512, Embeddings = true, GpuLayerCount = config.GpuLayers,
+                    ContextSize = MaxTokens, BatchSize = MaxTokens, UBatchSize = MaxTokens, Embeddings = true, GpuLayerCount = config.GpuLayers,
                     Threads = Math.Max(1, Math.Min(4, Environment.ProcessorCount - 1)),
                 };
                 logger.LogInformation("Loading embedding model {Model}", config.EmbedModelPath);
@@ -54,7 +55,11 @@ public sealed class LlamaEmbedderService(IServiceScopeFactory scopes, ILogger<Ll
                 _key = key;
             }
             if (text.Length > MaxChars) text = text[..MaxChars];
-            var vectors = await _embedder.GetEmbeddings(query ? QueryPrefix + text : text, ct);
+            if (query) text = QueryPrefix + text;
+            // Lists of names, formulas and some languages take far more tokens than prose, and the model refuses a text that's too long.
+            for (int tokens; (tokens = _weights!.Tokenize(text, true, true, Encoding.UTF8).Length) > MaxTokens;)
+                text = text[..Math.Min(text.Length - 1, text.Length * (MaxTokens - 8) / tokens)];
+            var vectors = await _embedder.GetEmbeddings(text, ct);
             // Some models give one vector per token: average them.
             var dim = vectors[0].Length;
             var sum = new float[dim];
@@ -167,11 +172,13 @@ public class VectorIndex(IServiceScopeFactory scopes)
             .OrderByDescending(x => x.Item2).Take(take).ToList();
     }
 
-    /// <summary>Books whose whole-book vector is close to a query: for smart shelves.</summary>
-    public async Task<List<(Guid BookId, double Score)>> MatchBooksAsync(string model, float[] query, ICollection<Guid> allowed, CancellationToken ct) =>
-        (await EntriesAsync(model, ct)).Where(e => allowed.Contains(e.Key))
-            .Select(e => (e.Key, (double)Math.Max(Vectors.Dot(query, e.Value.Book), e.Value.Passages.Count == 0 ? 0 : e.Value.Passages.Max(p => Vectors.Dot(query, p.V)) * 0.95f)))
-            .OrderByDescending(x => x.Item2).ToList();
+    /// <summary>The whole-book vector of every book. The same object until a book is added or read again, so results can be kept with it.</summary>
+    public async Task<IReadOnlyDictionary<Guid, float[]>> BooksAsync(string model, CancellationToken ct)
+    {
+        var entries = await EntriesAsync(model, ct);
+        return _books.GetValue(entries, e => e.ToDictionary(x => x.Key, x => x.Value.Book));
+    }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Dictionary<Guid, Entry>, Dictionary<Guid, float[]>> _books = new();
 }
 
 /// <summary>Embeds a book: its description and a spread of passages through it.</summary>

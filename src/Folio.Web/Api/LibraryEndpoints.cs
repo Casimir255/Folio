@@ -5,6 +5,8 @@ namespace Folio.Web.Api;
 
 public record SearchResultBook(BookDto Book, IReadOnlyList<SearchHit> Hits);
 public record DismissInput(string Key);
+/// <summary>The answer to one suggested tag: books to give it to, and books it doesn't suit.</summary>
+public record TagAnswer(string? Name, List<Guid>? Add, List<Guid>? Dismiss);
 public record MergeInput(Guid KeepId, List<Guid> MergeIds);
 
 public static class LibraryEndpoints
@@ -30,6 +32,29 @@ public static class LibraryEndpoints
         });
         api.MapPost("/duplicates/merge", async (MergeInput body, ClaimsPrincipal user, LibraryTools tools) =>
             await tools.MergeAsync(user.UserId(), body.KeepId, body.MergeIds) ? Results.NoContent() : Results.NotFound());
+
+        api.MapGet("/tags/suggestions", async (ClaimsPrincipal user, TagSuggester tags, CancellationToken ct) =>
+        {
+            var s = await tags.SuggestAsync(user.UserId(), ct: ct);
+            return Results.Ok(new
+            {
+                s.Ready, s.Waiting,
+                tags = s.ByBook.SelectMany(b => b.Value.Select(t => (Tag: t, Book: b.Key))).GroupBy(x => x.Tag.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(g => new { name = g.Key, yours = g.Any(x => x.Tag.Yours), bookIds = g.Select(x => x.Book).ToList() }).OrderByDescending(g => g.bookIds.Count),
+            });
+        });
+        api.MapPost("/tags/suggestions", async (TagAnswer body, ClaimsPrincipal user, TagSuggester tags) =>
+        {
+            if (Text.Truncate(Text.Clean(body.Name), 60) is not { } name) return Results.BadRequest(new { error = "Which tag?" });
+            return Results.Ok(new { tagged = await tags.AnswerAsync(user.UserId(), name, body.Add ?? [], body.Dismiss ?? []) });
+        });
+        api.MapGet("/books/{id:guid}/tag-suggestions", async (Guid id, ClaimsPrincipal user, TagSuggester tags, Library library, CancellationToken ct) =>
+        {
+            // Tags belong to the book's owner.
+            if (await library.GetAsync(user.UserId(), id) is not { Mine: true }) return Results.NotFound();
+            var s = await tags.SuggestAsync(user.UserId(), id, ct);
+            return Results.Ok(new { s.Ready, pending = s.Waiting > 0, suggestions = s.ByBook.GetValueOrDefault(id) ?? [] });
+        });
 
         api.MapGet("/tags", async (ClaimsPrincipal user, Library library) =>
             Results.Ok((await library.TagsAsync(user.UserId())).Select(t => new { name = t.Name, count = t.Count })));

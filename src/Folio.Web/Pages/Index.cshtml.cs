@@ -31,7 +31,7 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
         HasShared = all.Any(b => !b.Mine);
         ContinueReading = all.Where(b => b.Status == ReadStatus.Reading).OrderByDescending(b => b.LastReadAt).FirstOrDefault();
         Tags = await library.TagsAsync(userId);
-        AllShelves = await shelves.ListAsync(userId);
+        AllShelves = await shelves.ListManualAsync(userId);
     }
 
     public string Link(string? view = null, LibrarySort? sort = null, ReadStatus? status = null, bool clearStatus = false,

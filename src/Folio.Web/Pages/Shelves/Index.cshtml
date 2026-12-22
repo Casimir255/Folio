@@ -13,6 +13,7 @@
     </div>
     <div class="library-actions">
         <button class="btn btn-light" data-shuffle title="Pick a random unread book from your shelves">🎲 Shelf shuffle</button>
+        <button class="btn btn-light" data-new-shelf="smart" title="A shelf that fills itself from rules">New smart shelf</button>
         <button class="btn btn-primary" data-new-shelf>New shelf</button>
     </div>
 </div>
@@ -26,9 +27,11 @@
             <a class="shelf-name" href="/shelves/@shelf.Id">@shelf.Name</a>
             <span class="count">@books.Count @(books.Count == 1 ? "book" : "books")</span>
             @if (shelf.Description is not null) { <span class="shelf-desc">@shelf.Description</span> }
+            @if (shelf.Rules is not null) { <span class="auto-badge">Fills itself</span> }
             <a class="ms-auto small" href="/shelves/@shelf.Id">Open shelf →</a>
         </header>
-        <partial name="_Bookcase" model='new BookcaseModel(books, shelf.Wood, shelf.Id, shelf.Sort == ShelfSort.Manual, EmptyText: "Empty. Drag books here, or open the shelf to add some.", Decor: shelf.Decor)' />
+        <partial name="_Bookcase" model='new BookcaseModel(books, shelf.Wood, shelf.Id, shelf.Sort == ShelfSort.Manual, EmptyText: shelf.Rules is null ? "Empty. Drag books here, or open the shelf to add some." : "No book fits the rules yet.", Decor: shelf.Decor, Plate: shelf.RulesText)' />
+        @if (shelf.Note is not null) { <p class="shelf-note">@shelf.Note</p> }
     </section>
 }
 </div>
@@ -38,8 +41,9 @@
     <div class="empty pt-3 pb-4">
         <div class="empty-mark">▥</div>
         <h2 class="h5">Make your first shelf</h2>
-        <p class="text-muted">Group books any way you like: "Favorites", "Sci-fi", "To read this summer", "Book club"…</p>
+        <p class="text-muted">Group books any way you like: "Favorites", "To read this summer", "Book club"… Or let a smart shelf fill itself: everything unread and under 300 pages, or every book about the sea.</p>
         <button class="btn btn-primary" data-new-shelf>New shelf</button>
+        <button class="btn btn-light" data-new-shelf="smart">New smart shelf</button>
     </div>
 }
 

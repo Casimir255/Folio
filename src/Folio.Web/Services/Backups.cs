@@ -171,7 +171,8 @@ public class LibraryExporter(ApplicationDbContext db, BookStorage storage)
                     tags = b.Tags.Select(t => t.Name),
                     progress = progress.Where(p => p.BookId == b.Id).Select(p => new { p.Location, p.Percent, p.UpdatedAt, p.FinishedAt }).FirstOrDefault(),
                 }),
-                shelves = shelves.Select(s => new { s.Name, s.Description, s.Wood, s.Decor, sort = s.Sort.ToString(), books = s.Books.OrderBy(x => x.Position).Select(x => x.BookId) }),
+                shelves = shelves.Select(s => new { s.Name, s.Description, s.Wood, s.Decor, sort = s.Sort.ToString(), books = s.Books.Where(x => !x.Excluded).OrderBy(x => x.Position).Select(x => x.BookId),
+                    rules = ShelfRules.FromJson(s.RulesJson), keptOff = s.Books.Where(x => x.Excluded).Select(x => x.BookId) }),
                 annotations = notes.Select(a => new { a.BookId, kind = a.Kind.ToString(), a.Location, a.Quote, a.Note, a.Color, a.Chapter, a.Percent, a.CreatedAt }),
                 readingDays = days.Select(d => new { d.Date, d.BookId, d.Seconds, d.Pages }),
             };
