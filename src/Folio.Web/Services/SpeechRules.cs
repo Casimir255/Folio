@@ -65,6 +65,9 @@ public static partial class SpeechRules
         "those", "which", "whose", "whom", "everybody", "anybody", "anyone", "no one", "someone", "nobody", "people", "everything", "nor",
     };
 
+    /// <summary>A capitalised word that's surely not a name ("The", "However", "She").</summary>
+    public static bool IsCommonWord(string word) => NotNames.Contains(word) || CommonWords.Contains(word) || Titles.Contains(word);
+
     /// <summary>The character a name in the text means, or null if it isn't one: "To Reina" → Reina, "Rhodes" → Libby, "Magic" → null.</summary>
     public static string? NameOf(string raw, Context ctx) => Clean(raw) is { } n && ctx.Canon(n) is var c && ctx.Plausible(c) ? c : null;
 
@@ -201,7 +204,7 @@ public static partial class SpeechRules
     }
 
     /// <summary>Bumped when the rules change, so cached results are worked out again.</summary>
-    public const int Version = 4;
+    public const int Version = 5;
 
     /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
     public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct)
@@ -230,10 +233,10 @@ public static partial class SpeechRules
             {
                 if (q.Speaker is null) continue;
                 known.Add(q.Speaker);
-                lines[Dialogue.Key(q.Text)] = [q.Speaker, q.Tone];
+                lines[Dialogue.Key(q.Text)] = [q.Speaker, q.Tone, q.Via];
                 count[q.Speaker] = count.GetValueOrDefault(q.Speaker) + 1;
                 // "…,” she said, placed by a name nearby or the turns: a vote for she.
-                if (q.Pronoun is not null && q.Via is "pronoun" or "turns" or "spoken to") Vote(q.Speaker, q.Pronoun);
+                if (q.Pronoun is not null && q.Via is "pronoun" or "nearby" or "turns" or "spoken to") Vote(q.Speaker, q.Pronoun);
             }
         // "Nico ran a hand through his hair": the first he/she/his/her after a name in the same sentence.
         var names = count.Keys.ToHashSet(StringComparer.Ordinal);
@@ -376,7 +379,7 @@ public static partial class SpeechRules
                     var prev = i > 0 ? speakerOf[i - 1] : null;
                     if (near == prev && People().FirstOrDefault(x => x != prev && x != ToOf(i)) is { } other) near = other;
                     if (near == ToOf(i)) continue;
-                    speakerOf[i] = near; viaOf[i] = "pronoun";
+                    speakerOf[i] = near; viaOf[i] = "nearby";   // a guess: the reader can leave it to the narrator
                 }
             }
             for (var i = 0; i < run.Count; i++)

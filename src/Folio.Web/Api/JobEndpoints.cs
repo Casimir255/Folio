@@ -84,6 +84,19 @@ public static class JobEndpoints
             foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Low);
             return Results.Ok(new { queued = ids.Count });
         });
+        // Start over on who's who in every book: what the rules, the name finder and the AI found, and everyone's
+        // scanned character lists. Voices people picked and lines they fixed stay.
+        admin.MapPost("/jobs/reset-speakers", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
+        {
+            var removed = await db.BookInsights.Where(i => SpeakerKinds.Contains(i.Kind)).ExecuteDeleteAsync();
+            foreach (var cast in await db.BookCasts.ToListAsync()) cast.Json = ListenAiService.ForgetFound(cast.Json, keepChoices: true);
+            await db.SaveChangesAsync();
+            var queued = 0;
+            if ((await ai.GetAsync()).Enabled)
+                foreach (var id in await db.Books.Where(b => b.Format == BookFormat.Epub).Select(b => b.Id).ToListAsync())
+                { await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low); queued++; }
+            return Results.Ok(new { removed, queued });
+        });
         admin.MapPost("/jobs/summarize-all", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
         {
             if (!(await ai.GetAsync()).Enabled) return Results.Conflict(new { error = "Turn AI on first." });
@@ -318,6 +331,23 @@ public static class JobEndpoints
             });
             return Results.Ok(new { lines = found!.Lines, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
         });
+        // Start over on this book's characters and speakers. ?keep=false also drops your own voice picks and fixes.
+        // What the server found is shared by everyone who reads the book, so only its owner or an admin clears that.
+        api.MapPost("/reset", async (Guid id, bool? keep, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
+        {
+            var userId = user.UserId();
+            var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared));
+            if (book is null) return Results.NotFound();
+            if (book.OwnerId == userId || user.IsInRole(Roles.Admin))
+            {
+                await db.BookInsights.Where(i => i.BookId == id && SpeakerKinds.Contains(i.Kind)).ExecuteDeleteAsync();
+                await db.Jobs.Where(j => j.BookId == id && (j.Kind == JobKinds.FindNames || j.Kind == JobKinds.ListenAi) && j.Status == JobStatus.Done).ExecuteDeleteAsync();
+                if ((await ai.GetAsync()).Enabled && book.Format == BookFormat.Epub) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Normal);
+            }
+            var cast = await db.BookCasts.FirstOrDefaultAsync(c => c.UserId == userId && c.BookId == id);
+            if (cast is not null) { cast.Json = ListenAiService.ForgetFound(cast.Json, keep != false); cast.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(); }
+            return Results.NoContent();
+        });
         api.MapPost("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
         {
             var userId = user.UserId();
@@ -331,6 +361,9 @@ public static class JobEndpoints
             return Results.Accepted($"/api/books/{id}/listen-ai", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant() });
         });
     }
+
+    private static readonly string[] SpeakerKinds =
+        [ListenAiService.SpeakersKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
 
     public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd);
 

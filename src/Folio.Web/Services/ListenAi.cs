@@ -125,6 +125,18 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         await SaveAsync(book.Id, PronounceKind, tips, model, ct);
     }
 
+    /// <summary>
+    /// A book's cast (saved per reader) without what was found automatically: the scanned character list and
+    /// their genders. keepChoices keeps the voices you picked, your line fixes and your settings; otherwise those go too.
+    /// </summary>
+    public static string ForgetFound(string json, bool keepChoices)
+    {
+        if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject o) return "{}";
+        foreach (var k in new[] { "scan", "gender", "scanned" }) o.Remove(k);
+        if (!keepChoices) foreach (var k in new[] { "characters", "fixes" }) o.Remove(k);
+        return o.ToJsonString();
+    }
+
     private static void Count(Dictionary<string, int> names, Dictionary<string, SpokenLine> lines)
     {
         foreach (var l in lines.Values) if (l.Speaker.Length > 0) names[l.Speaker] = names.GetValueOrDefault(l.Speaker) + 1;

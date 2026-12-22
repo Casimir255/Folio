@@ -288,6 +288,9 @@ public class IndexJob(ApplicationDbContext db, SearchIndex search, AiSettings ai
             await queue.EnqueueAsync(JobKinds.Summarize, book.Id, priority: JobQueue.Low);
         if (config.EmbedReady && book.Format != BookFormat.Cbz)
             await queue.EnqueueAsync(JobKinds.Embed, book.Id, priority: JobQueue.Low);
+        // Find the people in a new book right away, so its character list is ready when someone listens.
+        if (config.Enabled && book.Format == BookFormat.Epub)
+            await queue.EnqueueAsync(JobKinds.FindNames, book.Id, priority: JobQueue.Low);
         return null;
     }
 }

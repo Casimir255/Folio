@@ -98,6 +98,14 @@
     $('ai-form').addEventListener('submit', e => { e.preventDefault(); saveAi({ modelUrl: $('ai-url').value.trim(), gpuLayers: Number($('ai-gpu').value || 0) }); });
     $('ai-download').addEventListener('click', async () => { await post('/api/admin/ai/download'); loadAi(); loadJobs(); });
     $('ai-summarize-all').addEventListener('click', async () => { await post('/api/admin/jobs/summarize-all'); loadJobs(); });
+    $('ai-reset-speakers').addEventListener('click', () => { $('ai-reset-speakers-confirm').hidden = false; });
+    $('ai-reset-speakers-no').addEventListener('click', () => { $('ai-reset-speakers-confirm').hidden = true; });
+    $('ai-reset-speakers-yes').addEventListener('click', async () => {
+        $('ai-reset-speakers-confirm').hidden = true;
+        await post('/api/admin/jobs/reset-speakers');
+        $('ai-state').textContent = 'Cleared the characters and speakers of every book. They are being found again in the background.';
+        loadJobs();
+    });
     $('ai-test').addEventListener('click', async () => {
         $('ai-state').textContent = 'Asking the model… (the first time loads it into memory, which can take a little while)';
         $('ai-test').disabled = true;
