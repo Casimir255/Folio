@@ -11,15 +11,15 @@ namespace Folio.Tests;
 /// </summary>
 public class SpeakerFitTests(ITestOutputHelper output)
 {
-    private sealed record Sample(SpeechModel.Run Run, int[] Truth);
+    internal sealed record Sample(SpeechModel.Run Run, int[] Truth, int Chapter = 0);
 
     /// <summary>Every stretch of talk in a book with the true speaker of each paragraph, as an index into the run's people (0: none of them).</summary>
     private static readonly List<string> Missing = [];
 
-    private static List<Sample> Samples(MarkedBook book)
+    internal static List<Sample> Samples(MarkedBook book, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null)
     {
         var runs = new List<List<SpeechModel.Run>>();
-        SpeechRules.ResolveBook(book.Chapters, null, null, runs);
+        SpeechRules.ResolveBook(book.Chapters, null, null, runs, picks);
         var starts = book.Quotes.Select(q => q.Start).ToArray();
         var samples = new List<Sample>();
         for (var c = 0; c < runs.Count; c++)
@@ -40,7 +40,7 @@ public class SpeakerFitTests(ITestOutputHelper output)
                     truth[i] = fits.Count == 0 ? 0 : clues.Where(n => n is not null).Select(n => fits.FirstOrDefault(p => run.People[p] == n)).FirstOrDefault(p => p > 0) is > 0 and var pointed ? pointed : fits[0];
                     if (fits.Count == 0) lock (Missing) Missing.Add($"{book.Name} @{map[0]} [{(u.Tag is not null ? "tagged" : u.Unnamed ? "unnamed" : u.First ? "first" : u.Pronoun is not null ? "pronoun" : "bare")}] {string.Join(",", run.People)} ≠ {marked}: {book.Chapters[c][u.Paragraph][..Math.Min(90, book.Chapters[c][u.Paragraph].Length)]}");
                 }
-                samples.Add(new Sample(run, truth));
+                samples.Add(new Sample(run, truth, c));
             }
         return samples;
     }

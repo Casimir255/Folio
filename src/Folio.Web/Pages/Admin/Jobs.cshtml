@@ -22,13 +22,14 @@
             <label>GPU layers <input class="form-control form-control-sm d-inline-block" id="ai-gpu" type="number" min="0" max="999" style="width:5.5rem" /></label>
             <label>Processor threads <input class="form-control form-control-sm d-inline-block" id="ai-threads" type="number" min="0" max="256" style="width:5.5rem" /></label>
             <span class="text-muted" id="ai-threads-help"></span>
-            <label class="form-check m-0"><input class="form-check-input" type="checkbox" id="ai-onadd" /> <span class="form-check-label">Summarize every new book right away (otherwise only books people are reading)</span></label>
+            <label class="form-check m-0"><input class="form-check-input" type="checkbox" id="ai-onadd" /> <span class="form-check-label">Prepare every new book right away: speakers, voices, summaries and glossary (otherwise only summaries, for books people are reading)</span></label>
         </div>
         <p class="small mt-2 mb-0" id="ai-state" role="status"></p>
         <div class="d-flex gap-2 flex-wrap mt-2">
+            <button type="button" class="btn btn-sm btn-light" id="ai-suggest" hidden title="A 1.3 GB download. Recaps, summaries and character notes made with the old model are made again in the background.">Switch to Qwen3.5 2B</button>
             <button type="button" class="btn btn-sm btn-light" id="ai-download">Download model</button>
             <button type="button" class="btn btn-sm btn-light" id="ai-test">Try it</button>
-            <button type="button" class="btn btn-sm btn-light" id="ai-summarize-all">Summarize every book now</button>
+            <button type="button" class="btn btn-sm btn-light" id="ai-summarize-all">Prepare every book now</button>
             <button type="button" class="btn btn-sm btn-light" id="ai-reset-speakers">Find characters again in every book…</button>
         </div>
         <div class="small mt-2" id="ai-reset-speakers-confirm" hidden>
@@ -45,7 +46,11 @@
     <div class="ai-switches">
         <label class="form-check form-switch ai-switch">
             <input class="form-check-input" type="checkbox" data-feature="speakers" />
-            <span class="form-check-label"><strong>Speakers</strong><span class="setting-help">Works out who says the lines the rules can't place, and what the main characters sound like.</span></span>
+            <span class="form-check-label"><strong>Speakers</strong><span class="setting-help">Part of preparing a book: who says each line, what the main characters sound like, and names that are hard to say.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch ai-sub">
+            <input class="form-check-input" type="checkbox" id="ai-picks" />
+            <span class="form-check-label"><strong>Let the AI help decide who is speaking</strong><span class="setting-help">For lines the text leaves unsure. More lines get a character's voice, but in tests about one in six of those was the wrong voice. Off, such lines stay with the narrator.</span></span>
         </label>
         <label class="form-check form-switch ai-switch">
             <input class="form-check-input" type="checkbox" data-feature="moods" />

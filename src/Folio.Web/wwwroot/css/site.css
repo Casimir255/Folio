@@ -404,6 +404,7 @@ a.shelf-name:hover { color: var(--accent); }
 .ai-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .6rem 1.5rem; font-size: .9rem; }
 .ai-switch { margin: 0; }
 .ai-switch .setting-help { display: block; }
+.ai-switch:has(input:disabled) { opacity: .6; }
 .ai-hours-row { font-size: .9rem; }
 .ai-hours-row input[type=time] { width: 8.5rem; }
 .sure-range { width: min(320px, 100%); }

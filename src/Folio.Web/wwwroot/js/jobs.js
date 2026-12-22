@@ -86,10 +86,15 @@
         else text = `${s.modelName} isn't downloaded yet.`;
         text += s.enabled ? ' AI is on.' : ' AI is off.';
         if (s.summaries) text += ` ${s.summaries} chapter summaries saved across ${s.summarizedBooks} book${s.summarizedBooks === 1 ? '' : 's'}.`;
+        // Only models that were scored on it are asked who is speaking; any other leaves that to the clues in the text.
+        const picks = s.speakerPicks && s.features.speakers;
+        if (picks && !s.speakerModel) text += ' This model writes recaps and summaries, but it isn\u2019t asked who is speaking: that needs Qwen3.5 2B.';
         $('ai-state').textContent = text;
+        $('ai-suggest').hidden = !picks || s.speakerModel || s.modelUrl === s.suggestedModelUrl;
+        $('ai-suggest').dataset.url = s.suggestedModelUrl;
         $('ai-download').hidden = s.downloaded;
         $('ai-test').disabled = !s.downloaded || !s.enabled;
-        $('ai-summarize-all').disabled = !s.downloaded || !s.enabled;
+        $('ai-summarize-all').disabled = !s.downloaded || !s.enabled || (!s.features.speakers && !s.features.summaries);
     }
     // Measured on 28 novels with every speaker marked by hand: [share of lines voiced, share of those right].
     const MEASURED = { 70: [60, 93.8], 80: [54, 95.4], 85: [51, 96.1], 90: [47, 96.8], 95: [40, 97.7] };
@@ -102,6 +107,9 @@
     }
     function showControls(s) {
         document.querySelectorAll('[data-feature]').forEach(b => { b.checked = s.features[b.dataset.feature]; b.disabled = !s.enabled; });
+        // The model's picks are part of finding speakers, so the box follows that switch.
+        $('ai-picks').checked = s.speakerPicks;
+        $('ai-picks').disabled = !s.enabled || !s.features.speakers;
         $('ai-hours-on').checked = s.hoursOn;
         for (const [id, v] of [['ai-hours-start', s.hoursStart], ['ai-hours-end', s.hoursEnd]]) { if (document.activeElement !== $(id)) $(id).value = v; $(id).disabled = !s.hoursOn; }
         $('ai-hours-zone').textContent = `Time zone: ${(s.hoursOn && s.timeZone || zone).replaceAll('_', ' ')}`;
@@ -124,7 +132,9 @@
     }
     $('ai-enabled').addEventListener('change', () => saveAi({ enabled: $('ai-enabled').checked }));
     $('ai-onadd').addEventListener('change', () => saveAi({ summarizeOnAdd: $('ai-onadd').checked }));
+    $('ai-picks').addEventListener('change', () => saveAi({ speakerPicks: $('ai-picks').checked }));
     $('ai-form').addEventListener('submit', e => { e.preventDefault(); saveAi({ modelUrl: $('ai-url').value.trim(), gpuLayers: Number($('ai-gpu').value || 0), threads: Number($('ai-threads').value || 0) }); });
+    $('ai-suggest').addEventListener('click', () => saveAi({ modelUrl: $('ai-suggest').dataset.url }));
     $('ai-download').addEventListener('click', async () => { await post('/api/admin/ai/download'); loadAi(); loadJobs(); });
     $('ai-summarize-all').addEventListener('click', async () => { await post('/api/admin/jobs/summarize-all'); loadJobs(); });
     $('ai-reset-speakers').addEventListener('click', () => { $('ai-reset-speakers-confirm').hidden = false; });

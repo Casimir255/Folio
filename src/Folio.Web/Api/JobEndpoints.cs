@@ -70,8 +70,7 @@ public static class JobEndpoints
             var job = await db.Jobs.FindAsync(id);
             if (job is null) return Results.NotFound();
             if (job.Status is JobStatus.Queued or JobStatus.Running) return Results.Conflict(new { error = "That job is already waiting or running." });
-            var off = (await ai.GetAsync()).Off;
-            if (AiSettings.JobKindOf.Any(k => k.Value == job.Kind && off.Contains(k.Key))) return Results.Conflict(new { error = "That AI feature is switched off." });
+            if (AiSettings.StoppedKinds((await ai.GetAsync()).Off).Contains(job.Kind)) return Results.Conflict(new { error = "That AI feature is switched off." });
             if (job.Kind == JobKinds.Summarize && job.BookId is { } bookId)
                 await db.ChapterSummaries.Where(c => c.BookId == bookId).ExecuteDeleteAsync(); // start the summaries afresh
             var again = await queue.EnqueueAsync(job.Kind, job.BookId, job.UserId, job.Input, JobQueue.Normal);
@@ -112,9 +111,12 @@ public static class JobEndpoints
         });
         admin.MapPost("/jobs/summarize-all", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
         {
-            if (!(await ai.GetAsync()).Has(AiFeature.Summaries)) return Results.Conflict(new { error = "Turn AI and chapter summaries on first." });
-            var ids = await db.Books.Where(b => b.Format != BookFormat.Cbz).Select(b => b.Id).ToListAsync();
-            foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Summarize, id, priority: JobQueue.Low);
+            var config = await ai.GetAsync();
+            var formats = Enum.GetValues<BookFormat>().Where(config.CanPrepare).ToList();
+            if (formats.Count == 0) return Results.Conflict(new { error = "Turn AI on first, with speakers or chapter summaries." });
+            var ids = await db.Books.Where(b => formats.Contains(b.Format)).Select(b => b.Id).ToListAsync();
+            // Everything for each book in one job: speakers, voices, summaries, glossary.
+            foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Prepare, id, priority: JobQueue.Low);
             return Results.Ok(new { queued = ids.Count });
         });
 
@@ -143,6 +145,7 @@ public static class JobEndpoints
             if (body.SpeakerCutoff is { } c) await settings.SetNumberAsync(NumberSetting.SpeakerCutoff, c);
             await schedule.SaveAsync(body.HoursOn, start, end, body.TimeZone, body.PauseWhileListening);
             if (switches.Count > 0) await ai.SetOffAsync(Enum.GetValues<AiFeature>().Where(f => switches.TryGetValue(f, out var on) ? !on : before.Off.Contains(f)));
+            if (body.SpeakerPicks is { } p) await settings.SetAsync(AiSettings.SpeakerPicksKey, p ? "true" : "false");
             var after = await ai.GetAsync();
             if (after.Enabled != before.Enabled) await activity.AdminAsync(after.Enabled ? "Turned AI on" : "Turned AI off");
             foreach (var (f, on) in switches.Where(s => s.Value == before.Off.Contains(s.Key))) await activity.AdminAsync($"Switched the AI feature {f} {(on ? "on" : "off")}");
@@ -150,11 +153,14 @@ public static class JobEndpoints
             if (after.SureEnough != before.SureEnough) await activity.AdminAsync($"How sure of a speaker: {before.SureEnough:0%} changed to {after.SureEnough:0%}");
             if (after.Threads != before.Threads) await activity.AdminAsync($"AI processor threads: {before.Threads} changed to {after.Threads}");
             if (after.GpuLayers != before.GpuLayers) await activity.AdminAsync($"AI GPU layers: {before.GpuLayers} changed to {after.GpuLayers}");
-            if (after.SummarizeOnAdd != before.SummarizeOnAdd) await activity.AdminAsync(after.SummarizeOnAdd ? "New books are summarized right away" : "Only books people read are summarized");
+            if (after.SummarizeOnAdd != before.SummarizeOnAdd) await activity.AdminAsync(after.SummarizeOnAdd ? "New books are prepared right away" : "New books are no longer prepared right away");
+            if (after.SpeakerPicks != before.SpeakerPicks) await activity.AdminAsync(after.SpeakerPicks ? "Let the AI help decide who is speaking" : "Stopped the AI helping to decide who is speaking");
             var hours = await schedule.GetAsync();
             if (hours != hoursBefore) await activity.AdminAsync((hours.Limited ? $"AI hours: {AiHours.Text(hours.Start)} to {AiHours.Text(hours.End)}" : "AI hours: any time") + (hours.PauseWhileListening ? ", pausing while someone listens" : ""));
-            var dropped = AiSettings.JobKindOf.Where(k => after.Off.Contains(k.Key) && !before.Off.Contains(k.Key)).Select(k => k.Value).ToList();
+            var dropped = AiSettings.StoppedKinds(after.Off).Except(AiSettings.StoppedKinds(before.Off)).ToList();
             if (dropped.Count > 0) await runner.DropAsync(db, dropped);
+            // Preparing a book is several features in one job: one that is running starts again without what was switched off.
+            if (after.Off.Except(before.Off).Any() || before.UsePicks && !after.UsePicks) await runner.RestartAsync(db, [JobKinds.Prepare, JobKinds.ListenAi]);
             runner.Wake();
             if (generator is LlamaTextGenerator llama && (!after.Enabled || after.ModelPath != before.ModelPath || after.GpuLayers != before.GpuLayers))
                 await llama.UnloadAsync();
@@ -347,18 +353,25 @@ public static class JobEndpoints
             var userId = user.UserId();
             if (!await db.Books.AnyAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct)) return Results.NotFound();
             var c = await ai.GetAsync();
-            var job = await db.Jobs.Where(j => j.Kind == JobKinds.ListenAi && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
+            var job = await db.Jobs.Where(j => (j.Kind == JobKinds.Prepare || j.Kind == JobKinds.ListenAi) && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
             return Results.Ok(new
             {
-                ai = new { enabled = c.Has(AiFeature.Speakers), ready = c.Has(AiFeature.Speakers) && File.Exists(c.ModelPath), moods = !c.Off.Contains(AiFeature.Moods) },
-                job = job is null ? null : new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error },
+                // Preparing a book needs speakers switched on, so that is what readers are told about.
+                ai = new
+                {
+                    enabled = c.Has(AiFeature.Speakers), ready = c.Has(AiFeature.Speakers) && File.Exists(c.ModelPath), moods = !c.Off.Contains(AiFeature.Moods),
+                    summaries = c.Has(AiFeature.Summaries), speakerPicks = c.UsePicks && SpeechAsk.CanAsk(c.ModelName),
+                },
+                job = job is null ? null : new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error, result = job.Result },
                 result = await listen.ResultsAsync(id, ct),
             });
         });
-        // Who says each line by the rules alone (no AI needed): quote key → [speaker, tone]. The reader prefers
+        // Who says each line by the clues in the text (no AI needed): quote key → [speaker, tone, how]. The reader prefers
         // these to its own simpler copy of the rules, since the server sees the whole book (surnames, etc.).
-        app.MapApi("/api/books/{id:guid}/speakers").MapGet("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage,
-            IMemoryCache cache, AiSettings ai, JobQueue queue, CancellationToken ct) =>
+        // The reader's own corrections count as facts: the lines around a corrected one are placed again by it. GET goes
+        // by the corrections saved with the reader's cast; POST { fixes } by the ones sent, right after a new one is made.
+        async Task<IResult> SpeakersAsync(Guid id, Dictionary<string, string>? sent, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage,
+            IMemoryCache cache, AiSettings ai, JobQueue queue, CancellationToken ct)
         {
             var userId = user.UserId();
             var book = await db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
@@ -369,13 +382,31 @@ public static class JobEndpoints
             var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
             var config = await ai.GetAsync();
             if (names is null && config.Has(AiFeature.Names)) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
-            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}:{config.SureEnough}", async e =>
+            // Where an admin lets the local model's picks count and it has been asked about the unsure lines, they are
+            // weighed in with the other clues.
+            var (picks, stamp) = await ListenAiService.LoadPicksAsync(db, id, config, ct);
+            var key = $"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}:{config.SureEnough}:{stamp}";
+            var study = await cache.GetOrCreateAsync(key, async e =>
             {
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
-                return await SpeechRules.ResolveBookAsync(path, names, ct, config.SureEnough);
+                return await SpeechRules.StudyBookAsync(path, names, ct, picks, config.SureEnough);
             });
-            return Results.Ok(new { lines = found!.Lines, context = found.Context, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
-        });
+            var fixes = sent ?? Fixes(await db.BookCasts.AsNoTracking().Where(c => c.UserId == userId && c.BookId == id).Select(c => c.Json).FirstOrDefaultAsync(ct));
+            // Only the chapters a correction touches are worked out again, and the answer is kept until the corrections change.
+            var found = fixes.Count == 0 ? study!.Speakers : cache.GetOrCreate($"{key}:{userId}:{FixesStamp(fixes)}", e =>
+            {
+                e.SlidingExpiration = TimeSpan.FromMinutes(30);
+                return study!.With(fixes);
+            })!;
+            return Results.Ok(new { lines = found.Lines, context = found.Context, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
+        }
+        var speakers = app.MapApi("/api/books/{id:guid}/speakers");
+        speakers.MapGet("/", (Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, IMemoryCache cache, AiSettings ai, JobQueue queue, CancellationToken ct) =>
+            SpeakersAsync(id, null, user, db, storage, cache, ai, queue, ct));
+        speakers.MapPost("/", (Guid id, SpeakerFixes body, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, IMemoryCache cache, AiSettings ai, JobQueue queue, CancellationToken ct) =>
+            body.Fixes is { Count: <= 5000 } fixes && fixes.All(f => f.Key.Length <= 200 && f.Value is { Length: <= 120 })
+                ? SpeakersAsync(id, fixes, user, db, storage, cache, ai, queue, ct)
+                : Task.FromResult(Results.BadRequest(new { error = "Send the corrections as { fixes: { key: name } }." })));
         // Start over on this book's characters and speakers. ?keep=false also drops your own voice picks and fixes.
         // What the server found is shared by everyone who reads the book, so only its owner or an admin clears that.
         api.MapPost("/reset", async (Guid id, bool? keep, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
@@ -386,14 +417,15 @@ public static class JobEndpoints
             if (book.OwnerId == userId || user.IsInRole(Roles.Admin))
             {
                 await db.BookInsights.Where(i => i.BookId == id && SpeakerKinds.Contains(i.Kind)).ExecuteDeleteAsync();
-                await db.Jobs.Where(j => j.BookId == id && (j.Kind == JobKinds.FindNames || j.Kind == JobKinds.ListenAi) && j.Status == JobStatus.Done).ExecuteDeleteAsync();
+                await db.Jobs.Where(j => j.BookId == id && (j.Kind == JobKinds.FindNames || j.Kind == JobKinds.ListenAi || j.Kind == JobKinds.Prepare) && j.Status == JobStatus.Done).ExecuteDeleteAsync();
                 if ((await ai.GetAsync()).Has(AiFeature.Names) && book.Format == BookFormat.Epub) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Normal);
             }
             var cast = await db.BookCasts.FirstOrDefaultAsync(c => c.UserId == userId && c.BookId == id);
             if (cast is not null) { cast.Json = ListenAiService.ForgetFound(cast.Json, keep != false); cast.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(); }
             return Results.NoContent();
         });
-        api.MapPost("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
+        // Gets the whole book ready in one job (see PrepareJob), starting at ?href=, the chapter the reader is in.
+        api.MapPost("/", async (Guid id, string? href, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
         {
             var userId = user.UserId();
             var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared));
@@ -403,16 +435,41 @@ public static class JobEndpoints
             if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
             if (!config.Has(AiFeature.Speakers)) return Results.Conflict(new { error = "Finding speakers is switched off on this server. An admin can switch it on in Server admin.", setup = true });
             if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded. Check Server admin → Background jobs.", setup = true });
-            var job = await queue.EnqueueAsync(JobKinds.ListenAi, id, priority: JobQueue.Normal);
+            // One at a time for a book, wherever its readers are; someone asking moves a waiting one up.
+            var job = await db.Jobs.FirstOrDefaultAsync(j => j.Kind == JobKinds.Prepare && j.BookId == id && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running));
+            if (job is { Priority: > JobQueue.Normal }) { job.Priority = JobQueue.Normal; await db.SaveChangesAsync(); }
+            job ??= await queue.EnqueueAsync(JobKinds.Prepare, id, userId, href is { Length: > 0 and <= 500 } ? JsonSerializer.Serialize(new PrepareJob.Input(href), Json) : null, JobQueue.Normal, dedupe: false);
             return Results.Accepted($"/api/books/{id}/listen-ai", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant() });
         });
     }
 
+    public record SpeakerFixes(Dictionary<string, string>? Fixes);
+
+    /// <summary>The corrections in a reader's saved cast: quote key → name.</summary>
+    private static Dictionary<string, string> Fixes(string? castJson)
+    {
+        var fixes = new Dictionary<string, string>();
+        if (castJson is null) return fixes;
+        try
+        {
+            using var doc = JsonDocument.Parse(castJson);
+            if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("fixes", out var saved) && saved.ValueKind == JsonValueKind.Object)
+                foreach (var f in saved.EnumerateObject())
+                    if (f.Value.ValueKind == JsonValueKind.String) fixes[f.Name] = f.Value.GetString()!;
+        }
+        catch (JsonException) { }
+        return fixes;
+    }
+
+    private static string FixesStamp(Dictionary<string, string> fixes) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            string.Join('\n', fixes.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + "\t" + f.Value)))), 0, 12);
+
     private static readonly string[] SpeakerKinds =
-        [ListenAiService.SpeakersKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
+        [ListenAiService.SpeakersKind, ListenAiService.PicksKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
 
     public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd, int? Threads = null, int? SpeakerCutoff = null,
-        Dictionary<string, bool>? Features = null, bool? HoursOn = null, string? HoursStart = null, string? HoursEnd = null, string? TimeZone = null, bool? PauseWhileListening = null);
+        Dictionary<string, bool>? Features = null, bool? HoursOn = null, string? HoursStart = null, string? HoursEnd = null, string? TimeZone = null, bool? PauseWhileListening = null, bool? SpeakerPicks = null);
 
     private static async Task<object> AiStatusAsync(AiSettings ai, AiSchedule schedule, ApplicationDbContext db)
     {
@@ -433,6 +490,8 @@ public static class JobEndpoints
             held = await schedule.HeldAsync(),
             summarizeOnAdd = c.SummarizeOnAdd,
             downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
+            // Whether this model is one that was scored on picking speakers; if not, the admin page offers the one that was.
+            speakerPicks = c.SpeakerPicks, speakerModel = SpeechAsk.CanAsk(c.ModelName), suggestedModelUrl = AiOptions.SuggestedModelUrl,
             download = download is null ? null : ToDto(download, null),
             summaries, summarizedBooks = books,
             embedModelName = c.EmbedModelName, embedDownloaded = File.Exists(c.EmbedModelPath),

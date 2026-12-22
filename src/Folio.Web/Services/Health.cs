@@ -87,7 +87,7 @@ public class HealthService(IOptions<FolioOptions> options, ApplicationDbContext 
         var c = await ai.GetAsync();
         if (!c.Enabled) return [new("Local AI", "off", "Switched off.")];
         // A last "Run" that failed says more than a file on disk.
-        var last = await db.Jobs.Where(j => (j.Kind == JobKinds.ListenAi || j.Kind == JobKinds.Summarize || j.Kind == JobKinds.Recap || j.Kind == JobKinds.WhoIs)
+        var last = await db.Jobs.Where(j => (j.Kind == JobKinds.Prepare || j.Kind == JobKinds.ListenAi || j.Kind == JobKinds.Summarize || j.Kind == JobKinds.Recap || j.Kind == JobKinds.WhoIs)
             && (j.Status == JobStatus.Done || j.Status == JobStatus.Failed)).OrderByDescending(j => j.FinishedAt).FirstOrDefaultAsync();
         var list = new List<ServiceState>
         {
