@@ -295,6 +295,8 @@ window.FolioVoices = (() => {
     // How different characters sound from the narrator: 0 (not at all) to 1. Saved with your defaults.
     const variation = () => { const v = Number(defaults?.variation); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.4; };
     const accentsOn = () => defaults?.accents !== false;
+    // Only give a line a character's voice when Folio is sure who says it; otherwise the narrator reads it. Default on.
+    const sureOnly = () => defaults?.sureOnly !== false;
     const ACCENT_NAMES = { a: 'American', b: 'British' };
     /**
      * A character's version of the narrator, the same every time: a little of another voice blended in
@@ -543,11 +545,17 @@ window.FolioVoices = (() => {
             // Unknown speakers and the character list only matter with character voices on.
             const sec = el('div', 'cast-section'); sec.hidden = current === 'off'; container.append(sec);
 
+            const sureBox = el('label', 'cast-toggle');
+            const sureCb = el('input'); sureCb.type = 'checkbox'; sureCb.checked = sureOnly(); sureCb.id = 'cast-sure';
+            sureBox.append(sureCb, el('span', null, 'Only when Folio is sure who’s talking (otherwise the narrator reads the line)'));
+            sureCb.addEventListener('change', async () => { await setDefaults({ sureOnly: sureCb.checked }); ctx.changed?.('sure'); draw(); });
+            sec.append(sureBox);
+
             const dlg = el('select'); dlg.id = 'cast-dialogue';
             const defDialogue = defaults?.dialogue && list.some(o => o.value === defaults.dialogue) ? defaults.dialogue : null;
             fillSelect(dlg, list, cast.dialogue, defDialogue ? `My default (${shortLabel(list, defDialogue)})` : 'Same as narrator');
             dlg.addEventListener('change', () => { cast.dialogue = dlg.value || null; ctx.save(); ctx.changed?.('dialogue'); draw(); });
-            sec.append(row('Unknown speakers', dlg,
+            if (!sureOnly()) sec.append(row('Unknown speakers', dlg,
                 sampleButton(effective(dlg, () => defDialogue ?? narratorFor(cast, list, ctx.serverDefault)), () => '“Who goes there?” someone called from the dark.')));
 
             const names = ranked(cast);
@@ -607,6 +615,32 @@ window.FolioVoices = (() => {
                 b.type = 'button'; b.id = 'cast-scan'; b.disabled = scanning;
                 b.addEventListener('click', scan);
                 actions.append(b);
+            }
+            if (ctx.bookId) {
+                // Start over: forget the characters and speakers found so far and look again.
+                const b = el('button', 'cast-btn', 'Start over…');
+                b.type = 'button'; b.id = 'cast-start-over';
+                const confirmBox = el('div', 'cast-confirm'); confirmBox.hidden = true;
+                const keepLabel = el('label', 'cast-toggle');
+                const keep = el('input'); keep.type = 'checkbox'; keep.checked = true; keep.id = 'cast-start-over-keep';
+                keepLabel.append(keep, el('span', null, 'Keep the voices I picked and the lines I fixed'));
+                const go = el('button', 'cast-btn', 'Forget the characters and find them again'); go.type = 'button'; go.id = 'cast-start-over-go';
+                const cancel = el('button', 'cast-btn', 'Cancel'); cancel.type = 'button';
+                confirmBox.append(el('p', 'cast-note', 'This clears the character list and who says each line in this book, then finds them again.'), keepLabel, go, cancel);
+                b.addEventListener('click', () => { confirmBox.hidden = false; b.hidden = true; });
+                cancel.addEventListener('click', () => { confirmBox.hidden = true; b.hidden = false; });
+                go.addEventListener('click', async () => {
+                    go.disabled = true;
+                    const res = await folio.api(`/api/books/${ctx.bookId}/listen-ai/reset?keep=${keep.checked}`, { method: 'POST' }).catch(() => null);
+                    if (!res?.ok) { go.disabled = false; ctx.toast?.("Couldn't start over. Try again."); return; }
+                    for (const k of ['scan', 'gender', 'scanned']) delete cast[k];
+                    if (!keep.checked) { cast.characters = {}; cast.fixes = {}; }
+                    attachAi(cast, null); cast._aiState = undefined;
+                    attachRules(cast, await getRules(ctx.bookId));
+                    ctx.save(); ctx.changed?.('reset'); ctx.toast?.('Starting over: finding the characters again.');
+                    draw();
+                });
+                actions.append(b, confirmBox);
             }
             if (Object.keys(cast.characters ?? {}).length) {
                 const b = el('button', 'cast-btn', 'Use automatic voices for everyone');
@@ -802,7 +836,7 @@ window.FolioVoices = (() => {
     }
 
     return {
-        getAi, attachAi, getRules, attachRules, moodFor, moodsOn, modeOf, narratorVariant, variation,
+        getAi, attachAi, getRules, attachRules, moodFor, moodsOn, modeOf, narratorVariant, variation, sureOnly,
         masterVolume,
         sample, stopSample, styled, styleFor, mixVoice, rateFor, pronounce, applyEffect,
         server, options, deviceVoices, fillSelect, labelOf,

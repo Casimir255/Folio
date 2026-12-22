@@ -221,10 +221,13 @@ window.FolioSpeechText = (() => {
         if (item?.kind !== 'quote') return '';
         const fix = item.key != null ? cast.fixes[item.key] : undefined;
         if (fix !== undefined) return fix === '?' ? null : fix;
-        const ruled = item.key != null ? cast._rules?.[item.key]?.[0] : null;
-        if (ruled) return ruled;
-        if (item.speaker && !cast._rules) return item.speaker;
+        // "Only when sure" (the default): a line nobody is sure about stays with the narrator instead of a guess.
+        const sure = FolioVoices.sureOnly();
+        const rule = item.key != null ? cast._rules?.[item.key] : null;
+        if (rule?.[0] && (!sure || rule[2] !== 'nearby')) return rule[0];
         if (item.speaker && item.via === 'tag') return item.speaker;
+        if (item.speaker && !cast._rules && (!sure || item.via === 'beat')) return item.speaker;
+        if (sure) return null;
         return (item.key != null ? cast._ai?.lines?.[item.key]?.[0] : null) ?? null;
     }
     // Italic/bold settings first; otherwise the mood the AI heard in a line.
@@ -245,6 +248,7 @@ window.FolioSpeechText = (() => {
         if (mode === 'off' || item?.kind !== 'quote') return prefs.voice;
         const who = speakerOf(item);
         if (who === '') return prefs.voice;
+        if (!who && FolioVoices.sureOnly()) return prefs.voice;
         const own = who ? cast.characters[who] : null;
         if (knownVoice(own)) return own;
         if (mode === 'narrator') {

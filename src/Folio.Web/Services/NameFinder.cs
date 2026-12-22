@@ -25,7 +25,7 @@ public interface INameFinder
 /// </summary>
 public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttpClientFactory http, ILogger<OnnxNameFinder> logger) : INameFinder, IDisposable
 {
-    private const int MaxTokens = 256;
+    private const int MaxTokens = 128;
     private readonly SemaphoreSlim gate = new(1, 1);
     private InferenceSession? session;
     private Dictionary<string, int>? vocab;
@@ -82,12 +82,36 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
         var map = doc.RootElement.GetProperty("id2label");
         labels = new string[map.EnumerateObject().Count()];
         foreach (var p in map.EnumerateObject()) labels[int.Parse(p.Name)] = p.Value.GetString()!;
-        var opts = new Microsoft.ML.OnnxRuntime.SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount - 1) };
+        var opts = new Microsoft.ML.OnnxRuntime.SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, IntraOpNumThreads = Math.Max(1, Environment.ProcessorCount / Parallelism) };
         session = new InferenceSession(ModelPath, opts);
     }
 
     [GeneratedRegex(@"\p{L}[\p{L}\p{M}]*|\p{N}+|[^\s\p{L}\p{N}]")]
     private static partial Regex Words();
+
+    [GeneratedRegex(@"(?<=[.!?…][""”’)]*)\s+(?=[""“‘(]*\p{Lu})")]
+    private static partial Regex SentenceBreak();
+
+    [GeneratedRegex(@"\b\p{Lu}[\p{L}'’-]+")]
+    private static partial Regex Capitalised();
+
+    /// <summary>
+    /// The sentences worth showing the model: only those with a capitalised word that could be a name
+    /// ("The rain fell." can't name anyone). Repeated sentences are read once and counted for each time.
+    /// </summary>
+    public static Dictionary<string, int> Candidates(IEnumerable<string> paragraphs)
+    {
+        var keep = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var para in paragraphs)
+            foreach (var sentence in SentenceBreak().Split(para))
+            {
+                var t = sentence.Trim();
+                if (t.Length < 2) continue;
+                if (!Capitalised().Matches(t).Any(m => !SpeechRules.IsCommonWord(m.Value.TrimEnd('’', '\'').Replace("’s", "").Replace("'s", "")))) continue;
+                keep[t] = keep.GetValueOrDefault(t) + 1;
+            }
+        return keep;
+    }
 
     /// <summary>BERT's word pieces for one word: "Varona" → "Var", "##ona".</summary>
     private List<int> Pieces(string word)
@@ -117,36 +141,43 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
             Load();
             var names = new Dictionary<string, int>(StringComparer.Ordinal);
             // Pack paragraphs into windows of up to MaxTokens word pieces; a word's label is its first piece's.
-            var words = new List<(string Word, int First)>();
+            var sentences = Candidates(paragraphs).ToList();
+            // Sentences packed into windows of up to MaxTokens word pieces; a word's label is its first piece's.
+            var batches = new List<(List<long> Ids, List<(string Word, int First, int Times)> Words)>();
+            var words = new List<(string Word, int First, int Times)>();
             var ids = new List<long>();
-            async Task FlushAsync()
+            foreach (var (sentence, times) in sentences)
             {
-                if (words.Count == 0) return;
-                foreach (var n in Run(ids, words)) names[n] = names.GetValueOrDefault(n) + 1;
-                words.Clear(); ids.Clear();
-                await Task.Yield();
-            }
-            for (var p = 0; p < paragraphs.Count; p++)
-            {
-                ct.ThrowIfCancellationRequested();
-                foreach (Match m in Words().Matches(paragraphs[p]))
+                foreach (Match m in Words().Matches(sentence))
                 {
                     var pieces = Pieces(m.Value);
-                    if (ids.Count + pieces.Count > MaxTokens - 2) await FlushAsync();
-                    words.Add((m.Value, ids.Count + 1));
+                    if (ids.Count + pieces.Count > MaxTokens - 2) { batches.Add((ids, words)); ids = []; words = []; }
+                    words.Add((m.Value, ids.Count + 1, times));
                     ids.AddRange(pieces.Select(x => (long)x));
                 }
-                // A paragraph break ends any name in progress.
-                words.Add(("\n", -1));
-                if (progress is not null && p % 200 == 0) await progress((double)p / paragraphs.Count);
+                // A sentence break ends any name in progress.
+                words.Add(("\n", -1, 0));
             }
-            await FlushAsync();
+            if (words.Count > 0) batches.Add((ids, words));
+
+            // A few windows at once, each on a couple of cores, keeps every core busy.
+            var done = 0;
+            var found = new System.Collections.Concurrent.ConcurrentBag<(string Name, int Times)>();
+            await Parallel.ForEachAsync(batches, new ParallelOptions { MaxDegreeOfParallelism = Parallelism, CancellationToken = ct }, async (b, token) =>
+            {
+                foreach (var hit in Run(b.Ids, b.Words)) found.Add(hit);
+                var d = Interlocked.Increment(ref done);
+                if (progress is not null && d % 20 == 0) await progress((double)d / batches.Count);
+            });
+            foreach (var (n, times) in found) names[n] = names.GetValueOrDefault(n) + times;
             return names;
         }
         finally { gate.Release(); }
     }
 
-    private IEnumerable<string> Run(List<long> pieceIds, List<(string Word, int First)> words)
+    private static int Parallelism => Math.Max(1, Environment.ProcessorCount / 2);
+
+    private List<(string Name, int Times)> Run(List<long> pieceIds, List<(string Word, int First, int Times)> words)
     {
         var n = pieceIds.Count + 2;
         var input = new long[n];
@@ -166,9 +197,10 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
         var classes = logits.Dimensions[2];
 
         var current = new List<string>();
-        var spans = new List<string>();
-        void End() { if (current.Count > 0) spans.Add(string.Join(' ', current)); current.Clear(); }
-        foreach (var (word, first) in words)
+        var spans = new List<(string, int)>();
+        var times = 1;
+        void End() { if (current.Count > 0) spans.Add((string.Join(' ', current), times)); current.Clear(); }
+        foreach (var (word, first, t) in words)
         {
             if (first < 0) { End(); continue; }
             var best = 0;
@@ -176,6 +208,7 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
             var label = labels[best];
             if (label.EndsWith("PER") && char.IsLetter(word[0]))
             {
+                times = t;
                 // "B-PER" starts a new name unless it's a continuation the model split oddly.
                 if (label.StartsWith("B-") && current.Count > 0) End();
                 current.Add(word);
@@ -183,7 +216,7 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
             else End();
         }
         End();
-        return spans.Where(s => s.Length > 1 && char.IsUpper(s[0]));
+        return spans.Where(s => s.Item1.Length > 1 && char.IsUpper(s.Item1[0])).ToList();
     }
 
     public void Dispose() { session?.Dispose(); gate.Dispose(); }

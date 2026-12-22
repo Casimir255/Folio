@@ -75,7 +75,8 @@ public class ListenAiTests
             "“Why?” he asked.",
             "“Because,” she snapped.");
         Assert.Equal(("Hermione", "whisper"), (q[0].Speaker, q[0].Tone));
-        Assert.Equal(("Ron", "pronoun"), (q[1].Speaker, q[1].Via));   // named in the paragraph before
+        // Named in the paragraph before: a good guess, but a guess, so the reader can leave it to the narrator.
+        Assert.Equal(("Ron", "nearby"), (q[1].Speaker, q[1].Via));
         Assert.Equal(("Hermione", "angry"), (q[2].Speaker, q[2].Tone));
         // "He" and "The" are never names.
         Assert.Null(Assert.Single(Rules("“Run,” said He.")).Speaker);
@@ -148,6 +149,7 @@ public class ListenAiTests
         var got = await user.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
         var lines = got.GetProperty("lines");
         Assert.Equal("Libby", lines.GetProperty(Dialogue.Key("“Careful, Varona. You know this auditorium’s on a fault line, don’t you?”"))[0].GetString());
+        Assert.Contains(lines.GetProperty(Dialogue.Key("“Careful, Varona. You know this auditorium’s on a fault line, don’t you?”"))[2].GetString(), new[] { "turns", "spoken to" });
         Assert.Equal("Nico", lines.GetProperty(Dialogue.Key("“Oh, no reason. Just thought you might’ve leveled up by now, Rhodes.”"))[0].GetString());
         Assert.Equal(["Nico", "Libby"], got.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
         Assert.Equal(HttpStatusCode.NotFound, (await user.GetAsync($"/api/books/{Guid.NewGuid()}/speakers")).StatusCode);
@@ -246,6 +248,57 @@ public class ListenAiTests
         await factory.WaitForJobsAsync();
         Assert.Equal(1, factory.Names.Runs);
         Assert.Equal(["Will"], got.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
+    }
+
+    [Fact]
+    public async Task Starting_over_forgets_what_was_found_and_finds_it_again()
+    {
+        using var factory = new FolioFactory { Web = JobTests.ModelServer, AllowRegistration = true };
+        var admin = await JobTests.SignedIn(factory, "admin@example.com");
+        var id = await JobTests.Add(admin, Story([["“Hi,” said Will.", "Will waved."]]), "reset.epub");
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ModelUrl })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        await admin.GetAsync($"/api/books/{id}/speakers");
+        await factory.WaitForJobsAsync();
+        Assert.Equal(1, factory.Names.Runs);
+        var cast = new { enabled = true, scan = new Dictionary<string, int> { ["Will"] = 1, ["Kill"] = 3 }, gender = new Dictionary<string, string> { ["Kill"] = "m" },
+            characters = new Dictionary<string, string> { ["Will"] = "k:am_adam" }, fixes = new Dictionary<string, string> { ["abc"] = "Will" }, narrator = "k:af_heart" };
+        (await admin.PutAsJsonAsync($"/api/books/{id}/cast", cast)).EnsureSuccessStatusCode();
+
+        // Keep my picks: the scanned list goes, my voice for Will and my fix stay, and the names are found again.
+        (await admin.PostAsync($"/api/books/{id}/listen-ai/reset?keep=true", null)).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        var kept = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/cast", Json);
+        Assert.False(kept.TryGetProperty("scan", out _));
+        Assert.False(kept.TryGetProperty("gender", out _));
+        Assert.Equal("k:am_adam", kept.GetProperty("characters").GetProperty("Will").GetString());
+        Assert.Equal("Will", kept.GetProperty("fixes").GetProperty("abc").GetString());
+        Assert.Equal("k:af_heart", kept.GetProperty("narrator").GetString());
+        Assert.Equal(2, factory.Names.Runs);
+
+        // Everything: my picks go too.
+        (await admin.PostAsync($"/api/books/{id}/listen-ai/reset?keep=false", null)).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        var all = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/cast", Json);
+        Assert.False(all.TryGetProperty("characters", out _));
+        Assert.False(all.TryGetProperty("fixes", out _));
+        Assert.Equal(3, factory.Names.Runs);
+
+        // The admin's every-book reset.
+        var r = await admin.PostAsync("/api/admin/jobs/reset-speakers", null);
+        r.EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        Assert.Equal(4, factory.Names.Runs);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/books/{Guid.NewGuid()}/listen-ai/reset", null)).StatusCode);
+    }
+
+    [Fact]
+    public void Only_sentences_that_could_name_someone_go_to_the_name_finder()
+    {
+        var got = OnnxNameFinder.Candidates(["The rain fell. It was cold. Libby sighed. She looked at Nico.", "The rain fell. However, nobody came."]);
+        Assert.Equal(["Libby sighed.", "She looked at Nico."], got.Keys.Order());
+        // Repeats are read once and counted twice.
+        Assert.Equal(2, OnnxNameFinder.Candidates(["Nico ran.", "Nico ran."])["Nico ran."]);
     }
 
     [Fact]
