@@ -71,16 +71,20 @@ public class AiControlTests
     {
         using var factory = new FolioFactory { Web = JobTests.ModelServer };
         var admin = await WithAi(factory);
-        var book = await JobTests.Add(admin, JobTests.Novel("One came.", "Two came.", "Three came.", "Four came.", "Five came.", "Six came."), "a.epub");
+        // Chapters long enough not to be joined together: the job can step aside before each of them.
+        var book = await JobTests.Add(admin, JobTests.Novel([.. Enumerable.Range(1, 6).Select(i => $"Visitor number {i} came up the long road.")]), "a.epub");
         await factory.WaitForJobsAsync();
         (await admin.PutAsJsonAsync("/api/admin/ai", new { pauseWhileListening = true })).EnsureSuccessStatusCode();
         factory.Ai.Delay = TimeSpan.FromMilliseconds(400);
         var job = await QueueAsync(factory, JobKinds.Summarize, book);
-        for (var i = 0; i < 50 && StatusOf(factory, job.Id) != JobStatus.Running; i++) await Task.Delay(100);
+        // Someone starts listening while the model is busy with a chapter.
+        int Read() { lock (factory.Ai.Readings) return factory.Ai.Readings.Count; }
+        for (var i = 0; i < 100 && Read() == 0; i++) await Task.Delay(50);
         factory.Services.GetRequiredService<ListeningMonitor>().Heard();
         for (var i = 0; i < 50 && StatusOf(factory, job.Id) != JobStatus.Queued; i++) await Task.Delay(100);
         await Task.Delay(500);
         Assert.Equal(JobStatus.Queued, StatusOf(factory, job.Id));
+        Assert.InRange(Read(), 1, 5);
         (await admin.PutAsJsonAsync("/api/admin/ai", new { pauseWhileListening = false })).EnsureSuccessStatusCode();
         await factory.WaitForJobsAsync();
         Assert.Equal(JobStatus.Done, StatusOf(factory, job.Id));
