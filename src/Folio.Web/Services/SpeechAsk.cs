@@ -32,11 +32,10 @@ public static class SpeechAsk
     public record Asked(string Shared, List<int> Items, List<ChoiceQuestion> Questions, List<List<int>> People);
 
     /// <summary>The questions for one stretch of talk, in groups that share the text they are about.</summary>
-    /// <param name="open">The paragraphs of the run to ask about, as indexes into its items, in order.</param>
+    /// <param name="open">The paragraphs of the run to ask about (see <see cref="Worth"/>), as indexes into its items, in order.</param>
     public static List<Asked> Build(IReadOnlyList<string> paras, SpeechModel.Run run, IReadOnlyList<int> open, string? narratorName = null)
     {
-        // One person it could be is no question: whether it's them at all is for the clues to say.
-        var ask = open.Where(i => Offered(run, i).Count >= 2).ToList();
+        var ask = open.Where(i => Askable(run, i)).ToList();
         var groups = new List<Asked>();
         var at = 0;
         while (at < ask.Count)
@@ -46,6 +45,61 @@ public static class SpeechAsk
             groups.Add(Group(paras, run, group, narratorName));
         }
         return groups;
+    }
+
+    /// <summary>One person it could be is no question: whether it's them at all is for the clues to say.</summary>
+    public static bool Askable(SpeechModel.Run run, int item) => Offered(run, item).Count >= 2;
+
+    /// <summary>
+    /// The open lines worth a question: those where some answer could give a line a voice. Where the clues are split
+    /// three ways, or "nobody on the list" is likely, the line stays with the narrator whatever the model says, and
+    /// asking would only cost time. Tried with the surest answer the model can give: for all the lines at once, then
+    /// for each other line on top of those (answers lean on each other through the turn-taking). On the scored
+    /// books this drops a third of the questions and keeps 80 of the 85 lines the answers gave a voice.
+    /// </summary>
+    public static List<int> Worth(SpeechModel.Run run, IReadOnlyList<int> open)
+    {
+        var ask = open.Where(i => Askable(run, i)).ToList();
+        if (ask.Count == 0) return ask;
+        var asking = ask.ToHashSet();
+        var before = ask.Select(i => run.Items[i].Picks).ToList();
+        var w = SpeechModel.Weights;
+        Dictionary<string, double> Certain(int i, int person) => Offered(run, i).ToDictionary(p => run.People[p], p => p == person ? 1.0 : 1e-9);
+        // The open lines that would get a voice with the answers now pencilled in.
+        List<int> Voiced()
+        {
+            var post = SpeechModel.Infer(run, w, null, null, out _);
+            return [.. open.Where(i =>
+            {
+                var best = Array.IndexOf(post[i], post[i].Max());
+                return best != 0 && !run.Items[i].Unnamed && post[i][best] >= (asking.Contains(i) ? SpeechRules.AiSureEnough : SpeechRules.SureEnough);
+            })];
+        }
+        var worth = new HashSet<int>();
+        try
+        {
+            int Top(int i) => Offered(run, i).MaxBy(p => run.Items[i].Chances[p]);
+            foreach (var i in ask) run.Items[i].Picks = Certain(i, Top(i));
+            worth.UnionWith(Voiced().Where(ask.Contains));
+            // Then each remaining line on top of the answers already worth having, until nothing more is added.
+            for (var added = true; added;)
+            {
+                added = false;
+                foreach (var i in ask) run.Items[i].Picks = worth.Contains(i) ? Certain(i, Top(i)) : null;
+                var already = Voiced().Count;
+                foreach (var i in ask.Where(i => !worth.Contains(i)))
+                {
+                    foreach (var person in Offered(run, i))
+                    {
+                        run.Items[i].Picks = Certain(i, person);
+                        if (Voiced().Count > already) { worth.Add(i); added = true; break; }
+                    }
+                    run.Items[i].Picks = null;
+                }
+            }
+        }
+        finally { for (var k = 0; k < ask.Count; k++) run.Items[ask[k]].Picks = before[k]; }
+        return [.. ask.Where(worth.Contains)];
     }
 
     /// <summary>Who a line could be: the few people the clues give a real chance, in the order the scene's people are kept, so the list's order says nothing.</summary>

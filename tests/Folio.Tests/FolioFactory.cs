@@ -12,6 +12,12 @@ public class FolioFactory : WebApplicationFactory<Program>
     public string DataPath { get; } = Path.Combine(Path.GetTempPath(), "folio-tests-" + Guid.NewGuid().ToString("N"));
     public bool AllowRegistration { get; init; }
     public string? KokoroUrl { get; init; }
+    /// <summary>
+    /// A folder of real model files (a GGUF text model named <see cref="RealModel"/>, the search model and "names"):
+    /// when set, the real local models run and nothing about AI is faked. For timing, never for the ordinary tests.
+    /// </summary>
+    public string? RealModels { get; init; }
+    public string? RealModel { get; init; }
 
     /// <summary>Answers requests to Open Library, the dictionary and Kokoro instead of the real services.</summary>
     public Func<HttpRequestMessage, HttpResponseMessage> Web { get; init; } = _ => new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
@@ -22,12 +28,23 @@ public class FolioFactory : WebApplicationFactory<Program>
         builder.UseSetting("Folio:DataPath", DataPath);
         builder.UseSetting("Folio:AllowRegistration", AllowRegistration.ToString());
         if (KokoroUrl is not null) builder.UseSetting("Folio:Tts:KokoroUrl", KokoroUrl);
+        if (RealModels is not null)
+        {
+            // The app looks for its models in its own data folder: link the real ones in.
+            var models = Directory.CreateDirectory(Path.Combine(DataPath, "models")).FullName;
+            foreach (var entry in Directory.EnumerateFileSystemEntries(RealModels))
+                if (Directory.Exists(entry)) Directory.CreateSymbolicLink(Path.Combine(models, Path.GetFileName(entry)), entry);
+                else File.CreateSymbolicLink(Path.Combine(models, Path.GetFileName(entry)), entry);
+            builder.UseSetting("Folio:Ai:Enabled", "true");
+            builder.UseSetting("Folio:Ai:ModelUrl", $"https://models.example/{RealModel}");
+        }
         builder.ConfigureTestServices(services =>
         {
             services.AddHttpClient<OpenLibraryClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
             services.AddHttpClient<DictionaryClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
             services.AddHttpClient<KokoroClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
             services.AddHttpClient(DownloadModelJob.ClientName).ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
+            if (RealModels is not null) return;
             services.AddSingleton<ITextGenerator>(Ai);
             services.AddSingleton<INameFinder>(Names);
         });
@@ -86,6 +103,20 @@ public class FolioFactory : WebApplicationFactory<Program>
         }
 
         public int CountTokens(string text) => text.Length / 4;
+
+        /// <summary>Each text the model was handed to read, with how many things were asked about it in that one reading.</summary>
+        public List<(string Shared, int Asks)> Readings { get; } = [];
+
+        public async Task<AiAnswer[]> AskAsync(string system, string shared, IReadOnlyList<AiAsk> asks, CancellationToken ct)
+        {
+            lock (Readings) Readings.Add((shared, asks.Count));
+            var answers = new AiAnswer[asks.Count];
+            for (var i = 0; i < asks.Count; i++)
+                answers[i] = asks[i].Options > 0
+                    ? new AiAnswer("", (await ChooseAsync(system, shared, [new ChoiceQuestion(asks[i].Prompt, asks[i].Options)], ct))[0])
+                    : new AiAnswer(await CompleteAsync(system, shared.Length > 0 ? shared + "\n\n" + asks[i].Prompt : asks[i].Prompt, asks[i].MaxTokens, ct), []);
+            return answers;
+        }
 
         /// <summary>The questions asked as lettered choices, and how to answer them (an even split when not set).</summary>
         public List<(string Shared, ChoiceQuestion Question)> Choices { get; } = [];

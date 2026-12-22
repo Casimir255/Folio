@@ -24,33 +24,37 @@ public partial class StoryService(ApplicationDbContext db, ITextGenerator ai, Ai
     public const string GlossaryKind = "glossary";
     public static readonly string[] Types = ["character", "place", "thing", "term", "group"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const int GlossaryChars = 6_000;
+    /// <summary>Asked after the model has read a stretch of the book (see <see cref="RecapService.ReadPartAsync"/>).</summary>
+    public const string GlossaryAsk = "Now build a reader's glossary for the passage above. List the named characters, places, groups, objects and invented terms " +
+        "that matter most in it, twelve at the most, with one short sentence on what this passage tells us about each: what they say or do in it, never relationships or roles it doesn't state. " +
+        "Answer only with lines like these, and nothing else:\nname | type | note\ntype is one of: character, place, group, thing, term.";
 
-    private const string GlossarySystem = "You build a reader's glossary for a novel, one chapter at a time. List the named characters, places, groups, objects and invented terms " +
-        "that appear in the text you are given, with one short sentence on what this text tells us about each. Only use this text: describe what they say or do in it, and never guess relationships or roles it doesn't state. " +
-        "Answer only with lines: name | type | note. type is one of: character, place, group, thing, term.";
-
-    /// <summary>Makes the glossary notes for parts of a book that have none, up to <paramref name="upTo"/>.</summary>
-    public async Task BuildGlossaryAsync(Guid bookId, int? upTo, JobContext? context, CancellationToken ct)
+    /// <summary>
+    /// Makes the summary and the glossary notes for the parts of a book that lack either, up to <paramref name="upTo"/>.
+    /// Each part is read once for both. Readers come first: when someone is waiting for the model, this stops and is run again later.
+    /// </summary>
+    /// <param name="first">The part to start from (where a reader is): the parts after it are done before the ones before it.</param>
+    public async Task StudyAsync(Guid bookId, int? upTo, JobContext? context, CancellationToken ct, int first = 0, Func<int, int, string, Task>? report = null)
     {
         var model = (await settings.GetAsync()).ModelName;
         await db.BookInsights.Where(i => i.BookId == bookId && i.Kind == GlossaryKind && i.Model != model).ExecuteDeleteAsync(ct);
         var parts = await recaps.PartsAsync(bookId, ct);
         var last = Math.Min(parts.Count - 1, upTo ?? parts.Count - 1);
-        var done = (await db.BookInsights.Where(i => i.BookId == bookId && i.Kind == GlossaryKind).Select(i => i.Key).ToListAsync(ct)).ToHashSet();
-        var todo = parts.Take(last + 1).Where(p => !done.Contains(Key(p.Ordinal))).ToList();
+        var summarized = await recaps.SummarizedAsync(bookId, ct);
+        var noted = (await db.BookInsights.Where(i => i.BookId == bookId && i.Kind == GlossaryKind).Select(i => i.Key).ToListAsync(ct)).ToHashSet();
+        var todo = parts.Take(last + 1).Where(p => !summarized.Contains(p.Ordinal) || !noted.Contains(Key(p.Ordinal)))
+            .OrderBy(p => p.Ordinal < first).ThenBy(p => p.Ordinal).ToList();
         for (var i = 0; i < todo.Count; i++)
         {
-            if (context is not null)
-            {
-                if (await context.UrgentWaitingAsync()) throw JobContext.Yield();
-                await context.ReportAsync((double)i / Math.Max(1, todo.Count), $"Glossary for “{todo[i].Title}” ({i + 1} of {todo.Count})");
-            }
             var part = todo[i];
-            var text = part.Text.Length > GlossaryChars ? part.Text[..GlossaryChars] : part.Text;
-            var reply = await ai.CompleteAsync(GlossarySystem, $"Text from “{part.Title}”:\n\n{text}\n\nGlossary lines (name | type | note):", 400, ct);
-            var notes = ParseGlossary(reply, part.Text);
-            db.BookInsights.Add(new BookInsight { BookId = bookId, Kind = GlossaryKind, Key = Key(part.Ordinal), Json = JsonSerializer.Serialize(notes, Json), Model = model });
+            if (context is not null && await context.UrgentWaitingAsync()) throw JobContext.Yield();
+            if (report is not null) await report(i, todo.Count, part.Title);
+            else if (context is not null) await context.ReportAsync((double)i / Math.Max(1, todo.Count), $"Reading “{part.Title}” ({i + 1} of {todo.Count})");
+            var (summary, glossary) = (!summarized.Contains(part.Ordinal), !noted.Contains(Key(part.Ordinal)));
+            var read = await recaps.ReadPartAsync(part, summary, glossary, ct);
+            if (summary) await recaps.SaveSummaryAsync(bookId, part, read.Summary!, ct);
+            if (!glossary) continue;
+            db.BookInsights.Add(new BookInsight { BookId = bookId, Kind = GlossaryKind, Key = Key(part.Ordinal), Json = JsonSerializer.Serialize(read.Glossary, Json), Model = model });
             await db.SaveChangesAsync(ct);
         }
     }
@@ -69,6 +73,7 @@ public partial class StoryService(ApplicationDbContext db, ITextGenerator ai, Ai
             var name = m.Groups[1].Value.Trim().Trim('*', '"', '“', '”', '-', '.').Trim();
             var type = m.Groups[2].Value.ToLowerInvariant();
             if (name.Length < 2 || !chapterText.Contains(name, StringComparison.OrdinalIgnoreCase)) continue;
+            if (name.Equals("name", StringComparison.OrdinalIgnoreCase) && type == "type") continue;   // the model repeating the pattern it was shown
             if (!Types.Contains(type)) type = "term";
             if (notes.Any(n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase))) continue;
             notes.Add(new GlossaryNote(name, type, m.Groups[3].Value.Trim()));

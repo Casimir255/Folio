@@ -33,6 +33,8 @@ public sealed class Utterance
     public int Gap;
     /// <summary>What a local model made of the line, when it was asked: the chance it gave each of the people offered.</summary>
     public IReadOnlyDictionary<string, double>? Picks;
+    /// <summary>Who a reader said this is, when one did: a fact, and a clue for the lines around it. One of the conversation's People.</summary>
+    public string? Fixed;
 
     /// <summary>The answer: who, how likely (0 to 1), and the clue that carried it.</summary>
     public string? Speaker;
@@ -107,11 +109,14 @@ public static class SpeechModel
         return w[(int)f] * value;
     }
 
+    private const double Ruled = -60;   // for everyone but the person a reader named: as good as impossible
+
     /// <summary>How well person <paramref name="c"/> fits utterance <paramref name="i"/> by itself.</summary>
     public static double Emit(Run run, int i, int c, double[] w, double[]? grad = null, double scale = 0)
     {
         var u = run.Items[i];
         var who = run.People[c];
+        if (u.Fixed is not null && who != u.Fixed) return Ruled;
         double s = 0;
         // A paragraph that carries on someone's speech has that person's voice already: only what it says itself counts,
         // or a long speech would count the same leanings once for every paragraph.

@@ -42,15 +42,16 @@ public class SpeakerAiTests(ITestOutputHelper output)
 
         foreach (var path in models.Split(';', StringSplitOptions.RemoveEmptyEntries))
         {
-            var p = new ModelParams(path) { ContextSize = 4096, GpuLayerCount = 0, Threads = Math.Max(1, Environment.ProcessorCount) };
             var before = Process.GetCurrentProcess().WorkingSet64;
             LLamaWeights weights;
-            LlamaChooser chooser;
+            LlamaEngine chooser;
+            double[][] Choose(string shared, IReadOnlyList<ChoiceQuestion> questions) =>
+                [.. chooser.AskAsync(system, shared, [.. questions.Select(q => new AiAsk(q.Text, Options: q.Options))], default).GetAwaiter().GetResult().Select(a => a.Chances)];
             try
             {
-                weights = LLamaWeights.LoadFromFile(p);
-                chooser = new LlamaChooser(weights, p);
-                chooser.Choose(system, "A test.", [new ChoiceQuestion("Is this a test?\nA) yes\nB) no\nAnswer with the letter only.", 2)]);
+                weights = LLamaWeights.LoadFromFile(new ModelParams(path) { GpuLayerCount = 0 });
+                chooser = new LlamaEngine(weights, path, 4096, 0, Math.Max(1, Environment.ProcessorCount), int.Parse(Environment.GetEnvironmentVariable("FOLIO_AI_PARALLEL") ?? "4"));
+                Choose("A test.", [new ChoiceQuestion("Is this a test?\nA) yes\nB) no\nAnswer with the letter only.", 2)]);
             }
             catch (Exception e) { Log($"## {Path.GetFileName(path)}\ncould not be used: {e.GetType().Name}: {e.Message}\n"); continue; }
             using var _ = weights;
@@ -66,7 +67,7 @@ public class SpeakerAiTests(ITestOutputHelper output)
                 foreach (var asked in SpeechAsk.Build(paras, o.Sample.Run, o.Items, o.Book.Narrator))
                 {
                     double[][] answers;
-                    try { answers = chooser.Choose(system, asked.Shared, asked.Questions); }
+                    try { answers = Choose(asked.Shared, asked.Questions); }
                     catch (PromptTooLongException) { skipped += asked.Items.Count; continue; }
                     if (show-- > 0)
                         Log($"----\n{asked.Shared}\n" + string.Join("\n", asked.Questions.Select((x, q) => $"{x.Text}\n  -> {string.Join(" ", answers[q].Select(c => c.ToString("0.00")))}  truth: {(o.Sample.Truth[asked.Items[q]] is > 0 and var t ? o.Sample.Run.People[t] : "?")}")));
@@ -92,7 +93,7 @@ public class SpeakerAiTests(ITestOutputHelper output)
             File.WriteAllLines(Path.ChangeExtension(file, $".{Path.GetFileNameWithoutExtension(path)}.picks.tsv"), picks);
             Log($"## {Path.GetFileName(path)}");
             Log($"{new FileInfo(path).Length / 1e9:0.00} GB file, about {(Process.GetCurrentProcess().WorkingSet64 - before) / 1e9:0.0} GB of memory, {seconds / Math.Max(1, rows.Count):0.00} s per line " +
-                $"({rows.Count} lines in {seconds:0} s; {chooser.TokensRead} tokens read, {chooser.TokensReused} reused; {skipped} skipped as too long)");
+                $"({rows.Count} lines in {seconds:0} s; {chooser.Stats.Read} tokens read, {chooser.Stats.Reused} not read again; {skipped} skipped as too long)");
             foreach (var modern in new[] { true, false })
             {
                 var set = rows.Where(r => r.Modern == modern).ToList();
@@ -202,6 +203,37 @@ public class SpeakerAiTests(ITestOutputHelper output)
         }
         var all = Best(samples.Where(x => !x.Book.Modern).Select(x => x.Sample));
         Log($"\nBest weights on all the classics' asked lines: {all}; with the present-day lines too: {Best(samples.Select(x => x.Sample))}");
+        // Asking only where an answer could matter: how many questions that saves, and what it costs in lines voiced.
+        Log("\n## Asking only where an answer could give a line a voice\n\n| | Questions | Asked lines given a voice | right |\n|---|--:|--:|--:|");
+        foreach (var modern in new[] { false, true })
+        {
+            int questions = 0, kept = 0, voiced = 0, right = 0, voicedKept = 0, rightKept = 0;
+            foreach (var (_, s) in samples.Where(x => x.Book.Modern == modern))
+            {
+                var asked = Enumerable.Range(0, s.Run.Items.Count).Where(i => s.Run.Items[i].Picks is not null).ToList();
+                var answers = asked.Select(i => s.Run.Items[i].Picks).ToList();
+                (int Voiced, int Right) Count()
+                {
+                    var post = SpeechModel.Infer(s.Run, SpeechModel.Weights, null, null, out _);
+                    var got = asked.Select(i => (i, Best: Array.IndexOf(post[i], post[i].Max()))).Where(x => x.Best != 0 && !s.Run.Items[x.i].Unnamed
+                        && post[x.i][x.Best] >= (s.Run.Items[x.i].Picks is not null ? SpeechRules.AiSureEnough : SpeechRules.SureEnough)).ToList();
+                    return (got.Count, got.Count(x => x.Best == s.Truth[x.i]));
+                }
+                var (v, r) = Count();
+                foreach (var i in asked) s.Run.Items[i].Picks = null;
+                // What the clues alone make of the scene: the chances the questions are chosen from.
+                SpeechModel.Place(s.Run);
+                var worth = SpeechAsk.Worth(s.Run, asked);
+                for (var k = 0; k < asked.Count; k++) s.Run.Items[asked[k]].Picks = worth.Contains(asked[k]) ? answers[k] : new Dictionary<string, double>();
+                var (vk, rk) = Count();
+                for (var k = 0; k < asked.Count; k++) s.Run.Items[asked[k]].Picks = answers[k];
+                questions += asked.Count; kept += worth.Count; voiced += v; right += r; voicedKept += vk; rightKept += rk;
+            }
+            if (questions == 0) continue;
+            var name = modern ? "Present-day scenes" : "Classics";
+            Log($"| {name}, every question | {questions} | {voiced} | {(voiced == 0 ? "-" : $"{right * 100.0 / voiced:0.0}%")} |");
+            Log($"| {name}, only those worth asking | {kept} ({kept * 100.0 / questions:0}%) | {voicedKept} | {(voicedKept == 0 ? "-" : $"{rightKept * 100.0 / voicedKept:0.0}%")} |");
+        }
         Log($"\n## With those, every asked line\n\n### Classics\n\n{head}{Curve([.. samples.Where(x => !x.Book.Modern)], all)}\n### Present-day scenes\n\n{head}{Curve([.. samples.Where(x => x.Book.Modern)], all)}");
     }
 }

@@ -22,6 +22,8 @@ public static class JobKinds
     /// <summary>Vectors for search by meaning and "More like this", from the small embedding model.</summary>
     public const string Embed = "embed";
     public const string FindNames = "names";
+    /// <summary>Everything the local models make for a book, in one go: names, speakers, moods, voices, summaries, glossary.</summary>
+    public const string Prepare = "prepare";
 
     public static string Describe(string kind) => kind switch
     {
@@ -33,6 +35,7 @@ public static class JobKinds
         WhoIs => "Who's this?",
         Embed => "Index for search by meaning",
         FindNames => "Find the people in a book",
+        Prepare => "Prepare a book",
         _ => kind,
     };
 }
@@ -289,8 +292,9 @@ public class IndexJob(ApplicationDbContext db, SearchIndex search, AiSettings ai
         await search.IndexAsync(book, ct);
         await context.ReportAsync(0.9);
         var config = await ai.GetAsync();
-        if (config.Enabled && config.SummarizeOnAdd)
-            await queue.EnqueueAsync(JobKinds.Summarize, book.Id, priority: JobQueue.Low);
+        // "Right away" means all of it: one job reads the book for speakers, voices, summaries and the glossary.
+        if (config.Enabled && config.SummarizeOnAdd && book.Format != BookFormat.Cbz)
+            await queue.EnqueueAsync(JobKinds.Prepare, book.Id, priority: JobQueue.Low);
         if (config.EmbedReady && book.Format != BookFormat.Cbz)
             await queue.EnqueueAsync(JobKinds.Embed, book.Id, priority: JobQueue.Low);
         // Find the people in a new book right away, so its character list is ready when someone listens.

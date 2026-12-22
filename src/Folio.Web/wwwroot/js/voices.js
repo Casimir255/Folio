@@ -100,8 +100,12 @@ window.FolioVoices = (() => {
         return res?.ok ? res.json() : null;
     }
     // The server's rules for who says each line ({ quoteKey: [speaker, tone] }); null when offline.
-    async function getRules(bookId) {
-        const res = await folio.api(`/api/books/${bookId}/speakers`).catch(() => null);
+    // With fixes (your corrections, { quoteKey: name }), the server takes those as facts instead of the saved ones
+    // and places the lines around them again: used right after you correct a line.
+    async function getRules(bookId, fixes) {
+        const res = await folio.api(`/api/books/${bookId}/speakers`, fixes ? {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fixes }),
+        } : undefined).catch(() => null);
         return res?.ok ? await res.json() : null;
     }
     // found: { lines: { quoteKey: [speaker, tone] }, people: [{ name, lines, gender }] } from the server.
@@ -684,15 +688,15 @@ window.FolioVoices = (() => {
             else if (running) note = job.status === 'queued' ? 'Waiting its turn on the server…' : `${job.message ?? 'Working…'} ${Math.round((job.progress ?? 0) * 100)}%`;
             else if (job?.status === 'failed') note = `It stopped: ${job.error ?? 'something went wrong'}.`;
             else if (res?.complete) note = `Done: ${n} line${n === 1 ? '' : 's'} labelled in ${res.chapters} chapter${res.chapters === 1 ? '' : 's'}${res.characters?.length ? `, ${res.characters.length} character voices described` : ''}.`;
-            else if (st.ai.speakerPicks) note = 'Let the server read the book to work out who says the lines the rules miss, how each line is said, and what the main characters sound like. It runs in the background (a novel can take an hour or more); you can keep reading.';
-            else note = 'Let the server read the book to work out what the main characters sound like and which names need a respelling. It runs in the background; you can keep reading.';
+            else note = `Let the server read the book once and get all of it ready: ${st.ai.speakerPicks ? 'who says the lines the rules miss, how each line is said, ' : ''}what the main characters sound like, which names need a respelling, and a summary and glossary of every chapter. It starts with the chapter you are in and runs in the background${st.ai.speakerPicks ? ' (a novel can take an hour or so)' : ''}; you can keep reading.`;
             box.append(el('p', 'cast-note', note));
             if (st.ai.ready && !running) {
-                const b = el('button', 'cast-btn', res?.complete ? 'Run again on new chapters' : st.ai.speakerPicks ? 'Find speakers and moods' : 'Find character voices');
+                const b = el('button', 'cast-btn', res?.complete ? 'Run again on new chapters' : 'Prepare this book');
                 b.type = 'button'; b.id = 'cast-ai-run';
                 b.addEventListener('click', async () => {
                     b.disabled = true;
-                    const r = await folio.api(`/api/books/${ctx.bookId}/listen-ai`, { method: 'POST' }).catch(() => null);
+                    const href = ctx.spot?.()?.href;
+                    const r = await folio.api(`/api/books/${ctx.bookId}/listen-ai${href ? `?href=${encodeURIComponent(href)}` : ''}`, { method: 'POST' }).catch(() => null);
                     if (!r?.ok) ctx.toast?.((await r?.json().catch(() => null))?.error ?? "Couldn't start it.");
                     await refreshAi();
                 });
