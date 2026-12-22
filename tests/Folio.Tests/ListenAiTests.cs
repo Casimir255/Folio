@@ -550,8 +550,20 @@ public class ListenAiTests
         factory.Ai.Pick = (_, q) =>
             q.Text.StartsWith("How is") ? Favor(q, "angrily") :
             q.Text.Contains("You’re late") || q.Text.Contains("Not more rain") ? Favor(q, "Martha") : Favor(q, "nobody");
+        // Opening the book has the name finder go over it first.
+        factory.Names.Found = new() { ["Martha"] = 4, ["Tom"] = 2, ["Grizelda"] = 3 };
+        async Task<bool> NamesKept()
+        {
+            using var scope = factory.Services.CreateScope();
+            return (await FindNamesJob.LoadAsync(scope.ServiceProvider.GetRequiredService<Folio.Web.Data.ApplicationDbContext>(), id, default)).Names is not null;
+        }
+        await admin.GetAsync($"/api/books/{id}/speakers");
+        await factory.WaitForJobsAsync();
+        Assert.True(await NamesKept());
         (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).EnsureSuccessStatusCode();
         await factory.WaitForJobsAsync();
+        // The job clears only its own work when the model changes: the name finder's list is still there, so the job and the reader see the same people.
+        Assert.True(await NamesKept());
 
         var got = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/listen-ai", Json);
         Assert.Equal("done", got.GetProperty("job").GetProperty("status").GetString());

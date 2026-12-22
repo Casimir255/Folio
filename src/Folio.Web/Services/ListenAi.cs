@@ -84,6 +84,7 @@ public static partial class Dialogue
 public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai, AiSettings settings, BookStorage storage, ILogger<ListenAiService> logger)
 {
     public const string SpeakersKind = "speakers", PicksKind = "picks", CharactersKind = "characters", PronounceKind = "pronounce";
+    private static readonly string[] Mine = [SpeakersKind, PicksKind, CharactersKind, PronounceKind];
     public static readonly string[] Tones = ["neutral", "angry", "shouting", "whisper", "excited", "sad", "fearful", "laughing"];
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -92,7 +93,8 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
     {
         if (book.Format != BookFormat.Epub) throw new InvalidOperationException("Speaker detection works with EPUB books.");
         var model = (await settings.GetAsync()).ModelName;
-        await db.BookInsights.Where(i => i.BookId == book.Id && i.Model != model).ExecuteDeleteAsync(ct);
+        // What another model made of this book goes; the name finder's list and the glossary are not this job's to clear.
+        await db.BookInsights.Where(i => i.BookId == book.Id && i.Model != model && Mine.Contains(i.Kind)).ExecuteDeleteAsync(ct);
 
         var chapters = new List<(string Href, string Chapter, List<string> Paragraphs)>();
         await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book.Id, book.Format)).WithCancellation(ct)) chapters.Add(c);
