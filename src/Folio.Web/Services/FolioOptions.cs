@@ -34,12 +34,17 @@ public class AiOptions
     public string ModelUrl { get; set; } = SuggestedModelUrl;
     /// <summary>Qwen3.5 2B (Apache 2.0, 1.3 GB): the smallest model whose picks of who is speaking held up on the marked-up books.</summary>
     public const string SuggestedModelUrl = "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf";
-    /// <summary>How much text the model looks at at once, in tokens.</summary>
-    public int ContextSize { get; set; } = 4096;
+    /// <summary>
+    /// How much text the model can hold at once, in tokens: a chapter that fits is read in one piece. The memory
+    /// this takes grows with it (about 200 MB at 8192 for the suggested model).
+    /// </summary>
+    public int ContextSize { get; set; } = 8192;
     /// <summary>Model layers to put on the GPU. 0 runs on the CPU only; needs a GPU build of LLamaSharp to help.</summary>
     public int GpuLayers { get; set; } = 0;
-    /// <summary>CPU threads for the model. 0 lets Folio choose.</summary>
+    /// <summary>CPU threads for the model. 0 lets Folio choose: it tries a few counts when the model loads and keeps the quickest.</summary>
     public int Threads { get; set; } = 0;
+    /// <summary>How many pieces of writing the model works on at once. On a CPU, four at once come out about twice as fast as one by one.</summary>
+    public int Parallel { get; set; } = 4;
     /// <summary>A small embedding model (GGUF) for search by meaning and "More like this".</summary>
     public string EmbedModelUrl { get; set; } = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf";
     /// <summary>A Hugging Face model with a quantized ONNX named-entity model, for finding character names.</summary>

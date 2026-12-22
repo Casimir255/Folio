@@ -112,3 +112,55 @@ these tests.
 Things that were tried and made it worse: a "someone else" answer (the small models choose it three times out of
 four), listing the names once for the whole scene rather than under each question (67% right fell to 42%), and a
 worked example before the scene (67% fell to 49%).
+
+## How long the AI steps take
+
+`AiTimings.cs` runs every AI step on one real book with the real local models and writes down where the time
+went: how long each step took, how many questions or pieces of writing it needed, and how many tokens the model
+read, did not have to read again, and wrote. It only runs when asked (the folder holds the text model, the
+search model and the name finder's `names` folder, as in `DataPath/models`):
+
+    FOLIO_TIME_MODELS=/data/models FOLIO_TIME_MODEL=Qwen3.5-2B-Q4_K_M.gguf FOLIO_TIME_BOOK=/tmp/book.epub \
+      FOLIO_TIME_OUT=/tmp/time.md dotnet test --filter "FullyQualifiedName~Every_AI_step_is_timed"
+
+Add `Folio__Ai__SpeakerPicks=true` to time it with the model's speaker picks on. The output ends with what was
+written (summaries, recap, glossary, character notes), so a change that is quicker but writes worse shows.
+
+December 2026, the first seven chapters of *Alice's Adventures in Wonderland* (15,000 words), Qwen3.5 2B on a
+4-core CPU with no GPU. "Before" is every step as its own job, each loading its own view of the text; "after"
+is one *Prepare this book* job on one engine (`AiEngine.cs`).
+
+| Step | Before | After |
+|---|--:|--:|
+| Adding the book: search index, search by meaning, names | 21 s | 23 s (nothing changed here) |
+| Who says what, by the clues | 3 s | 2 s |
+| What the main characters sound like | 1 min 43 s | 52 s |
+| Names that are hard to say | 11 s | 6 s |
+| Summary and glossary of every chapter | 20 min 28 s | 8 min 40 s |
+| A recap half-way through | 74 s | 36 s |
+| "Who's this?" | 21 s | 12 s |
+| **All of it, speaker picks off** | **24 min 21 s** | **10 min 52 s** |
+| The model's speaker picks and moods, when on | 10 min 43 s (68 questions) | 4 min 29 s (50 questions) |
+| **All of it, speaker picks on** | **35 min 4 s** | **about 15 min 20 s** |
+
+Where the time went, and what changed:
+
+- **A chapter is read once.** Before, a chapter was read once for its summary and again for its glossary, and
+  long chapters were summarized in pieces and then the pieces summarized. Now the model reads a chapter once
+  (the window is 8,192 tokens, so most chapters fit whole) and writes the summary and the glossary side by side
+  from that one reading.
+- **Writing side by side.** Four pieces of writing under way at once come out about twice as fast as one after
+  another, so what can be written together is: a chapter's summary and glossary, the descriptions of all the
+  main characters, the two halves of a recap.
+- **What was read stays read.** Questions about the same scene share one reading of it, and the engine keeps
+  the last shared reading, so the next question about the same text starts where the last one stopped.
+- **Fewer questions.** With speaker picks on, a line is only asked about when some answer could give it a voice
+  (`SpeechAsk.Worth`): a third fewer questions, and nearly the same lines voiced (80 against 85 on the first
+  sample above).
+- **All the cores.** A few thread counts are tried out when the model loads and the quickest kept; before it
+  was always one fewer than the cores.
+- **One job.** The model is loaded once, the chapter the reader is in goes first, and every chapter is saved as
+  it is done.
+
+Run to run the totals move by half a minute or so. Reading is the limit now: the model reads about 95 tokens a second on this CPU and writes about 10, and neither
+moves much with more of the same cores. A GPU build changes both.

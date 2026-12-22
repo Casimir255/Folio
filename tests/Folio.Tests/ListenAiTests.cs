@@ -433,6 +433,107 @@ public class ListenAiTests
         Assert.Equal("Weasley", ctx.Canon("Weasley"));
     }
 
+    // Two people named once, then a long back-and-forth with no names in it.
+    private static readonly string[] Kitchen =
+    [
+        "Tom and Martha had the kitchen to themselves that morning.",
+        "“Ready?” asked Tom.",
+        "“Almost,” said Martha.",
+        "“Is it done?”",
+        "“Not yet.”",
+        "“And now?”",
+        "“Go on, then.”",
+        "“Thank you.”",
+        "“Mind the step.”",
+        "“I always do.”",
+        "“You never do.”",
+        "“Once. I fell once.”",
+        "“Twice.”",
+        "“The second time was the dog.”",
+    ];
+
+    // The key of the quote in a paragraph (the words inside the quotation marks, tag left out).
+    private static string QuoteKey(int paragraph) => QuoteKey(Kitchen[paragraph]);
+    private static string QuoteKey(string paragraph) => Dialogue.Key(paragraph[..(paragraph.IndexOf('”') + 1)]);
+
+    [Fact]
+    public void One_corrected_line_puts_the_talk_around_it_right()
+    {
+        string[] later = ["Evening came.", "“Supper?” asked Martha.", "“Please,” said Tom."];
+        var study = SpeechRules.StudyBook([[.. Kitchen], [.. later]]);
+        var before = study.Speakers;
+        // With no more to go on, the two take turns from the last name: Tom, Martha, Tom…
+        Assert.Equal(["Tom", "Martha", "Tom", "Martha", "Tom", "Martha"], Enumerable.Range(3, 6).Select(p => before.Lines[QuoteKey(p)][0]));
+
+        // The reader says the third line was still Martha's. That is a fact now, and every turn after it follows from it.
+        var after = study.With(new Dictionary<string, string> { [QuoteKey(3)] = "Martha" });
+        Assert.Equal(["Martha", "fixed"], [after.Lines[QuoteKey(3)][0], after.Lines[QuoteKey(3)][2]]);
+        Assert.Equal(["Tom", "Martha", "Tom", "Martha", "Tom"], Enumerable.Range(4, 5).Select(p => after.Lines[QuoteKey(p)][0]));
+        Assert.All(Enumerable.Range(4, 3), p => Assert.Equal("turns", after.Lines[QuoteKey(p)][2]));
+        // The names the book gives are still the book's, and other chapters are as they were.
+        Assert.Equal(["Tom", "Martha"], [after.Lines[QuoteKey(1)][0], after.Lines[QuoteKey(2)][0]]);
+        Assert.Equal("Martha", after.Lines[QuoteKey(later[1])][0]);
+
+        // A correction in the middle: the lines after it follow it, and the lines before it are no longer sure
+        // (somewhere back there the turns slipped, and nothing says where).
+        var middle = study.With(new Dictionary<string, string> { [QuoteKey(9)] = "Martha" });
+        Assert.Equal(["Tom", "Martha"], [middle.Lines[QuoteKey(10)][0], middle.Lines[QuoteKey(11)][0]]);
+        Assert.Equal("turns", middle.Lines[QuoteKey(10)][2]);
+        Assert.Equal("nearby", middle.Lines[QuoteKey(6)][2]);
+
+        // Saying what the clues already said changes nobody.
+        var same = study.With(new Dictionary<string, string> { [QuoteKey(9)] = "Tom" });
+        Assert.Equal(Enumerable.Range(1, 12).Select(p => before.Lines[QuoteKey(p)][0]), Enumerable.Range(1, 12).Select(p => same.Lines[QuoteKey(p)][0]));
+
+        // "Nobody we know" is a fact too: the line gets no character, whatever the book said.
+        Assert.Equal("Martha", before.Lines[QuoteKey(2)][0]);
+        var nobody = study.With(new Dictionary<string, string> { [QuoteKey(2)] = "?" });
+        Assert.False(nobody.Lines.ContainsKey(QuoteKey(2)));
+        // And so is a different name from the one the book seems to give ("said Martha" was about another line).
+        var other = study.With(new Dictionary<string, string> { [QuoteKey(2)] = "Tom" });
+        Assert.Equal(["Tom", "fixed"], [other.Lines[QuoteKey(2)][0], other.Lines[QuoteKey(2)][2]]);
+        // The key can be the quote in its place (its own key and the key of the quote before), as the reader saves it.
+        var placed = study.With(new Dictionary<string, string> { [SpeechRules.ContextKey(QuoteKey(3), QuoteKey(2))] = "Martha" });
+        Assert.Equal("Tom", placed.Lines[QuoteKey(4)][0]);
+
+        // Nothing to correct, nothing worked out again, and the book itself is never changed by a reader's corrections.
+        Assert.Same(before, study.With(new Dictionary<string, string>()));
+        Assert.Same(before, study.With(new Dictionary<string, string> { [Dialogue.Key("“These words are not in the book.”")] = "Tom" }));
+        Assert.Same(before, study.Speakers);
+        Assert.Equal("Martha", study.With(new Dictionary<string, string>()).Lines[QuoteKey(4)][0]);
+    }
+
+    [Fact]
+    public async Task A_readers_corrections_come_back_with_the_lines_around_them_placed_again()
+    {
+        using var factory = new FolioFactory { AllowRegistration = true };
+        var mom = await JobTests.SignedIn(factory, "mom@example.com");
+        var kid = await JobTests.SignedIn(factory, "kid@example.com");
+        var id = await JobTests.Add(mom, Story([Kitchen]), "kitchen.epub");
+        (await mom.PatchAsJsonAsync($"/api/books/{id}", new { shared = true })).EnsureSuccessStatusCode();
+        static string? Who(JsonElement got, int paragraph) =>
+            got.GetProperty("lines").TryGetProperty(QuoteKey(paragraph), out var line) && line[2].GetString() != "nearby" ? line[0].GetString() : null;
+        async Task<JsonElement> Saved(HttpClient who) => await who.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
+
+        Assert.Equal(["Tom", "Martha", "Tom"], Enumerable.Range(3, 3).Select(p => Who(Saved(mom).Result, p)));
+
+        // Sent with the request: the reader has just corrected a line, and nothing is saved yet.
+        var sent = await mom.PostAsJsonAsync($"/api/books/{id}/speakers", new { fixes = new Dictionary<string, string> { [QuoteKey(3)] = "Martha" } });
+        var now = await sent.Content.ReadFromJsonAsync<JsonElement>(Json);
+        Assert.Equal(["Martha", "Tom", "Martha"], Enumerable.Range(3, 3).Select(p => Who(now, p)));
+        Assert.Equal("Martha", Who(await Saved(mom), 4));
+
+        // Saved with the reader's voices for the book, they are used from then on, and only for that reader.
+        var cast = JsonSerializer.Serialize(new { enabled = true, fixes = new Dictionary<string, string> { [QuoteKey(3)] = "Martha" } });
+        (await mom.PutAsync($"/api/books/{id}/cast", new StringContent(cast, Encoding.UTF8, "application/json"))).EnsureSuccessStatusCode();
+        Assert.Equal(["Martha", "Tom", "Martha"], Enumerable.Range(3, 3).Select(p => Who(Saved(mom).Result, p)));
+        Assert.Equal(["Tom", "Martha", "Tom"], Enumerable.Range(3, 3).Select(p => Who(Saved(kid).Result, p)));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await mom.PostAsJsonAsync($"/api/books/{id}/speakers", new { })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await mom.PostAsJsonAsync($"/api/books/{id}/speakers", new { fixes = new Dictionary<string, string> { ["k"] = new string('x', 500) } })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await mom.PostAsJsonAsync($"/api/books/{Guid.NewGuid()}/speakers", new { fixes = new Dictionary<string, string>() })).StatusCode);
+    }
+
     [Fact]
     public async Task A_long_chapter_is_asked_about_in_small_pieces()
     {
@@ -571,10 +672,12 @@ public class ListenAiTests
         var lines = result.GetProperty("lines");
         // The clues lean to Martha and the model says Martha: together that is sure. "!" hints at a mood, so the model was asked how the line is said too.
         Assert.Equal(["Martha", "angry"], lines.GetProperty(Dialogue.Key("“Not more rain!”")).EnumerateArray().Select(x => x.GetString()));
-        // Here the clues can't tell Martha from Tom. The model's word alone isn't enough for a voice: it stays a guess.
+        // Here the clues can't tell Martha from Tom. The model's word alone wouldn't be enough for a voice, so it isn't
+        // asked (a question takes seconds) and the line stays a guess.
         Assert.False(lines.TryGetProperty(Dialogue.Key("“You’re late!”"), out _));
+        Assert.DoesNotContain(factory.Ai.Choices, c => c.Question.Text.Contains("You’re late"));
         // Nothing in the text hints at a mood for "Of course it was.", so nobody asked.
-        Assert.Equal(2, factory.Ai.Choices.Count(c => c.Question.Text.StartsWith("How is")));
+        Assert.Single(factory.Ai.Choices, c => c.Question.Text.StartsWith("How is"));
         // Tagged lines come from the clues; the model was never asked about them.
         Assert.Equal(["Tom", "neutral"], lines.GetProperty(Dialogue.Key("“Pouring,”")).EnumerateArray().Select(x => x.GetString()));
         Assert.DoesNotContain(factory.Ai.Choices, c => c.Question.Text.Contains("Pouring") || c.Question.Text.Contains("The road was flooded"));
@@ -583,7 +686,7 @@ public class ListenAiTests
         // What the reader goes by has the model's picks weighed in, and says so.
         var speakers = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
         Assert.Equal(["Martha", "neutral", "ai"], speakers.GetProperty("lines").GetProperty(Dialogue.Key("“Not more rain!”")).EnumerateArray().Select(x => x.GetString()));
-        Assert.Equal(["Martha", "neutral", "nearby"], speakers.GetProperty("lines").GetProperty(Dialogue.Key("“You’re late!”")).EnumerateArray().Select(x => x.GetString()));
+        Assert.False(speakers.GetProperty("lines").TryGetProperty(Dialogue.Key("“You’re late!”"), out _));
         Assert.True(result.GetProperty("complete").GetBoolean());
         // Only characters with a few lines get described: Martha has 3, Tom 2.
         var martha = Assert.Single(result.GetProperty("characters").EnumerateArray());

@@ -90,7 +90,9 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Labels every chapter not labelled yet, then describes the main characters and finds names to pronounce.</summary>
-    public async Task AnalyzeAsync(Book book, JobContext? context, CancellationToken ct)
+    /// <param name="startHref">The chapter to start with (where a reader is); the ones before it come last.</param>
+    /// <param name="onCast">Called when the chapters are done and the voices are next.</param>
+    public async Task AnalyzeAsync(Book book, JobContext? context, CancellationToken ct, string? startHref = null, Func<Task>? onCast = null)
     {
         if (book.Format != BookFormat.Epub) throw new InvalidOperationException("Speaker detection works with EPUB books.");
         var config = await settings.GetAsync();
@@ -115,8 +117,10 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         // The same view of the book as the reader gets, so only lines that are unsure there are asked about.
         var (rules, speakers) = SpeechRules.Study([.. chapters.Select(c => c.Paragraphs)], people);
         var steps = chapters.Count + 2;
-        for (var c = 0; c < chapters.Count; c++)
+        var start = startHref is null ? 0 : Math.Max(0, RecapService.PartIndexFor([.. chapters.Select((x, i) => new BookPart(i, x.Chapter, [x.Href], ""))], startHref));
+        for (var n = 0; n < chapters.Count; n++)
         {
+            var c = (start + n) % chapters.Count;
             var (href, title, paras) = chapters[c];
             var key = Truncate(href, 300);
             // Finished, unless the model may be asked now and wasn't then.
@@ -124,7 +128,7 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
             if (context is not null)
             {
                 if (await context.UrgentWaitingAsync()) throw JobContext.Yield();
-                await context.ReportAsync((double)c / steps, $"Finding speakers in “{title}” ({c + 1} of {chapters.Count})");
+                await context.ReportAsync((double)n / steps, $"Finding speakers in “{title}” ({n + 1} of {chapters.Count})");
             }
             var (lines, picks) = await LabelChapterAsync(paras, speakers, ct, rules, picked.GetValueOrDefault(key), context is null ? null : context.UrgentWaitingAsync, ask);
             await db.BookInsights.Where(i => i.BookId == book.Id && i.Key == key && (i.Kind == SpeakersKind || i.Kind == PicksKind)).ExecuteDeleteAsync(ct);
@@ -136,8 +140,9 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
             Count(names, lines);
         }
 
+        if (onCast is not null) await onCast();
         if (context is not null) await context.ReportAsync((double)chapters.Count / steps, "Picturing the main characters' voices");
-        var cast = await DescribeCharactersAsync(chapters, names, ct);
+        var cast = await DescribeCharactersAsync(chapters, names, rules, ct);
         await SaveAsync(book.Id, CharactersKind, cast, model, ct);
 
         if (context is not null) await context.ReportAsync((double)(chapters.Count + 1) / steps, "Finding names that are hard to say");
@@ -206,7 +211,10 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         {
             var open = Enumerable.Range(0, run.Items.Count).Where(i => run.Items[i] is { Unnamed: false } u && (u.Speaker is null || u.Sure < SpeechRules.SureEnough)
                 && !picks.Lines.ContainsKey(u.Paragraph)).ToList();
-            foreach (var asked in SpeechAsk.Build(paras, run, open, rules.NarratorName))
+            // Lines no answer could settle aren't asked about; they are noted as looked at, so a later run doesn't try again.
+            var worth = SpeechAsk.Worth(run, open);
+            foreach (var i in open.Where(i => SpeechAsk.Askable(run, i) && !worth.Contains(i))) picks.Lines[run.Items[i].Paragraph] = [];
+            foreach (var asked in SpeechAsk.Build(paras, run, worth, rules.NarratorName))
             {
                 if (pause is not null && await pause()) return (Lines(paras, known, rules, picks), picks with { Done = false });
                 try
@@ -291,22 +299,26 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         "voice is one or two words such as deep, gravelly, bright, soft, warm, crisp, gentle, harsh, husky.";
 
     /// <summary>The main speakers (most lines first) with what the model thinks they sound like.</summary>
-    private async Task<List<CharacterVoice>> DescribeCharactersAsync(List<(string Href, string Chapter, List<string> Paragraphs)> chapters, Dictionary<string, int> names, CancellationToken ct)
+    private async Task<List<CharacterVoice>> DescribeCharactersAsync(List<(string Href, string Chapter, List<string> Paragraphs)> chapters, Dictionary<string, int> names, SpeechRules.Context rules, CancellationToken ct)
     {
+        // "He said" and "she said" in the book itself say more about who is a man or a woman than the model's reading of a few passages.
+        string? Told(string name) => rules.GenderOf(name) switch { 'm' => "male", 'f' => "female", _ => null };
         var main = names.Where(n => n.Value >= 3).OrderByDescending(n => n.Value).Take(12).ToList();
         var all = chapters.SelectMany(c => c.Paragraphs).ToList();
+        // The first few paragraphs that mention each of them: where books usually describe a character.
+        var passages = main.Select(m => all.Where(p => p.Contains(m.Key.Split(' ')[0], StringComparison.Ordinal)).Take(5).Select(p => p.Length > 500 ? p[..500] + "…" : p).ToList()).ToList();
+        // Asked about together: the few words each answer takes are written side by side.
+        var asked = Enumerable.Range(0, main.Count).Where(i => passages[i].Count > 0).ToList();
+        var replies = await ai.AskAsync(CastingSystem, "", [.. asked.Select(i => new AiAsk($"Character: {main[i].Key}\n\nPassages:\n{string.Join("\n\n", passages[i])}\n\nAnswer: gender | age | voice", 24))], ct);
         var cast = new List<CharacterVoice>();
-        foreach (var (name, lines) in main)
+        for (var i = 0; i < main.Count; i++)
         {
-            // The first few paragraphs that mention them: where books usually describe a character.
-            var first = name.Split(' ')[0];
-            var mentions = all.Where(p => p.Contains(first, StringComparison.Ordinal)).Take(5).Select(p => p.Length > 500 ? p[..500] + "…" : p).ToList();
-            if (mentions.Count == 0) { cast.Add(new CharacterVoice(name, lines, null, null, null)); continue; }
-            var reply = await ai.CompleteAsync(CastingSystem, $"Character: {name}\n\nPassages:\n{string.Join("\n\n", mentions)}\n\nAnswer: gender | age | voice", 24, ct);
-            var parts = reply.Split('\n')[0].Split('|').Select(x => x.Trim().ToLowerInvariant().Trim('.', '*')).ToArray();
-            string? Pick(int i, params string[] allowed) => parts.Length > i && allowed.Contains(parts[i]) ? parts[i] : null;
+            var (name, lines) = main[i];
+            if (asked.IndexOf(i) is not (>= 0 and var at)) { cast.Add(new CharacterVoice(name, lines, Told(name), null, null)); continue; }
+            var parts = replies[at].Text.Split('\n')[0].Split('|').Select(x => x.Trim().ToLowerInvariant().Trim('.', '*')).ToArray();
+            string? Pick(int k, params string[] allowed) => parts.Length > k && allowed.Contains(parts[k]) ? parts[k] : null;
             var voice = parts.Length > 2 && Regex.IsMatch(parts[2], @"^[a-z][a-z ,-]{1,30}$") ? parts[2] : null;
-            cast.Add(new CharacterVoice(name, lines, Pick(0, "male", "female"), Pick(1, "child", "young", "adult", "old"), voice));
+            cast.Add(new CharacterVoice(name, lines, Told(name) ?? Pick(0, "male", "female"), Pick(1, "child", "young", "adult", "old"), voice));
         }
         return cast;
     }
@@ -339,9 +351,10 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
             .Concat(counts.Where(c => c.Value >= 3).OrderByDescending(c => c.Value).Select(c => c.Key))
             .Distinct().Where(w => !CommonWords.Contains(w) && LooksUnusual(w) && IsNameOnly(w, text)).Take(30).ToList();
         if (candidates.Count == 0) return [];
-        var reply = await ai.CompleteAsync(PronounceSystem, string.Join("\n", candidates), 12 * candidates.Count + 20, ct);
+        // A few names to each ask, the asks written side by side: quicker than one long list.
+        var replies = await ai.AskAsync(PronounceSystem, "", [.. candidates.Chunk(8).Select(group => new AiAsk(string.Join("\n", group), 12 * group.Length + 20))], ct);
         var tips = new List<PronunciationTip>();
-        foreach (var line in reply.Split('\n'))
+        foreach (var line in replies.SelectMany(r => r.Text.Split('\n')))
         {
             var m = Regex.Match(line, @"^\W*([A-Z][\p{L}’'-]+)\s*(?:->|→|:|=|–|-)\s*([A-Za-z][A-Za-z -]{1,40}?)\s*\.?$");
             if (!m.Success || !candidates.Contains(m.Groups[1].Value)) continue;

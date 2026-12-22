@@ -30,8 +30,8 @@ public class StoryTests
         await factory.WaitForJobsAsync();
 
         factory.Ai.Reply = p =>
-            p.Contains("Glossary lines") && p.Contains("red door") ? "Anna | character | Anna opened the red door.\nThe red door | thing | A door Anna opened." :
-            p.Contains("Glossary lines") ? "Anna | character | A girl who found a key.\nThe garden | place | Where the key was." :
+            p.Contains("reader's glossary") && p.Contains("red door") ? "Anna | character | Anna opened the red door.\nThe red door | thing | A door Anna opened." :
+            p.Contains("reader's glossary") ? "Anna | character | A girl who found a key.\nThe garden | place | Where the key was." :
             p.Contains("Who or what is") ? "Anna is the girl who found the key and opened the red door." : "Notes.";
 
         // Reading chapter 3: the first look starts the background work.

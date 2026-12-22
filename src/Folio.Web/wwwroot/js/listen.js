@@ -349,6 +349,7 @@ window.FolioSpeechText = (() => {
     }
 
     let retries = 0;
+    let peeked = null;             // the chapter whose following chapter has been looked into
     async function loop(token) {
         while (playing && token === run) {
             if (sleepAt && Date.now() >= sleepAt) { pause('Sleep timer: stopped.'); return; }
@@ -370,6 +371,11 @@ window.FolioSpeechText = (() => {
             const voice = voiceFor(item), engine = engineFor(voice);
             currentVoice = voice;
             prefetchAhead(items.slice(index + 1, index + 1 + PREFETCH));
+            // Near the end of a chapter the next one's first lines are fetched too, so it starts without a wait.
+            if (index + 1 + PREFETCH > items.length && peeked !== items && adapter.speech.peekNext) {
+                peeked = items;
+                adapter.speech.peekNext(MAX_LEN).then(next => { if (next && token === run) prefetchAhead(next.slice(0, PREFETCH)); }).catch(() => { });
+            }
             const waiting = engine === kokoro && !kokoro.isReady(item, voiceId(voice));
             setStatus(waiting ? 'Preparing voice…' : null);
             setLoading(waiting);
@@ -687,6 +693,15 @@ window.FolioSpeechText = (() => {
         renderCast();
         FolioReader.toast(who === '' ? 'This line is read by the narrator now.' : who === '?' ? 'This line uses the dialogue voice now.' : `Got it: ${who} says this.`);
         if (playing && items[index] === item) restartCurrent();
+        // Your correction is a fact the server places the lines around it by: in a back-and-forth, fixing one line
+        // puts the rest of the exchange right. Only that chapter is worked out again, and only lines whose voice
+        // changed get new sound.
+        if (cast.enabled !== false) FolioVoices.getRules(bookId, cast.fixes).then(found => {
+            if (!found) return;
+            FolioVoices.attachRules(cast, found);
+            if (chipItem) showSpeaker(chipItem);
+            if (playing) prefetchAhead(items.slice(index + 1, index + 1 + PREFETCH));
+        }).catch(() => { });
     }
     function openSpeakerMenu() {
         const item = chipItem;
@@ -741,6 +756,7 @@ window.FolioSpeechText = (() => {
         editorHandle = FolioVoices.editor(castBody, {
             cast, bookId, list: voiceList, serverDefault: server.defaultVoice, lang: bookLang(),
             save: saveCast, toast: FolioReader.toast,
+            spot: () => adapter?.recapSpot?.(),
             scan: adapter?.speech.scanSpeakers ? f => adapter.speech.scanSpeakers(f) : null,
             changed(what) {
                 if (what === 'narrator' || what === 'default') {
