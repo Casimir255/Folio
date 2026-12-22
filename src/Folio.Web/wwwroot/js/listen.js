@@ -194,8 +194,10 @@ window.FolioSpeechText = (() => {
     let castLoaded = null;
     let kokoroDown = false;        // the server voice failed: use the narrator's device voice for everyone
     function loadCast() {
-        castLoaded ??= Promise.all([FolioVoices.getCast(bookId), FolioVoices.getAi(bookId).catch(() => null), FolioVoices.getRules(bookId).catch(() => null)])
-            .then(([c, ai, rules]) => { cast = FolioVoices.attachRules(FolioVoices.attachAi(c, ai), rules); resumeSpot = c.lastSpot ?? null; }).catch(() => { });
+        // Who says what is only worked out when character voices are on.
+        castLoaded ??= FolioVoices.getCast(bookId)
+            .then(c => Promise.all([c, FolioVoices.getAi(bookId).catch(() => null), c.enabled ? FolioVoices.getRules(bookId).catch(() => null) : undefined]))
+            .then(([c, ai, rules]) => { cast = FolioVoices.attachAi(c, ai); if (rules !== undefined) FolioVoices.attachRules(cast, rules); resumeSpot = c.lastSpot ?? null; }).catch(() => { });
         return castLoaded;
     }
     // Where listening got to, so leaving the reader and coming back (on any device) picks up at the

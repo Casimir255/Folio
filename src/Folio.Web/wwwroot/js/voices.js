@@ -62,9 +62,8 @@ window.FolioVoices = (() => {
         const c = res?.ok ? await res.json() : {};
         const d = await getDefaults();
         // A book you've never set up starts from your defaults.
-        if (c.enabled === undefined && d.castOn) c.enabled = true;
-        // Books from before the modes: their own voices if you turned them on, otherwise your default mode.
-        if (c.mode === undefined && c.enabled === true && d.voiceMode === undefined) c.mode = 'cast';
+        // Character voices are on for a new book unless you turned them off in your defaults.
+        if (c.enabled === undefined) c.enabled = d.castOn !== false;
         return Object.assign({ enabled: false, narrator: null, dialogue: null, characters: {}, fixes: {}, scan: {}, gender: {} }, c);
     }
     const putters = new Map();
@@ -286,8 +285,10 @@ window.FolioVoices = (() => {
     // ---------- one narrator, a light touch per character ----------
     // Modes: 'narrator' (default: everyone is read by the narrator, each character a steady variation of it),
     // 'cast' (a different voice per character) and 'off' (the narrator reads everything the same).
-    const MODES = [['narrator', 'One narrator, a light touch per character'], ['cast', 'A different voice per character'], ['off', 'Narrator only, no changes']];
+    // With character voices off, the narrator reads the whole book as is: no blends, pitch or accents.
+    const MODES = [['narrator', 'One narrator, a light touch per character'], ['cast', 'A different voice per character']];
     function modeOf(cast) {
+        if (!cast?.enabled) return 'off';
         const m = cast?.mode ?? defaults?.voiceMode ?? 'narrator';
         return MODES.some(([v]) => v === m) ? m : 'narrator';
     }
@@ -493,18 +494,35 @@ window.FolioVoices = (() => {
             container.append(row('My default narrator (all books)', def,
                 sampleButton(effective(def, () => fallback), () => 'It was a quiet morning, and the river ran past the old stone mill.')));
 
-            // How characters sound: one narrator with a light touch each (default), their own voices, or no change.
+            // Character voices on or off for this book, and your default for books you haven't set up.
+            const toggle = el('label', 'cast-toggle');
+            const box = el('input'); box.type = 'checkbox'; box.checked = !!cast.enabled; box.id = 'cast-enabled';
+            toggle.append(box, el('span', null, 'Character voices in this book'));
+            box.addEventListener('change', () => {
+                cast.enabled = box.checked;
+                if (cast.enabled && cast._rules === undefined && ctx.bookId) getRules(ctx.bookId).then(r => { attachRules(cast, r); draw(); });
+                ctx.save(); ctx.changed?.('enabled'); draw();
+            });
+            container.append(toggle);
+            const defToggle = el('label', 'cast-toggle');
+            const defBox = el('input'); defBox.type = 'checkbox'; defBox.checked = defaults?.castOn !== false; defBox.id = 'cast-default-enabled';
+            defToggle.append(defBox, el('span', null, 'Character voices on for books I haven’t set up'));
+            defBox.addEventListener('change', async () => { await setDefaults({ castOn: defBox.checked }); ctx.changed?.('default'); });
+            container.append(defToggle);
+            const current = modeOf(cast);
+            if (current === 'off') {
+                container.append(el('p', 'cast-note', 'The narrator reads the whole book in one voice.'));
+            }
+            if (current !== 'off') {
             const mode = el('select'); mode.id = 'cast-mode';
             for (const [v, label] of MODES) { const o = el('option', null, label); o.value = v; mode.append(o); }
-            mode.value = modeOf(cast);
+            mode.value = current;
             mode.addEventListener('change', () => {
                 cast.mode = mode.value;
-                cast.enabled = mode.value !== 'off';
-                if (cast.enabled && !Object.keys(cast.scan ?? {}).length && ctx.scan && !scanning) scan();
+                if (mode.value === 'cast' && !Object.keys(cast.scan ?? {}).length && !cast._ruleCounts && ctx.scan && !scanning) scan();
                 ctx.save(); ctx.changed?.('enabled'); draw();
             });
             container.append(row('Characters sound', mode));
-            const current = modeOf(cast);
             if (current === 'narrator') {
                 // Account-wide: how far a character's voice moves from the narrator, and whether accents vary.
                 const slider = el('input'); slider.type = 'range'; slider.min = '0'; slider.max = '100'; slider.step = '5'; slider.id = 'cast-variation';
@@ -521,31 +539,34 @@ window.FolioVoices = (() => {
                 cb.addEventListener('change', async () => { await setDefaults({ accents: cb.checked }); ctx.changed?.('variation'); draw(); });
                 container.append(acc);
             }
+            }
+            // Unknown speakers and the character list only matter with character voices on.
+            const sec = el('div', 'cast-section'); sec.hidden = current === 'off'; container.append(sec);
 
             const dlg = el('select'); dlg.id = 'cast-dialogue';
             const defDialogue = defaults?.dialogue && list.some(o => o.value === defaults.dialogue) ? defaults.dialogue : null;
             fillSelect(dlg, list, cast.dialogue, defDialogue ? `My default (${shortLabel(list, defDialogue)})` : 'Same as narrator');
             dlg.addEventListener('change', () => { cast.dialogue = dlg.value || null; ctx.save(); ctx.changed?.('dialogue'); draw(); });
-            container.append(row('Unknown speakers', dlg,
+            sec.append(row('Unknown speakers', dlg,
                 sampleButton(effective(dlg, () => defDialogue ?? narratorFor(cast, list, ctx.serverDefault)), () => '“Who goes there?” someone called from the dark.')));
 
             const names = ranked(cast);
-            container.append(el('div', 'panel-head cast-head', names.length ? `Characters (${names.length})` : 'Characters'));
-            if (scanning) container.append(el('p', 'cast-note cast-progress', 'Reading the book for speakers…'));
-            if (!names.length && !scanning) container.append(el('p', 'cast-note', ctx.scan
+            sec.append(el('div', 'panel-head cast-head', names.length ? `Characters (${names.length})` : 'Characters'));
+            if (scanning) sec.append(el('p', 'cast-note cast-progress', 'Reading the book for speakers…'));
+            if (!names.length && !scanning) sec.append(el('p', 'cast-note', ctx.scan
                 ? 'No characters yet. Find them in the book, or tap the speaker name while listening to add one.'
                 : 'No characters yet. Open the book in the reader to find them.'));
             if (names.length > TOP) {
                 const search = el('input', 'cast-search'); search.type = 'search'; search.placeholder = 'Find a character…'; search.value = filter;
                 search.setAttribute('aria-label', 'Find a character');
                 search.addEventListener('input', () => { filter = search.value; drawList(); });
-                container.append(search);
+                sec.append(search);
             }
             const listEl = el('div', 'cast-list');
-            container.append(listEl);
+            sec.append(listEl);
             const more = el('button', 'cast-btn cast-more'); more.type = 'button';
             more.addEventListener('click', () => { showAll = !showAll; drawList(); });
-            container.append(more);
+            sec.append(more);
 
             function drawList() {
                 listEl.replaceChildren();
@@ -597,13 +618,13 @@ window.FolioVoices = (() => {
             keep.type = 'button'; keep.id = 'cast-make-default';
             keep.title = 'New books start with this narrator, this unknown-speaker voice, and character voices on or off as here';
             keep.addEventListener('click', async () => {
-                await setDefaults({ voice: narratorFor(cast, list, ctx.serverDefault), dialogue: cast.dialogue ?? defaults?.dialogue ?? null, castOn: modeOf(cast) !== 'off', voiceMode: modeOf(cast) });
+                await setDefaults({ voice: narratorFor(cast, list, ctx.serverDefault), dialogue: cast.dialogue ?? defaults?.dialogue ?? null, castOn: modeOf(cast) !== 'off', voiceMode: modeOf(cast) === 'off' ? (defaults?.voiceMode ?? 'narrator') : modeOf(cast) });
                 ctx.toast?.('Saved as your defaults for every book.');
                 draw();
             });
             actions.append(keep);
-            container.append(actions);
-            container.append(el('p', 'cast-note', (modeOf(cast) === 'narrator'
+            sec.append(actions);
+            sec.append(el('p', 'cast-note', (modeOf(cast) === 'narrator'
                 ? 'Every character is read by your narrator with a light touch of their own: a little of another voice, a slightly higher or lower pitch, and sometimes the other accent. Turn variation down for less, or pick a voice to give someone their own. '
                 : 'Busy characters get their own voice automatically; people with a line or two share a few background voices. Pick a voice to override. ')
                 + 'If a line has the wrong speaker, tap the name above the text while listening; Folio remembers. Saved to your account.'));
@@ -775,7 +796,7 @@ window.FolioVoices = (() => {
             } finally { scanning = false; draw(); }
         }
         draw();
-        if (ctx.bookId && cast._rules === undefined) getRules(ctx.bookId).then(r => { attachRules(cast, r); draw(); });
+        if (ctx.bookId && cast.enabled && cast._rules === undefined) getRules(ctx.bookId).then(r => { attachRules(cast, r); draw(); });
         if (ctx.bookId && cast._aiState === undefined) getAi(ctx.bookId).then(st => { attachAi(cast, st); if (st?.result?.chapters) ctx.changed?.('ai'); draw(); });
         return { redraw: draw, scan };
     }
