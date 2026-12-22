@@ -249,6 +249,43 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("BookTags");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.BookVector", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Chapter")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Href")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Snippet")
+                        .HasColumnType("TEXT");
+
+                    b.Property<byte[]>("Vector")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BookId", "Ordinal");
+
+                    b.ToTable("BookVectors");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.ChapterSummary", b =>
                 {
                     b.Property<Guid>("BookId")
@@ -725,6 +762,17 @@ namespace Folio.Web.Data.Migrations
                 {
                     b.HasOne("Folio.Web.Domain.Book", "Book")
                         .WithMany("Tags")
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Book");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.BookVector", b =>
+                {
+                    b.HasOne("Folio.Web.Domain.Book", "Book")
+                        .WithMany()
                         .HasForeignKey("BookId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();

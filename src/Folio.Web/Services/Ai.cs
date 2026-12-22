@@ -4,19 +4,24 @@ using Folio.Web.Domain;
 using LLama;
 using LLama.Common;
 using LLama.Sampling;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
 
-public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd)
+public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd,
+    string EmbedModelUrl = "", string EmbedModelPath = "")
 {
     public string ModelName => Path.GetFileNameWithoutExtension(ModelPath);
+    public string EmbedModelName => Path.GetFileNameWithoutExtension(EmbedModelPath);
+    public bool EmbedReady => Enabled && EmbedModelPath.Length > 0 && File.Exists(EmbedModelPath);
 }
 
 /// <summary>AI settings: appsettings first, then what an admin changed on the admin page.</summary>
 public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
 {
-    public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd";
+    public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd",
+        EmbedModelUrlKey = "Ai.EmbedModelUrl";
 
     public async Task<AiConfig> GetAsync()
     {
@@ -25,7 +30,8 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
         var url = await settings.GetAsync(ModelUrlKey) ?? o.ModelUrl;
         var gpu = int.TryParse(await settings.GetAsync(GpuLayersKey), out var g) ? g : o.GpuLayers;
         var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
-        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd);
+        var embed = await settings.GetAsync(EmbedModelUrlKey) ?? o.EmbedModelUrl;
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed));
     }
 
     public string ModelPathFor(string url)
@@ -133,23 +139,26 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
 }
 
 /// <summary>Downloads the model file, with progress, resuming a partial download when the server allows it.</summary>
-public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<DownloadModelJob> logger) : IJobHandler
+public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<DownloadModelJob> logger, ApplicationDbContext db, JobQueue queue) : IJobHandler
 {
     public const string ClientName = "ModelDownload";
+    public const string EmbedInput = "embed";
     public string Kind => JobKinds.DownloadModel;
     public JobLane Lane => JobLane.General;
 
     public async Task<string?> RunAsync(Job job, JobContext context, CancellationToken ct)
     {
-        var config = await ai.GetAsync();
-        if (!AiSettings.ValidUrl(config.ModelUrl)) throw new InvalidOperationException("The model address must be an https link to a .gguf file.");
-        if (File.Exists(config.ModelPath)) return "Already downloaded.";
-        Directory.CreateDirectory(Path.GetDirectoryName(config.ModelPath)!);
-        var part = config.ModelPath + ".part";
+        var c = await ai.GetAsync();
+        // Input "embed" fetches the small embedding model instead of the text model.
+        var (url, path) = job.Input == EmbedInput ? (c.EmbedModelUrl, c.EmbedModelPath) : (c.ModelUrl, c.ModelPath);
+        if (!AiSettings.ValidUrl(url)) throw new InvalidOperationException("The model address must be an https link to a .gguf file.");
+        if (File.Exists(path)) return "Already downloaded.";
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var part = path + ".part";
 
         var client = http.CreateClient(ClientName);
         var have = File.Exists(part) ? new FileInfo(part).Length : 0;
-        using var request = new HttpRequestMessage(HttpMethod.Get, config.ModelUrl);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
         if (have > 0) request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(have, null);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException($"The download server answered {(int)response.StatusCode}.");
@@ -180,8 +189,12 @@ public class DownloadModelJob(AiSettings ai, IHttpClientFactory http, ILogger<Do
                 throw new InvalidOperationException("That address didn't give a GGUF model file.");
             }
         }
-        File.Move(part, config.ModelPath, overwrite: true);
-        logger.LogInformation("Downloaded AI model to {Path}", config.ModelPath);
+        File.Move(part, path, overwrite: true);
+        logger.LogInformation("Downloaded AI model to {Path}", path);
+        // With the search model here, index every book for search by meaning in the background.
+        if (job.Input == EmbedInput)
+            foreach (var id in await db.Books.Where(b => b.Format != BookFormat.Cbz).Select(b => b.Id).ToListAsync(ct))
+                await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Low);
         return "Downloaded.";
     }
 }

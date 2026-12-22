@@ -568,3 +568,16 @@ a.shelf-name:hover { color: var(--accent); }
 .book-voices .cast-ai { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .2rem; }
 .book-voices .pron-suggest { margin: .3rem 0 .5rem; }
 .book-voices .pron-suggest .pron-row span { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }
+
+/* search by meaning and "More like this" */
+.meaning-results { display: grid; gap: .5rem; }
+.meaning-hit { display: flex; gap: .7rem; align-items: flex-start; text-decoration: none; color: inherit; padding: .4rem; border-radius: 8px; }
+.meaning-hit:hover { background: rgba(0,0,0,.04); }
+.meaning-hit .hit-snippet { font-size: .85rem; color: var(--muted, #6b6b6b); margin-top: .15rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.more-like-row { display: flex; gap: .8rem; overflow-x: auto; padding-bottom: .3rem; }
+.more-like-book { flex: none; width: 96px; text-decoration: none; color: inherit; font-size: .78rem; }
+.more-like-cover { display: flex; align-items: center; justify-content: center; width: 96px; height: 144px; border-radius: 4px; overflow: hidden; background: #e8e2d6; box-shadow: 0 2px 6px rgba(0,0,0,.15); text-align: center; padding: 0; }
+.more-like-cover img { width: 100%; height: 100%; object-fit: cover; }
+.more-like-cover span { padding: .4rem; font-size: .72rem; }
+.more-like-title { display: block; margin-top: .3rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.more-like-author { display: block; color: var(--muted, #6b6b6b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -83,6 +83,11 @@
             </div>
         </form>
 
+        <section class="mt-4 more-like" id="more-like" hidden>
+            <h2 class="h6 section-label">More like this</h2>
+            <div class="more-like-row" id="more-like-row"></div>
+        </section>
+
         @if (b.Format != BookFormat.Cbz)
         {
             <section class="mt-4 book-voices" id="book-voices" data-format="@b.Format" data-language="@b.Language">
@@ -176,4 +181,5 @@
         <script src="~/js/voices.js" asp-append-version="true"></script>
         <script src="~/js/book-voices.js" asp-append-version="true"></script>
     }
+    <script src="~/js/book-ai.js" asp-append-version="true"></script>
 }

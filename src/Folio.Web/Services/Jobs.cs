@@ -19,6 +19,8 @@ public static class JobKinds
     public const string ListenAi = "listen-ai";
     /// <summary>"Who's this?" for one reader at one spot.</summary>
     public const string WhoIs = "whois";
+    /// <summary>Vectors for search by meaning and "More like this", from the small embedding model.</summary>
+    public const string Embed = "embed";
 
     public static string Describe(string kind) => kind switch
     {
@@ -28,6 +30,7 @@ public static class JobKinds
         DownloadModel => "Download AI model",
         ListenAi => "Find speakers and moods",
         WhoIs => "Who's this?",
+        Embed => "Index for search by meaning",
         _ => kind,
     };
 }
@@ -278,8 +281,11 @@ public class IndexJob(ApplicationDbContext db, SearchIndex search, AiSettings ai
         await context.ReportAsync(0.1, "Reading the text");
         await search.IndexAsync(book, ct);
         await context.ReportAsync(0.9);
-        if ((await ai.GetAsync()).Enabled && (await ai.GetAsync()).SummarizeOnAdd)
+        var config = await ai.GetAsync();
+        if (config.Enabled && config.SummarizeOnAdd)
             await queue.EnqueueAsync(JobKinds.Summarize, book.Id, priority: JobQueue.Low);
+        if (config.EmbedReady && book.Format != BookFormat.Cbz)
+            await queue.EnqueueAsync(JobKinds.Embed, book.Id, priority: JobQueue.Low);
         return null;
     }
 }

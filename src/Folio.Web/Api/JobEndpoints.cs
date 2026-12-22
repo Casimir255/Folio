@@ -76,6 +76,13 @@ public static class JobEndpoints
             foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Index, id, priority: JobQueue.Low);
             return Results.Ok(new { queued = ids.Count });
         });
+        admin.MapPost("/jobs/embed-all", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
+        {
+            if (!(await ai.GetAsync()).EmbedReady) return Results.Conflict(new { error = "Turn AI on and let the search model download first." });
+            var ids = await db.Books.Where(b => b.Format != BookFormat.Cbz).Select(b => b.Id).ToListAsync();
+            foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Low);
+            return Results.Ok(new { queued = ids.Count });
+        });
         admin.MapPost("/jobs/summarize-all", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
         {
             if (!(await ai.GetAsync()).Enabled) return Results.Conflict(new { error = "Turn AI on first." });
@@ -101,6 +108,8 @@ public static class JobEndpoints
                 await llama.UnloadAsync();
             // Turning AI on fetches the model straight away.
             if (after.Enabled && !File.Exists(after.ModelPath)) await queue.EnqueueAsync(JobKinds.DownloadModel, priority: JobQueue.Normal);
+            // ...and the small search model, after which every book gets indexed for search by meaning.
+            if (after.Enabled && !File.Exists(after.EmbedModelPath)) await queue.EnqueueAsync(JobKinds.DownloadModel, input: DownloadModelJob.EmbedInput, priority: JobQueue.Normal);
             return Results.Ok(await AiStatusAsync(ai, db));
         });
         admin.MapPost("/ai/download", async (JobQueue queue, AiSettings ai) =>
@@ -228,6 +237,49 @@ public static class JobEndpoints
         });
     }
 
+    // ---- library AI: search by meaning and "More like this" (small local embedding model) ----
+    public record MeaningResult(BookDto Book, double Score, string? Snippet, string? Href, string? Chapter);
+
+    /// <summary>Books (and the passage inside each) closest in meaning to a query. Books without vectors yet are queued.</summary>
+    public static async Task<(bool Ready, int Missing, List<MeaningResult> Results)> MeaningSearchAsync(string userId, string q, int take,
+        AiSettings ai, ITextEmbedder embedder, VectorIndex index, Library library, JobQueue queue, CancellationToken ct)
+    {
+        var c = await ai.GetAsync();
+        if (!c.EmbedReady || string.IsNullOrWhiteSpace(q)) return (c.EmbedReady, 0, []);
+        var books = (await library.ListAsync(userId)).Where(b => b.Format != BookFormat.Cbz).ToDictionary(b => b.Id);
+        var have = await index.EmbeddedAsync(c.EmbedModelName, ct);
+        var missing = books.Keys.Where(id => !have.Contains(id)).ToList();
+        foreach (var id in missing.Take(200)) await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Low);
+        var vector = await embedder.EmbedAsync(q.Length > 500 ? q[..500] : q, true, ct);
+        var hits = await index.SearchAsync(c.EmbedModelName, vector, books.Keys, take, ct);
+        return (true, missing.Count, hits.Select(h => new MeaningResult(books[h.BookId], Math.Round(h.Score, 3), h.Snippet, h.Href, h.Chapter)).ToList());
+    }
+
+    public static void MapLibraryAiApi(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapApi("/api");
+        api.MapGet("/search/meaning", async (string? q, int? take, ClaimsPrincipal user, AiSettings ai, ITextEmbedder embedder, VectorIndex index, Library library, JobQueue queue, CancellationToken ct) =>
+        {
+            if (q is { Length: > 500 }) return Results.BadRequest(new { error = "That's a long search. Try a sentence or two." });
+            var (ready, missing, results) = await MeaningSearchAsync(user.UserId(), q ?? "", Math.Clamp(take ?? 20, 1, 50), ai, embedder, index, library, queue, ct);
+            return Results.Ok(new { ready, missing, results });
+        });
+        api.MapGet("/books/{id:guid}/similar", async (Guid id, int? take, ClaimsPrincipal user, AiSettings ai, VectorIndex index, Library library, JobQueue queue, CancellationToken ct) =>
+        {
+            var books = (await library.ListAsync(user.UserId())).ToDictionary(b => b.Id);
+            if (!books.ContainsKey(id)) return Results.NotFound();
+            var c = await ai.GetAsync();
+            if (!c.EmbedReady) return Results.Ok(new { ready = false, results = Array.Empty<object>() });
+            if (!(await index.EmbeddedAsync(c.EmbedModelName, ct)).Contains(id))
+            {
+                await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Normal);
+                return Results.Ok(new { ready = true, pending = true, results = Array.Empty<object>() });
+            }
+            var similar = await index.SimilarAsync(c.EmbedModelName, id, books.Keys, Math.Clamp(take ?? 8, 1, 30), ct);
+            return Results.Ok(new { ready = true, pending = false, results = similar.Select(s => new { book = books[s.BookId], score = Math.Round(s.Score, 3) }) });
+        });
+    }
+
     // ---- listening AI: speakers, moods, character voices, pronunciations (one shared result per book) ----
     public static void MapListenAiApi(this IEndpointRouteBuilder app)
     {
@@ -265,7 +317,9 @@ public static class JobEndpoints
     {
         var c = await ai.GetAsync();
         var file = new FileInfo(c.ModelPath);
-        var download = await db.Jobs.Where(j => j.Kind == JobKinds.DownloadModel).OrderByDescending(j => j.Id).FirstOrDefaultAsync();
+        var download = await db.Jobs.Where(j => j.Kind == JobKinds.DownloadModel && j.Input == null).OrderByDescending(j => j.Id).FirstOrDefaultAsync();
+        var embedDownload = await db.Jobs.Where(j => j.Kind == JobKinds.DownloadModel && j.Input == DownloadModelJob.EmbedInput).OrderByDescending(j => j.Id).FirstOrDefaultAsync();
+        var embedded = await db.BookVectors.Where(v => v.Ordinal < 0 && v.Model == c.EmbedModelName).CountAsync();
         var summaries = await db.ChapterSummaries.CountAsync();
         var books = await db.ChapterSummaries.Select(s => s.BookId).Distinct().CountAsync();
         return new
@@ -274,6 +328,8 @@ public static class JobEndpoints
             downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
             download = download is null ? null : ToDto(download, null),
             summaries, summarizedBooks = books,
+            embedModelName = c.EmbedModelName, embedDownloaded = File.Exists(c.EmbedModelPath),
+            embedDownload = embedDownload is null ? null : ToDto(embedDownload, null), embeddedBooks = embedded,
         };
     }
 
