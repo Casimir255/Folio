@@ -11,7 +11,7 @@
         <h2 class="h5 m-0">Local AI</h2>
         <label class="form-check form-switch ms-auto m-0"><input class="form-check-input" type="checkbox" id="ai-enabled" /> <span class="form-check-label">On</span></label>
     </div>
-    <p class="small text-muted mt-2 mb-2">Powers “Previously on…” recaps. The model runs inside Folio on this server (CPU is fine, a GPU is faster). Nothing is sent to the cloud. Turning it on downloads the model once.</p>
+    <p class="small text-muted mt-2 mb-2">The model runs inside Folio on this server (CPU is fine, a GPU is faster). Nothing is sent to the cloud. Turning it on downloads the model once.</p>
     <form id="ai-form" class="tts-form">
         <label class="form-label small m-0" for="ai-url">Model (a GGUF file)</label>
         <div class="d-flex gap-2 flex-wrap align-items-center">
@@ -37,6 +37,67 @@
             <button type="button" class="btn btn-sm btn-light" id="ai-reset-speakers-no">Cancel</button>
         </div>
     </form>
+</section>
+
+<section class="admin-card" id="ai-features">
+    <h2 class="h5">What the AI does</h2>
+    <p class="small text-muted mb-2">Switching something off stops its waiting jobs and hides it from readers. What it already made is kept.</p>
+    <div class="ai-switches">
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="speakers" />
+            <span class="form-check-label"><strong>Speakers</strong><span class="setting-help">Works out who says the lines the rules can't place, and what the main characters sound like.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="moods" />
+            <span class="form-check-label"><strong>Moods</strong><span class="setting-help">Reads angry, whispered or laughing lines that way.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="names" />
+            <span class="form-check-label"><strong>Name finding</strong><span class="setting-help">Finds the people in each new book, for its character list.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="summaries" />
+            <span class="form-check-label"><strong>Chapter summaries</strong><span class="setting-help">The story so far and the glossary, made in the background for books people read.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="recaps" />
+            <span class="form-check-label"><strong>Previously on…</strong><span class="setting-help">A short recap when someone comes back to a book. Writes the few summaries it needs.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="whoIs" />
+            <span class="form-check-label"><strong>Who's this?</strong><span class="setting-help">Answers from what the reader has read so far.</span></span>
+        </label>
+        <label class="form-check form-switch ai-switch">
+            <input class="form-check-input" type="checkbox" data-feature="meaning" />
+            <span class="form-check-label"><strong>Search by meaning</strong><span class="setting-help">Finds passages by what they are about, and powers “More like this”.</span></span>
+        </label>
+    </div>
+</section>
+
+<section class="admin-card" id="ai-hours">
+    <h2 class="h5">When the AI works</h2>
+    <p class="small text-muted mb-2">For the long background jobs. What a reader is waiting for, like a recap, always goes ahead, and you can start any job early with <strong>Run now</strong>.</p>
+    <div class="d-flex flex-wrap gap-2 align-items-center ai-hours-row">
+        <label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="ai-hours-on" /> <span class="form-check-label">Only between</span></label>
+        <input class="form-control form-control-sm" id="ai-hours-start" type="time" aria-label="AI hours start" />
+        <span>and</span>
+        <input class="form-control form-control-sm" id="ai-hours-end" type="time" aria-label="AI hours end" />
+        <span class="setting-help" id="ai-hours-zone"></span>
+    </div>
+    <label class="form-check form-switch mt-2 mb-0"><input class="form-check-input" type="checkbox" id="ai-listening" /> <span class="form-check-label">Pause while someone is listening with a Kokoro voice, so narration keeps up</span></label>
+    <p class="small mt-2 mb-0" id="ai-hours-state" role="status"></p>
+</section>
+
+<section class="admin-card" id="ai-sure">
+    <h2 class="h5">How sure Folio must be of a speaker</h2>
+    <p class="small text-muted mb-2">A line gets its character's voice only when Folio is at least this sure who says it. The narrator reads the rest. This is for readers who keep “Only when sure” on.</p>
+    <div class="d-flex flex-wrap gap-3 align-items-center">
+        <span class="small">More character voices</span>
+        <input type="range" class="form-range sure-range" id="ai-cutoff" min="60" max="95" step="5" aria-label="How sure, in percent" />
+        <span class="small">Fewer mistakes</span>
+        <strong id="ai-cutoff-value"></strong>
+    </div>
+    <p class="small text-muted mt-2 mb-0" id="ai-cutoff-help"></p>
 </section>
 
 <section class="admin-card">

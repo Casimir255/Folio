@@ -51,7 +51,7 @@ public static partial class NarrationEndpoints
     {
         var api = app.MapApi("/api/tts");
         api.MapGet("/", async (NarrationService narration, CancellationToken ct) => Results.Ok(await narration.StatusAsync(ct: ct)));
-        api.MapPost("/speech", async (SpeechInput body, NarrationService narration, CancellationToken ct) =>
+        api.MapPost("/speech", async (SpeechInput body, NarrationService narration, ListeningMonitor listening, CancellationToken ct) =>
         {
             var text = Spaces().Replace(body.Text ?? "", " ").Trim();
             if (text.Length == 0) return Results.BadRequest(new { error = "Nothing to read." });
@@ -63,6 +63,7 @@ public static partial class NarrationEndpoints
             if (BlendVoices(voice) is not { } parts) return Results.BadRequest(new { error = "Unknown voice." });
             var hidden = await narration.HiddenVoicesAsync();
             if (hidden.Contains(SplitAccent(voice).Voice) || parts.Any(hidden.Contains)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
+            listening.Heard();
             try
             {
                 var path = await narration.SpeechFileAsync(text, voice, ct);

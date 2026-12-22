@@ -400,6 +400,13 @@ a.shelf-name:hover { color: var(--accent); }
 .setting-input input[type=number] { width: 6.5rem; }
 .setting-help { color: var(--muted); font-size: .82rem; }
 .setting-state { grid-column: 2 / -1; font-size: .8rem; color: #1e6b34; }
+
+.ai-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .6rem 1.5rem; font-size: .9rem; }
+.ai-switch { margin: 0; }
+.ai-switch .setting-help { display: block; }
+.ai-hours-row { font-size: .9rem; }
+.ai-hours-row input[type=time] { width: 8.5rem; }
+.sure-range { width: min(320px, 100%); }
 .email-form { display: grid; grid-template-columns: 2fr 7rem; gap: .6rem 1rem; max-width: 560px; font-size: .88rem; }
 .email-form .email-from, .email-form .email-actions { grid-column: 1 / -1; }
 .email-actions { display: flex; gap: .5rem; flex-wrap: wrap; }

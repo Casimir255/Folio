@@ -55,6 +55,9 @@ builder.Services.AddSingleton<INameFinder, OnnxNameFinder>();
 builder.Services.AddScoped<IJobHandler, FindNamesJob>();
 builder.Services.AddScoped<IJobHandler, WhoIsJob>();
 builder.Services.AddScoped<AiSettings>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ListeningMonitor>();
+builder.Services.AddScoped<AiSchedule>();
 builder.Services.AddScoped<RecapService>();
 builder.Services.AddSingleton<ITextGenerator, LlamaTextGenerator>();
 builder.Services.AddHttpClient(DownloadModelJob.ClientName, c =>

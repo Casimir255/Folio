@@ -63,7 +63,7 @@ public class JobYieldException : Exception;
 /// <summary>Adds jobs to the queue.</summary>
 public class JobQueue(ApplicationDbContext db, JobRunner runner)
 {
-    public const int Urgent = 0, Normal = 10, Low = 20;
+    public const int Urgent = 0, RunNow = 1, Normal = 10, Low = 20;
 
     /// <summary>Queues a job, unless the same kind of job for the same book (and reader) is already waiting or running.</summary>
     public async Task<Job> EnqueueAsync(string kind, Guid? bookId = null, string? userId = null, string? input = null, int priority = Normal, bool dedupe = true)
@@ -112,6 +112,14 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         _paused = paused;
         if (paused) foreach (var cts in _running.Values) cts.Cancel(); // running jobs go back in the queue
         Wake();
+    }
+
+    /// <summary>Drops every waiting job of some kinds and stops the ones running: their feature was switched off.</summary>
+    public async Task DropAsync(ApplicationDbContext db, IReadOnlyCollection<string> kinds)
+    {
+        await db.Jobs.Where(j => j.Status == JobStatus.Queued && kinds.Contains(j.Kind)).ExecuteUpdateAsync(s => s
+            .SetProperty(j => j.Status, JobStatus.Canceled).SetProperty(j => j.Error, "Switched off on the admin page.").SetProperty(j => j.FinishedAt, DateTimeOffset.UtcNow));
+        foreach (var id in await db.Jobs.Where(j => j.Status == JobStatus.Running && kinds.Contains(j.Kind)).Select(j => j.Id).ToListAsync()) Cancel(id);
     }
 
     /// <summary>Stops a running job for good (it won't be retried).</summary>
@@ -178,10 +186,12 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var kinds = scope.ServiceProvider.GetServices<IJobHandler>().Where(h => h.Lane == lane).Select(h => h.Kind).ToList();
+        // Outside AI hours (or while someone listens) only what a reader is waiting for runs in the AI lane.
+        var lowest = lane == JobLane.Ai && await scope.ServiceProvider.GetRequiredService<AiSchedule>().HeldAsync() is not null ? JobQueue.RunNow : int.MaxValue;
         // A job claims itself by moving from Queued to Running; another lane can't take it.
         while (true)
         {
-            var next = await db.Jobs.Where(j => j.Status == JobStatus.Queued && kinds.Contains(j.Kind))
+            var next = await db.Jobs.Where(j => j.Status == JobStatus.Queued && kinds.Contains(j.Kind) && j.Priority <= lowest)
                 .OrderBy(j => j.Priority).ThenBy(j => j.Id).Select(j => j.Id).FirstOrDefaultAsync(ct);
             if (next == 0) return null;
             var claimed = await db.Jobs.Where(j => j.Id == next && j.Status == JobStatus.Queued)
@@ -208,6 +218,8 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         _running[job.Id] = cts;
         var lastWrite = DateTimeOffset.MinValue;
         var urgentKinds = services.GetServices<IJobHandler>().Where(h => h.Lane == handler.Lane).Select(h => h.Kind).ToList();
+        var schedule = services.GetRequiredService<AiSchedule>();
+        string? held = null;   // set when the job has to stop for AI hours or a listener, not for a more urgent job
         var context = new JobContext(
             async (progress, message) =>
             {
@@ -217,7 +229,11 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
                 lastWrite = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(CancellationToken.None);
             },
-            () => db.Jobs.AnyAsync(j => j.Status == JobStatus.Queued && j.Priority < tracked.Priority && urgentKinds.Contains(j.Kind)));
+            async () =>
+            {
+                if (handler.Lane == JobLane.Ai && tracked.Priority > JobQueue.RunNow && (held = await schedule.HeldAsync()) is not null) return true;
+                return await db.Jobs.AnyAsync(j => j.Status == JobStatus.Queued && j.Priority < tracked.Priority && urgentKinds.Contains(j.Kind));
+            });
         try
         {
             var result = await handler.RunAsync(tracked, context, cts.Token);
@@ -227,7 +243,7 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         catch (JobYieldException)
         {
             tracked.Status = JobStatus.Queued;
-            tracked.Message = "Waiting while a reader's request goes first";
+            tracked.Message = held ?? "Waiting while a reader's request goes first";
             await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
@@ -284,12 +300,12 @@ public class IndexJob(ApplicationDbContext db, SearchIndex search, AiSettings ai
         await search.IndexAsync(book, ct);
         await context.ReportAsync(0.9);
         var config = await ai.GetAsync();
-        if (config.Enabled && config.SummarizeOnAdd)
+        if (config.Has(AiFeature.Summaries) && config.SummarizeOnAdd)
             await queue.EnqueueAsync(JobKinds.Summarize, book.Id, priority: JobQueue.Low);
         if (config.EmbedReady && book.Format != BookFormat.Cbz)
             await queue.EnqueueAsync(JobKinds.Embed, book.Id, priority: JobQueue.Low);
         // Find the people in a new book right away, so its character list is ready when someone listens.
-        if (config.Enabled && book.Format == BookFormat.Epub)
+        if (config.Has(AiFeature.Names) && book.Format == BookFormat.Epub)
             await queue.EnqueueAsync(JobKinds.FindNames, book.Id, priority: JobQueue.Low);
         return null;
     }

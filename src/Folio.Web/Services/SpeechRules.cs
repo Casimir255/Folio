@@ -138,11 +138,11 @@ public static partial class SpeechRules
     public const int Version = 10;
 
     /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
-    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct)
+    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct, double? sureEnough = null)
     {
         var chapters = new List<List<string>>();
         await foreach (var c in EpubHandler.ReadParagraphsAsync(epubPath).WithCancellation(ct)) chapters.Add(c.Paragraphs);
-        return ResolveBook(chapters, people);
+        return ResolveBook(chapters, people, sureEnough: sureEnough);
     }
 
     /// <param name="Lines">Quote key → [speaker, tone, how]: only quotes that have one answer wherever they appear in the book.</param>
@@ -153,9 +153,10 @@ public static partial class SpeechRules
     public static string ContextKey(string key, string? previous) => $"{key}~{previous}";
 
     /// <param name="placed">Filled with every quote of each chapter as the rules left it, for scoring them against a marked-up book.</param>
+    /// <param name="sureEnough">How likely a line must be to count as sure; <see cref="SureEnough"/> when left out.</param>
     /// <param name="runs">Filled with each chapter's stretches of talk and their clues, for fitting the model.</param>
     public static BookSpeakers ResolveBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? found = null, List<List<RuleQuote>>? placed = null,
-        List<List<SpeechModel.Run>>? runs = null)
+        List<List<SpeechModel.Run>>? runs = null, double? sureEnough = null)
     {
         var ctx = Context.Learn(chapters.SelectMany(c => c), found);
         var known = new HashSet<string>(StringComparer.Ordinal);
@@ -186,7 +187,7 @@ public static partial class SpeechRules
         {
             string? previous = null;
             var trace = runs is null ? null : new List<SpeechModel.Run>();
-            var quotes = Resolve(paras, known, ctx, trace);
+            var quotes = Resolve(paras, known, ctx, trace, sureEnough);
             placed?.Add(quotes);
             runs?.Add(trace!);
             foreach (var q in quotes)
@@ -221,8 +222,9 @@ public static partial class SpeechRules
 
     /// <summary>Every quote in a chapter, with its speaker where the clues make that likely enough (null where they don't).</summary>
     /// <param name="trace">Filled with each stretch of talk and its clues, for fitting and checking the model.</param>
-    public static List<RuleQuote> Resolve(List<string> paras, IEnumerable<string>? knownNames = null, Context? ctx = null, List<SpeechModel.Run>? trace = null)
+    public static List<RuleQuote> Resolve(List<string> paras, IEnumerable<string>? knownNames = null, Context? ctx = null, List<SpeechModel.Run>? trace = null, double? sureEnough = null)
     {
+        var cutoff = sureEnough ?? SureEnough;
         ctx ??= Context.Learn(paras);
         var speakers = new HashSet<string>((knownNames ?? []).Select(ctx.Canon), StringComparer.Ordinal);
         string? Person(string? raw, bool start = false) => ctx.Person(raw, start);
@@ -439,7 +441,7 @@ public static partial class SpeechRules
                 var u = r.Items[i];
                 var prev = i > 0 ? r.Items[i - 1] : null;
                 u.Via = u.Speaker is null ? ""
-                    : u.Sure < SureEnough ? "nearby"
+                    : u.Sure < cutoff ? "nearby"
                     : u.Speaker == u.Tag || (u.First && u.Speaker.Length == 0) ? "tag"
                     : u.Continues && prev?.Speaker == u.Speaker ? "continued"
                     : u.Speaker == u.Beat || u.Speaker == u.AfterBeat || u.Speaker == u.Actor ? "beat"

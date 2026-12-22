@@ -25,7 +25,7 @@ public static class JobEndpoints
             .AddEndpointFilter<CookieAntiforgeryFilter>()
             .DisableAntiforgery();
 
-        admin.MapGet("/jobs", async (ApplicationDbContext db, JobRunner runner, string? status, int? take) =>
+        admin.MapGet("/jobs", async (ApplicationDbContext db, JobRunner runner, AiSchedule schedule, string? status, int? take) =>
         {
             var q = db.Jobs.AsQueryable();
             if (Enum.TryParse<JobStatus>(status, true, out var s)) q = q.Where(j => j.Status == s);
@@ -39,6 +39,7 @@ public static class JobEndpoints
             return Results.Ok(new
             {
                 paused = runner.Paused,
+                held = await schedule.HeldAsync(),
                 counts = Enum.GetValues<JobStatus>().ToDictionary(x => x.ToString().ToLowerInvariant(), x => counts.FirstOrDefault(c => c.Key == x)?.Count ?? 0),
                 jobs = jobs.Select(j => ToDto(j, j.BookId is { } b ? titles.GetValueOrDefault(b) : null)),
             });
@@ -55,11 +56,22 @@ public static class JobEndpoints
             await db.SaveChangesAsync();
             return Results.NoContent();
         });
-        admin.MapPost("/jobs/{id:long}/rerun", async (long id, ApplicationDbContext db, JobQueue queue) =>
+        // Go ahead now: next in line, whatever the AI hours are.
+        admin.MapPost("/jobs/{id:long}/run-now", async (long id, ApplicationDbContext db, JobRunner runner) =>
+        {
+            var moved = await db.Jobs.Where(j => j.Id == id && j.Status == JobStatus.Queued && j.Priority > JobQueue.RunNow)
+                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Priority, JobQueue.RunNow).SetProperty(j => j.Message, (string?)null));
+            if (moved == 0 && !await db.Jobs.AnyAsync(j => j.Id == id)) return Results.NotFound();
+            runner.Wake();
+            return Results.NoContent();
+        });
+        admin.MapPost("/jobs/{id:long}/rerun", async (long id, ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
         {
             var job = await db.Jobs.FindAsync(id);
             if (job is null) return Results.NotFound();
             if (job.Status is JobStatus.Queued or JobStatus.Running) return Results.Conflict(new { error = "That job is already waiting or running." });
+            var off = (await ai.GetAsync()).Off;
+            if (AiSettings.JobKindOf.Any(k => k.Value == job.Kind && off.Contains(k.Key))) return Results.Conflict(new { error = "That AI feature is switched off." });
             if (job.Kind == JobKinds.Summarize && job.BookId is { } bookId)
                 await db.ChapterSummaries.Where(c => c.BookId == bookId).ExecuteDeleteAsync(); // start the summaries afresh
             var again = await queue.EnqueueAsync(job.Kind, job.BookId, job.UserId, job.Input, JobQueue.Normal);
@@ -92,41 +104,54 @@ public static class JobEndpoints
             foreach (var cast in await db.BookCasts.ToListAsync()) cast.Json = ListenAiService.ForgetFound(cast.Json, keepChoices: true);
             await db.SaveChangesAsync();
             var queued = 0;
-            if ((await ai.GetAsync()).Enabled)
+            if ((await ai.GetAsync()).Has(AiFeature.Names))
                 foreach (var id in await db.Books.Where(b => b.Format == BookFormat.Epub).Select(b => b.Id).ToListAsync())
                 { await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low); queued++; }
             return Results.Ok(new { removed, queued });
         });
         admin.MapPost("/jobs/summarize-all", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
         {
-            if (!(await ai.GetAsync()).Enabled) return Results.Conflict(new { error = "Turn AI on first." });
+            if (!(await ai.GetAsync()).Has(AiFeature.Summaries)) return Results.Conflict(new { error = "Turn AI and chapter summaries on first." });
             var ids = await db.Books.Where(b => b.Format != BookFormat.Cbz).Select(b => b.Id).ToListAsync();
             foreach (var id in ids) await queue.EnqueueAsync(JobKinds.Summarize, id, priority: JobQueue.Low);
             return Results.Ok(new { queued = ids.Count });
         });
 
         // ---- local AI ----
-        admin.MapGet("/ai", async (AiSettings ai, ApplicationDbContext db) => Results.Ok(await AiStatusAsync(ai, db)));
-        admin.MapPut("/ai", async (AiSettingsDto body, ServerSettings settings, AiSettings ai, ApplicationDbContext db, ITextGenerator generator, JobQueue queue) =>
+        admin.MapGet("/ai", async (AiSettings ai, AiSchedule schedule, ApplicationDbContext db) => Results.Ok(await AiStatusAsync(ai, schedule, db)));
+        admin.MapPut("/ai", async (AiSettingsDto body, ServerSettings settings, AiSettings ai, AiSchedule schedule, ApplicationDbContext db, ITextGenerator generator, JobQueue queue, JobRunner runner) =>
         {
             if (body.ModelUrl is { Length: > 0 } url && !AiSettings.ValidUrl(url))
                 return Results.BadRequest(new { error = "The model address must be an https link to a .gguf file." });
             if (body.GpuLayers is < 0 or > 999) return Results.BadRequest(new { error = "GPU layers must be between 0 and 999." });
             if (body.Threads is { } threads && !NumberSetting.AiThreads.Allows(threads)) return Results.BadRequest(new { error = "Processor threads must be between 0 and 256." });
+            if (body.SpeakerCutoff is { } cut && !NumberSetting.SpeakerCutoff.Allows(cut)) return Results.BadRequest(new { error = "Choose between 60 and 95 percent." });
+            int? start = AiSchedule.Parse(body.HoursStart), end = AiSchedule.Parse(body.HoursEnd);
+            if (body.HoursStart is not null && start is null || body.HoursEnd is not null && end is null) return Results.BadRequest(new { error = "Enter times like 22:00." });
+            if (body.TimeZone is { } zone && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)) return Results.BadRequest(new { error = "This server doesn't know that time zone." });
+            var switches = new Dictionary<AiFeature, bool>();
+            foreach (var (name, on) in body.Features ?? [])
+                if (Enum.TryParse<AiFeature>(name, true, out var f) && Enum.IsDefined(f)) switches[f] = on; else return Results.BadRequest(new { error = $"There is no AI feature called {name}." });
             var before = await ai.GetAsync();
             if (body.Enabled is { } e) await settings.SetAsync(AiSettings.EnabledKey, e ? "true" : "false");
             if (body.ModelUrl is not null) await settings.SetAsync(AiSettings.ModelUrlKey, body.ModelUrl.Length == 0 ? null : body.ModelUrl.Trim());
             if (body.GpuLayers is { } g) await settings.SetAsync(AiSettings.GpuLayersKey, g.ToString());
             if (body.Threads is { } t) await settings.SetNumberAsync(NumberSetting.AiThreads, t);
             if (body.SummarizeOnAdd is { } a) await settings.SetAsync(AiSettings.SummarizeOnAddKey, a ? "true" : "false");
+            if (body.SpeakerCutoff is { } c) await settings.SetNumberAsync(NumberSetting.SpeakerCutoff, c);
+            await schedule.SaveAsync(body.HoursOn, start, end, body.TimeZone, body.PauseWhileListening);
+            if (switches.Count > 0) await ai.SetOffAsync(Enum.GetValues<AiFeature>().Where(f => switches.TryGetValue(f, out var on) ? !on : before.Off.Contains(f)));
             var after = await ai.GetAsync();
+            var dropped = AiSettings.JobKindOf.Where(k => after.Off.Contains(k.Key) && !before.Off.Contains(k.Key)).Select(k => k.Value).ToList();
+            if (dropped.Count > 0) await runner.DropAsync(db, dropped);
+            runner.Wake();
             if (generator is LlamaTextGenerator llama && (!after.Enabled || after.ModelPath != before.ModelPath || after.GpuLayers != before.GpuLayers))
                 await llama.UnloadAsync();
             // Turning AI on fetches the model straight away.
             if (after.Enabled && !File.Exists(after.ModelPath)) await queue.EnqueueAsync(JobKinds.DownloadModel, priority: JobQueue.Normal);
             // ...and the small search model, after which every book gets indexed for search by meaning.
-            if (after.Enabled && !File.Exists(after.EmbedModelPath)) await queue.EnqueueAsync(JobKinds.DownloadModel, input: DownloadModelJob.EmbedInput, priority: JobQueue.Normal);
-            return Results.Ok(await AiStatusAsync(ai, db));
+            if (after.Has(AiFeature.Meaning) && !File.Exists(after.EmbedModelPath)) await queue.EnqueueAsync(JobKinds.DownloadModel, input: DownloadModelJob.EmbedInput, priority: JobQueue.Normal);
+            return Results.Ok(await AiStatusAsync(ai, schedule, db));
         });
         admin.MapPost("/ai/download", async (JobQueue queue, AiSettings ai) =>
         {
@@ -161,7 +186,11 @@ public static class JobEndpoints
         api.MapGet("/ai", async (AiSettings ai) =>
         {
             var c = await ai.GetAsync();
-            return Results.Ok(new { enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath) });
+            return Results.Ok(new
+            {
+                enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath),
+                features = new { recaps = c.Has(AiFeature.Recaps), story = c.Has(AiFeature.Summaries), whoIs = c.Has(AiFeature.WhoIs), moods = !c.Off.Contains(AiFeature.Moods) },
+            });
         });
 
         // Ask for a recap: answers at once from a recent one for the same spot, or queues the work and gives a job to watch.
@@ -175,6 +204,7 @@ public static class JobEndpoints
                 return Results.BadRequest(new { error = "Say where you are in the book." });
             var config = await ai.GetAsync();
             if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
+            if (!config.Has(AiFeature.Recaps)) return Results.Conflict(new { error = "“Previously on…” is switched off on this server. An admin can switch it on in Server admin.", setup = true });
             if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded. Check Server admin → Background jobs.", setup = true });
 
             // The spot, rounded so tiny moves reuse the same recap.
@@ -208,7 +238,7 @@ public static class JobEndpoints
             if (book is null) return Results.NotFound();
             if (string.IsNullOrWhiteSpace(href) || href.Length > 500) return Results.BadRequest(new { error = "Say where you are in the book." });
             var c = await ai.GetAsync();
-            var ready = c.Enabled && File.Exists(c.ModelPath);
+            var ready = c.Has(AiFeature.Summaries) && File.Exists(c.ModelPath);
             var (parts, current, missing) = await story.StoryAsync(id, href, ct);
             var glossary = await story.GlossaryAsync(id, href, ct);
             var glossaryDone = await db.BookInsights.CountAsync(i => i.BookId == id && i.Kind == StoryService.GlossaryKind, ct);
@@ -223,7 +253,7 @@ public static class JobEndpoints
                 .Select(j => new { j.Progress, j.Message }).FirstOrDefaultAsync(ct);
             return Results.Ok(new
             {
-                ai = new { enabled = c.Enabled, ready },
+                ai = new { enabled = c.Has(AiFeature.Summaries), ready },
                 current,
                 parts = parts.Select(p => new { ordinal = p.Ordinal, title = p.Title, summary = p.Summary }),
                 missing,
@@ -242,6 +272,7 @@ public static class JobEndpoints
             if (string.IsNullOrWhiteSpace(body.Href) || body.Href.Length > 500 || body.Quote is { Length: > 500 }) return Results.BadRequest(new { error = "Say where you are in the book." });
             var config = await ai.GetAsync();
             if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
+            if (!config.Has(AiFeature.WhoIs)) return Results.Conflict(new { error = "“Who's this?” is switched off on this server. An admin can switch it on in Server admin.", setup = true });
             if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded.", setup = true });
             var input = JsonSerializer.Serialize(new WhoIsJob.Input(name, body.Href.Split('#')[0], body.Offset / 500 * 500, body.Quote), Json);
             var key = JsonSerializer.Serialize(new { name, href = body.Href.Split('#')[0], offset = body.Offset / 500 * 500 }, Json)[..^1];
@@ -308,7 +339,7 @@ public static class JobEndpoints
             var job = await db.Jobs.Where(j => j.Kind == JobKinds.ListenAi && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
             return Results.Ok(new
             {
-                ai = new { enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath) },
+                ai = new { enabled = c.Has(AiFeature.Speakers), ready = c.Has(AiFeature.Speakers) && File.Exists(c.ModelPath), moods = !c.Off.Contains(AiFeature.Moods) },
                 job = job is null ? null : new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error },
                 result = await listen.ResultsAsync(id, ct),
             });
@@ -325,11 +356,12 @@ public static class JobEndpoints
             var path = storage.BookPath(book.Id, book.Format);
             // With AI on, the name finder reads the book once in the background; until then the rules guess names.
             var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
-            if (names is null && (await ai.GetAsync()).Enabled) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
-            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}", async e =>
+            var config = await ai.GetAsync();
+            if (names is null && config.Has(AiFeature.Names)) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
+            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}:{config.SureEnough}", async e =>
             {
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
-                return await SpeechRules.ResolveBookAsync(path, names, ct);
+                return await SpeechRules.ResolveBookAsync(path, names, ct, config.SureEnough);
             });
             return Results.Ok(new { lines = found!.Lines, context = found.Context, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
         });
@@ -344,7 +376,7 @@ public static class JobEndpoints
             {
                 await db.BookInsights.Where(i => i.BookId == id && SpeakerKinds.Contains(i.Kind)).ExecuteDeleteAsync();
                 await db.Jobs.Where(j => j.BookId == id && (j.Kind == JobKinds.FindNames || j.Kind == JobKinds.ListenAi) && j.Status == JobStatus.Done).ExecuteDeleteAsync();
-                if ((await ai.GetAsync()).Enabled && book.Format == BookFormat.Epub) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Normal);
+                if ((await ai.GetAsync()).Has(AiFeature.Names) && book.Format == BookFormat.Epub) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Normal);
             }
             var cast = await db.BookCasts.FirstOrDefaultAsync(c => c.UserId == userId && c.BookId == id);
             if (cast is not null) { cast.Json = ListenAiService.ForgetFound(cast.Json, keep != false); cast.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(); }
@@ -358,6 +390,7 @@ public static class JobEndpoints
             if (book.Format != BookFormat.Epub) return Results.BadRequest(new { error = "Speaker detection works with EPUB books." });
             var config = await ai.GetAsync();
             if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
+            if (!config.Has(AiFeature.Speakers)) return Results.Conflict(new { error = "Finding speakers is switched off on this server. An admin can switch it on in Server admin.", setup = true });
             if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded. Check Server admin → Background jobs.", setup = true });
             var job = await queue.EnqueueAsync(JobKinds.ListenAi, id, priority: JobQueue.Normal);
             return Results.Accepted($"/api/books/{id}/listen-ai", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant() });
@@ -367,11 +400,13 @@ public static class JobEndpoints
     private static readonly string[] SpeakerKinds =
         [ListenAiService.SpeakersKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
 
-    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd, int? Threads = null);
+    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd, int? Threads = null, int? SpeakerCutoff = null,
+        Dictionary<string, bool>? Features = null, bool? HoursOn = null, string? HoursStart = null, string? HoursEnd = null, string? TimeZone = null, bool? PauseWhileListening = null);
 
-    private static async Task<object> AiStatusAsync(AiSettings ai, ApplicationDbContext db)
+    private static async Task<object> AiStatusAsync(AiSettings ai, AiSchedule schedule, ApplicationDbContext db)
     {
         var c = await ai.GetAsync();
+        var hours = await schedule.GetAsync();
         var file = new FileInfo(c.ModelPath);
         var download = await db.Jobs.Where(j => j.Kind == JobKinds.DownloadModel && j.Input == null).OrderByDescending(j => j.Id).FirstOrDefaultAsync();
         var embedDownload = await db.Jobs.Where(j => j.Kind == JobKinds.DownloadModel && j.Input == DownloadModelJob.EmbedInput).OrderByDescending(j => j.Id).FirstOrDefaultAsync();
@@ -380,7 +415,12 @@ public static class JobEndpoints
         var books = await db.ChapterSummaries.Select(s => s.BookId).Distinct().CountAsync();
         return new
         {
-            enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, threads = c.Threads, processors = Environment.ProcessorCount, summarizeOnAdd = c.SummarizeOnAdd,
+            enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, threads = c.Threads, processors = Environment.ProcessorCount,
+            speakerCutoff = (int)Math.Round(c.SureEnough * 100),
+            features = Enum.GetValues<AiFeature>().ToDictionary(f => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(f.ToString()), f => !c.Off.Contains(f)),
+            hoursOn = hours.Limited, hoursStart = AiHours.Text(hours.Start), hoursEnd = AiHours.Text(hours.End), timeZone = hours.TimeZone, pauseWhileListening = hours.PauseWhileListening,
+            held = await schedule.HeldAsync(),
+            summarizeOnAdd = c.SummarizeOnAdd,
             downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
             download = download is null ? null : ToDto(download, null),
             summaries, summarizedBooks = books,

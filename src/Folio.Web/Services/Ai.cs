@@ -9,19 +9,36 @@ using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
 
+/// <summary>Things the local AI does, each with its own switch on the admin page.</summary>
+public enum AiFeature { Speakers, Moods, Summaries, Recaps, WhoIs, Names, Meaning }
+
 public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd,
     string EmbedModelUrl = "", string EmbedModelPath = "")
 {
+    /// <summary>Features an admin switched off. New ones start switched on.</summary>
+    public IReadOnlySet<AiFeature> Off { get; init; } = new HashSet<AiFeature>();
+    /// <summary>How likely a line's speaker must be (0 to 1) before it gets that character's voice.</summary>
+    public double SureEnough { get; init; } = 0.85;
+    public bool Has(AiFeature feature) => Enabled && !Off.Contains(feature);
     public string ModelName => Path.GetFileNameWithoutExtension(ModelPath);
     public string EmbedModelName => Path.GetFileNameWithoutExtension(EmbedModelPath);
-    public bool EmbedReady => Enabled && EmbedModelPath.Length > 0 && File.Exists(EmbedModelPath);
+    public bool EmbedReady => Has(AiFeature.Meaning) && EmbedModelPath.Length > 0 && File.Exists(EmbedModelPath);
 }
 
 /// <summary>AI settings: appsettings first, then what an admin changed on the admin page.</summary>
 public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
 {
     public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd",
-        EmbedModelUrlKey = "Ai.EmbedModelUrl";
+        EmbedModelUrlKey = "Ai.EmbedModelUrl", OffKey = "Ai.Off";
+
+    /// <summary>The background work behind each feature, so switching one off also clears its queue. Moods come with speakers.</summary>
+    public static readonly IReadOnlyDictionary<AiFeature, string> JobKindOf = new Dictionary<AiFeature, string>
+    {
+        [AiFeature.Speakers] = JobKinds.ListenAi, [AiFeature.Summaries] = JobKinds.Summarize, [AiFeature.Recaps] = JobKinds.Recap,
+        [AiFeature.WhoIs] = JobKinds.WhoIs, [AiFeature.Names] = JobKinds.FindNames, [AiFeature.Meaning] = JobKinds.Embed,
+    };
+
+    public Task SetOffAsync(IEnumerable<AiFeature> off) => settings.SetAsync(OffKey, string.Join(',', off.Distinct().Order()));
 
     public async Task<AiConfig> GetAsync()
     {
@@ -31,7 +48,12 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
         var gpu = int.TryParse(await settings.GetAsync(GpuLayersKey), out var g) ? g : o.GpuLayers;
         var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
         var embed = await settings.GetAsync(EmbedModelUrlKey) ?? o.EmbedModelUrl;
-        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, await settings.NumberAsync(NumberSetting.AiThreads), onAdd, embed, ModelPathFor(embed));
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, await settings.NumberAsync(NumberSetting.AiThreads), onAdd, embed, ModelPathFor(embed))
+        {
+            Off = (await settings.GetAsync(OffKey) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => Enum.TryParse<AiFeature>(x, true, out var f) ? f : (AiFeature?)null).OfType<AiFeature>().ToHashSet(),
+            SureEnough = await settings.NumberAsync(NumberSetting.SpeakerCutoff) / 100.0,
+        };
     }
 
     public string ModelPathFor(string url)
