@@ -168,6 +168,37 @@ public static class JobEndpoints
         });
     }
 
+    // ---- listening AI: speakers, moods, character voices, pronunciations (one shared result per book) ----
+    public static void MapListenAiApi(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapApi("/api/books/{id:guid}/listen-ai");
+        api.MapGet("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, ListenAiService listen, CancellationToken ct) =>
+        {
+            var userId = user.UserId();
+            if (!await db.Books.AnyAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct)) return Results.NotFound();
+            var c = await ai.GetAsync();
+            var job = await db.Jobs.Where(j => j.Kind == JobKinds.ListenAi && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
+            return Results.Ok(new
+            {
+                ai = new { enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath) },
+                job = job is null ? null : new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error },
+                result = await listen.ResultsAsync(id, ct),
+            });
+        });
+        api.MapPost("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
+        {
+            var userId = user.UserId();
+            var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared));
+            if (book is null) return Results.NotFound();
+            if (book.Format != BookFormat.Epub) return Results.BadRequest(new { error = "Speaker detection works with EPUB books." });
+            var config = await ai.GetAsync();
+            if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
+            if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded. Check Server admin → Background jobs.", setup = true });
+            var job = await queue.EnqueueAsync(JobKinds.ListenAi, id, priority: JobQueue.Normal);
+            return Results.Accepted($"/api/books/{id}/listen-ai", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant() });
+        });
+    }
+
     public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd);
 
     private static async Task<object> AiStatusAsync(AiSettings ai, ApplicationDbContext db)

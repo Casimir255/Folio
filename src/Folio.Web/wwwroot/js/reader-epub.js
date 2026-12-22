@@ -323,7 +323,7 @@
                         const endRange = range.cloneRange(); endRange.collapse(false);
                         items.push({
                             text: piece.text,
-                            kind: seg.kind, speaker: seg.speaker ?? null, key: seg.key ?? null, style: run.style,
+                            kind: seg.kind, speaker: seg.speaker ?? null, via: seg.via ?? null, key: seg.key ?? null, style: run.style,
                             cfi: contents.cfiFromRange(range),
                             startCfi: contents.cfiFromRange(startRange),
                             endCfi: contents.cfiFromRange(endRange),

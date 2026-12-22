@@ -565,3 +565,6 @@ a.shelf-name:hover { color: var(--accent); }
 .book-voices .styled-slider { display: flex; align-items: center; gap: .4rem; min-width: 0; }
 .book-voices .styled-slider input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
 .book-voices .styled-value { flex: none; width: 4.2rem; text-align: right; font-size: .75rem; font-variant-numeric: tabular-nums; opacity: .8; }
+.book-voices .cast-ai { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .2rem; }
+.book-voices .pron-suggest { margin: .3rem 0 .5rem; }
+.book-voices .pron-suggest .pron-row span { font-size: .8rem; overflow: hidden; text-overflow: ellipsis; }

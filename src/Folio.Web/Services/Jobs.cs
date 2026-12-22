@@ -15,6 +15,8 @@ public static class JobKinds
     public const string Recap = "recap";
     /// <summary>Fetch the local AI model file.</summary>
     public const string DownloadModel = "download-model";
+    /// <summary>Speakers, moods, character voices and pronunciations for listen mode, from the local model.</summary>
+    public const string ListenAi = "listen-ai";
 
     public static string Describe(string kind) => kind switch
     {
@@ -22,6 +24,7 @@ public static class JobKinds
         Summarize => "Summarize chapters",
         Recap => "Previously on…",
         DownloadModel => "Download AI model",
+        ListenAi => "Find speakers and moods",
         _ => kind,
     };
 }

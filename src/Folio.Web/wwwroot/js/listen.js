@@ -127,7 +127,7 @@ window.FolioSpeechText = (() => {
                 audio.addEventListener('error', onError);
                 audio.addEventListener('timeupdate', onTime);
                 audio.src = url;
-                const style = FolioVoices.styleFor(item);
+                const style = styleOf(item);
                 audio.playbackRate = FolioVoices.rateFor(prefs.speed, style);
                 FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
                 audio.play().catch(e => { if (e.name !== 'AbortError') onError(); });
@@ -137,7 +137,7 @@ window.FolioSpeechText = (() => {
         stop() { this.cancel?.(); },
         pause() { audio.pause(); },
         resume() { audio.play().catch(() => { }); return true; },
-        setSpeed(s) { audio.playbackRate = FolioVoices.rateFor(s, FolioVoices.styleFor(items[index])); },
+        setSpeed(s) { audio.playbackRate = FolioVoices.rateFor(s, styleOf(items[index])); },
     };
 
     const synth = window.speechSynthesis;
@@ -148,7 +148,7 @@ window.FolioSpeechText = (() => {
                 if (!synth) { reject(new Error('This browser has no built-in voices.')); return; }
                 // Some engines stop after about 15 seconds of one utterance, so speak short pieces.
                 const parts = FolioSpeechText.split(spoken(item, false), 160).map(p => p.text);
-                const style = FolioVoices.styleFor(item);
+                const style = styleOf(item);
                 const voice = this.voices().find(v => v.voiceURI === voiceUri) ?? null;
                 let i = 0, stopped = false;
                 this.cancel = () => { stopped = true; synth.cancel(); resolve('stopped'); };
@@ -190,7 +190,8 @@ window.FolioSpeechText = (() => {
     let castLoaded = null;
     let kokoroDown = false;        // the server voice failed: use the narrator's device voice for everyone
     function loadCast() {
-        castLoaded ??= FolioVoices.getCast(bookId).then(c => { cast = c; resumeSpot = c.lastSpot ?? null; }).catch(() => { });
+        castLoaded ??= Promise.all([FolioVoices.getCast(bookId), FolioVoices.getAi(bookId).catch(() => null)])
+            .then(([c, ai]) => { cast = FolioVoices.attachAi(c, ai); resumeSpot = c.lastSpot ?? null; }).catch(() => { });
         return castLoaded;
     }
     // Where listening got to, so leaving the reader and coming back (on any device) picks up at the
@@ -207,16 +208,26 @@ window.FolioSpeechText = (() => {
     const knownVoice = v => !!v && [...voiceSelect.options].some(o => o.value === v) && !(kokoroDown && v.startsWith('k:'));
 
     // Who says this passage: a name, '' for the narrator, or null when nobody knows.
+    // Order: the reader's own fix, then the rules (speech tags, beats, two-person turns), then the server AI's
+    // label for lines the rules couldn't place. A small model is right most of the time, the rules more often.
     function speakerOf(item) {
         if (item?.kind !== 'quote') return '';
         const fix = item.key != null ? cast.fixes[item.key] : undefined;
         if (fix !== undefined) return fix === '?' ? null : fix;
-        return item.speaker ?? null;
+        if (item.speaker) return item.speaker;
+        return (item.key != null ? cast._ai?.lines?.[item.key]?.[0] : null) ?? null;
+    }
+    // Italic/bold settings first; otherwise the mood the AI heard in a line.
+    function styleOf(item) {
+        const styled = FolioVoices.styleFor(item);
+        if (styled) return styled;
+        if (item?.kind !== 'quote' || item.key == null) return null;
+        return FolioVoices.moodFor(cast._ai?.lines?.[item.key]?.[1]);
     }
     // The voice for a passage, with the styled-text blend for italics or bold.
     function voiceFor(item) {
         const base = speakerVoice(item);
-        const style = FolioVoices.styleFor(item);
+        const style = styleOf(item);
         return style ? FolioVoices.mixVoice(base, style, knownVoice) : base;
     }
     function speakerVoice(item) {
@@ -497,7 +508,7 @@ window.FolioSpeechText = (() => {
         showVolume();
         savePrefs();
         await FolioVoices.setDefaults({ volume: prefs.volume });
-        const style = FolioVoices.styleFor(items[index]);
+        const style = styleOf(items[index]);
         FolioVoices.applyEffect(audio, style?.effect ?? 'none', style?.volume ?? 1);
         clearTimeout(volumeRestart);
         if (playing && engineFor(currentVoice ?? prefs.voice) === device) volumeRestart = setTimeout(restartCurrent, 350);
@@ -696,7 +707,7 @@ window.FolioSpeechText = (() => {
     function renderCast() {
         if (!castBody) return;
         editorHandle = FolioVoices.editor(castBody, {
-            cast, list: voiceList, serverDefault: server.defaultVoice, lang: bookLang(),
+            cast, bookId, list: voiceList, serverDefault: server.defaultVoice, lang: bookLang(),
             save: saveCast, toast: FolioReader.toast,
             scan: adapter?.speech.scanSpeakers ? f => adapter.speech.scanSpeakers(f) : null,
             changed(what) {

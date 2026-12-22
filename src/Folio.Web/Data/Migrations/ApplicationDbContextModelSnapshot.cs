@@ -205,6 +205,36 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("BookCasts");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.BookInsight", b =>
+                {
+                    b.Property<Guid>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(40)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Key")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("BookId", "Kind", "Key");
+
+                    b.ToTable("BookInsights");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.BookTag", b =>
                 {
                     b.Property<Guid>("BookId")
@@ -670,6 +700,17 @@ namespace Folio.Web.Data.Migrations
                 });
 
             modelBuilder.Entity("Folio.Web.Domain.BookCast", b =>
+                {
+                    b.HasOne("Folio.Web.Domain.Book", "Book")
+                        .WithMany()
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Book");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.BookInsight", b =>
                 {
                     b.HasOne("Folio.Web.Domain.Book", "Book")
                         .WithMany()
