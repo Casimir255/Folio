@@ -29,11 +29,28 @@ public class FolioFactory : WebApplicationFactory<Program>
             services.AddHttpClient<KokoroClient>().ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
             services.AddHttpClient(DownloadModelJob.ClientName).ConfigurePrimaryHttpMessageHandler(() => new FakeHandler(Web));
             services.AddSingleton<ITextGenerator>(Ai);
+            services.AddSingleton<INameFinder>(Names);
         });
     }
 
     /// <summary>Stands in for the local AI model.</summary>
     public FakeAi Ai { get; } = new();
+
+    /// <summary>Stands in for the name finder model: names it should "find" and how often.</summary>
+    public FakeNames Names { get; } = new();
+
+    public class FakeNames : INameFinder
+    {
+        public Dictionary<string, int> Found { get; set; } = [];
+        public int Runs;
+        public bool Ready => true;
+        public Task EnsureAsync(Func<double, string, Task>? progress, CancellationToken ct) => Task.CompletedTask;
+        public Task<Dictionary<string, int>> FindAsync(IReadOnlyList<string> paragraphs, Func<double, Task>? progress, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Runs);
+            return Task.FromResult(new Dictionary<string, int>(Found));
+        }
+    }
 
     /// <summary>Waits until the background job queue has nothing left to do.</summary>
     public async Task WaitForJobsAsync(TimeSpan? timeout = null)

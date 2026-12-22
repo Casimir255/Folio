@@ -47,6 +47,8 @@ builder.Services.AddScoped<StoryService>();
 builder.Services.AddSingleton<ITextEmbedder, LlamaEmbedderService>();
 builder.Services.AddSingleton<VectorIndex>();
 builder.Services.AddScoped<IJobHandler, EmbedJob>();
+builder.Services.AddSingleton<INameFinder, OnnxNameFinder>();
+builder.Services.AddScoped<IJobHandler, FindNamesJob>();
 builder.Services.AddScoped<IJobHandler, WhoIsJob>();
 builder.Services.AddScoped<AiSettings>();
 builder.Services.AddScoped<RecapService>();

@@ -99,7 +99,7 @@ public class ListenAiTests
     }
 
     // A passage from a real book where the reader lost track of who was talking.
-    private static readonly string[] Rivals =
+    internal static readonly string[] Rivals =
     [
         "Libby Rhodes had known Nico de Varona for four years, which was roughly four years too long.",
         "Nico clicked his tongue before sniffing the air, facetious as always. “Hm. Do you smell smoke, Rhodes?”",
@@ -209,6 +209,43 @@ public class ListenAiTests
         Assert.All(found.People, p => Assert.True(p.Lines > 0));
         Assert.Equal("m", found.People.Single(p => p.Name == "Nico").Gender);
         Assert.Equal("f", found.People.Single(p => p.Name == "Reina").Gender);
+    }
+
+    [Fact]
+    public void With_the_name_finder_only_its_people_are_names()
+    {
+        var paras = new List<string> { "Will Turner met Callum Nova at the docks, where the magic was thick. It will pass, they will see, it will end.", "“Go,” said Will.", "“No,” said Magic.", "“Fine,” said Callum." };
+        var guess = SpeechRules.Context.Learn(paras);
+        var model = SpeechRules.Context.Learn(paras, new Dictionary<string, int> { ["Will Turner"] = 1, ["Will"] = 2, ["Callum Nova"] = 1, ["Callum"] = 3, ["Magic"] = 1 });
+        // Without it, "Will" looks like the verb; with it, Will is a person, and a one-off "Magic" isn't.
+        Assert.Null(SpeechRules.NameOf("Will", guess));
+        Assert.Equal("Will", SpeechRules.NameOf("Will", model));
+        Assert.Null(SpeechRules.NameOf("Magic", model));
+        Assert.Equal("Callum", SpeechRules.NameOf("Nova", model));
+        Assert.Equal(["Will", "Callum"], SpeechRules.ResolveBook([paras], new Dictionary<string, int> { ["Will"] = 2, ["Callum"] = 3 }).People.Select(p => p.Name).Order().Reverse());
+    }
+
+    [Fact]
+    public async Task With_ai_on_the_name_finder_runs_once_and_its_names_are_used()
+    {
+        using var factory = new FolioFactory { Web = JobTests.ModelServer, AllowRegistration = true };
+        var admin = await JobTests.SignedIn(factory, "admin@example.com");
+        var id = await JobTests.Add(admin, Story([["“Hi,” said Will.", "“Hey,” said Magic.", "Will waved."]]), "names.epub");
+        await factory.WaitForJobsAsync();
+        // AI off: the rules guess, and the name finder doesn't run.
+        await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
+        await factory.WaitForJobsAsync();
+        Assert.Equal(0, factory.Names.Runs);
+
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ModelUrl })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        factory.Names.Found = new() { ["Will"] = 2 };
+        await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
+        await factory.WaitForJobsAsync();
+        var got = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json);
+        await factory.WaitForJobsAsync();
+        Assert.Equal(1, factory.Names.Runs);
+        Assert.Equal(["Will"], got.GetProperty("people").EnumerateArray().Select(p => p.GetProperty("name").GetString()));
     }
 
     [Fact]

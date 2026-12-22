@@ -21,6 +21,7 @@ public static class JobKinds
     public const string WhoIs = "whois";
     /// <summary>Vectors for search by meaning and "More like this", from the small embedding model.</summary>
     public const string Embed = "embed";
+    public const string FindNames = "names";
 
     public static string Describe(string kind) => kind switch
     {
@@ -31,6 +32,7 @@ public static class JobKinds
         ListenAi => "Find speakers and moods",
         WhoIs => "Who's this?",
         Embed => "Index for search by meaning",
+        FindNames => "Find the people in a book",
         _ => kind,
     };
 }

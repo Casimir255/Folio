@@ -301,17 +301,20 @@ public static class JobEndpoints
         // Who says each line by the rules alone (no AI needed): quote key → [speaker, tone]. The reader prefers
         // these to its own simpler copy of the rules, since the server sees the whole book (surnames, etc.).
         app.MapApi("/api/books/{id:guid}/speakers").MapGet("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage,
-            IMemoryCache cache, CancellationToken ct) =>
+            IMemoryCache cache, AiSettings ai, JobQueue queue, CancellationToken ct) =>
         {
             var userId = user.UserId();
             var book = await db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
             if (book is null) return Results.NotFound();
             if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>(), people = Array.Empty<object>() });
             var path = storage.BookPath(book.Id, book.Format);
-            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{SpeechRules.Version}", async e =>
+            // With AI on, the name finder reads the book once in the background; until then the rules guess names.
+            var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
+            if (names is null && (await ai.GetAsync()).Enabled) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
+            var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}", async e =>
             {
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
-                return await SpeechRules.ResolveBookAsync(path, ct);
+                return await SpeechRules.ResolveBookAsync(path, names, ct);
             });
             return Results.Ok(new { lines = found!.Lines, people = found.People.Select(p => new { name = p.Name, lines = p.Lines, gender = p.Gender }) });
         });
