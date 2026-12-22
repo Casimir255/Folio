@@ -274,3 +274,22 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
 .speed-pop input[type=range] { width: 100%; accent-color: var(--accent); }
 .speed-presets { display: flex; gap: .25rem; justify-content: space-between; margin-top: .35rem; }
 .speed-presets button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: .75rem; padding: .15rem .45rem; cursor: pointer; }
+
+/* pronunciations and styled text, inside Character voices */
+.cast-more { border-top: 1px solid var(--line); margin-top: .6rem; padding-top: .4rem; }
+.cast-more > summary { cursor: pointer; font-weight: 600; font-size: .85rem; padding: .3rem 0; }
+.pron-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto auto; gap: .3rem; align-items: center; padding: .2rem 0; }
+.pron-row input, .styled-group select {
+    min-width: 0; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: .8rem; padding: 0 .45rem;
+}
+.styled-group { margin-top: .3rem; }
+.styled-slider { display: flex; align-items: center; gap: .4rem; min-width: 0; }
+.styled-slider input[type=range] { flex: 1 1 auto; min-width: 0; accent-color: var(--accent); }
+.styled-value { flex: none; width: 4.2rem; text-align: right; font-size: .75rem; font-variant-numeric: tabular-nums; opacity: .8; }
+@media (max-width: 600px) {
+    .volume-pop { left: auto; right: -40px; transform: none; width: 200px; }
+}
+/* On a phone the narrator is picked in 🎭; the bar keeps play, speed and volume. */
+@media (max-width: 480px) {
+    #listen-voice { display: none; }
+}
