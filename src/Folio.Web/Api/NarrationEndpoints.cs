@@ -59,6 +59,11 @@ public static partial class NarrationEndpoints
             {
                 return Results.Problem("The narration server didn't answer. Try again, or switch to a voice on this device.", statusCode: 502);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The reader moved on and dropped the request; the clip still finishes and is cached.
+                return Results.Empty;
+            }
         });
 
         var admin = app.MapGroup("/api/admin/tts")
