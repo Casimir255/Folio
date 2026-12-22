@@ -296,3 +296,20 @@ body.format-cbz .viewer.cbz:has(img + img).fit-height img { max-width: 50%; }
 @media (max-width: 480px) {
     #listen-voice { display: none; }
 }
+
+/* story so far and glossary */
+.story-panel .story-body { padding: 0 1rem .75rem; }
+.story-tabs { display: flex; gap: .3rem; padding: 0 1rem .5rem; }
+.story-tabs button { border: 1px solid var(--line); border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: .8rem; padding: .2rem .7rem; cursor: pointer; }
+.story-tabs button[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.story-timeline { list-style: none; margin: 0; padding: 0 0 0 .9rem; border-left: 2px solid var(--line); }
+.story-timeline li { position: relative; padding: 0 0 .6rem .4rem; }
+.story-timeline li::before { content: ''; position: absolute; left: calc(-.9rem - 6px); top: .35rem; width: 10px; height: 10px; border-radius: 50%; background: var(--line); }
+.story-timeline li.story-here::before { background: var(--accent); }
+.story-chapter { font-weight: 600; font-size: .85rem; }
+.story-here .story-chapter { color: var(--accent); }
+.story-search { width: 100%; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: .85rem; padding: 0 .6rem; margin-bottom: .4rem; }
+.story-entry { padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.story-name { font-weight: 600; font-size: .88rem; }
+.story-note { font-size: .85rem; line-height: 1.4; }
+.story-working { margin-top: .6rem; }

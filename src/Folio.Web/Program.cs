@@ -43,6 +43,8 @@ builder.Services.AddScoped<IJobHandler, RecapJob>();
 builder.Services.AddScoped<IJobHandler, DownloadModelJob>();
 builder.Services.AddScoped<IJobHandler, ListenAiJob>();
 builder.Services.AddScoped<ListenAiService>();
+builder.Services.AddScoped<StoryService>();
+builder.Services.AddScoped<IJobHandler, WhoIsJob>();
 builder.Services.AddScoped<AiSettings>();
 builder.Services.AddScoped<RecapService>();
 builder.Services.AddSingleton<ITextGenerator, LlamaTextGenerator>();

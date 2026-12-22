@@ -17,6 +17,8 @@ public static class JobKinds
     public const string DownloadModel = "download-model";
     /// <summary>Speakers, moods, character voices and pronunciations for listen mode, from the local model.</summary>
     public const string ListenAi = "listen-ai";
+    /// <summary>"Who's this?" for one reader at one spot.</summary>
+    public const string WhoIs = "whois";
 
     public static string Describe(string kind) => kind switch
     {
@@ -25,6 +27,7 @@ public static class JobKinds
         Recap => "Previously on…",
         DownloadModel => "Download AI model",
         ListenAi => "Find speakers and moods",
+        WhoIs => "Who's this?",
         _ => kind,
     };
 }
