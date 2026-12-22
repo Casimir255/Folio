@@ -98,13 +98,25 @@ window.FolioVoices = (() => {
         const res = await folio.api(`/api/books/${bookId}/listen-ai`).catch(() => null);
         return res?.ok ? res.json() : null;
     }
+    // The server's rules for who says each line ({ quoteKey: [speaker, tone] }); null when offline.
+    async function getRules(bookId) {
+        const res = await folio.api(`/api/books/${bookId}/speakers`).catch(() => null);
+        return res?.ok ? (await res.json()).lines ?? null : null;
+    }
+    function attachRules(cast, lines) {
+        Object.defineProperty(cast, '_rules', { value: lines ?? null, enumerable: false, configurable: true, writable: true });
+        const counts = {};
+        for (const [who] of Object.values(lines ?? {})) counts[who] = (counts[who] ?? 0) + 1;
+        Object.defineProperty(cast, '_ruleCounts', { value: counts, enumerable: false, configurable: true, writable: true });
+        return cast;
+    }
     function attachAi(cast, state) {
         Object.defineProperty(cast, '_ai', { value: state?.result ?? null, enumerable: false, configurable: true, writable: true });
         Object.defineProperty(cast, '_aiState', { value: state ?? null, enumerable: false, configurable: true, writable: true });
         return cast;
     }
     const aiTraits = (cast, name) => cast._ai?.characters?.find(c => c.name === name) ?? null;
-    const aiLines = (cast, name) => cast.scan?.[name] ?? aiTraits(cast, name)?.lines ?? 0;
+    const aiLines = (cast, name) => cast._ruleCounts?.[name] ?? cast.scan?.[name] ?? aiTraits(cast, name)?.lines ?? 0;
 
     // How some Kokoro voices sound, roughly, so a "gruff old sailor" gets a deeper, older voice.
     // Only a hint: voices not listed still get picked, by name.
@@ -134,12 +146,13 @@ window.FolioVoices = (() => {
             : /\bmale\b|\bman\b|daniel|david|mark|alex|fred|george|guy|ryan|james/.test(name) ? 'm' : null;
     }
     function ranked(cast) {
-        const names = new Set([...Object.keys(cast.characters ?? {}), ...Object.keys(cast.scan ?? {}), ...(cast._ai?.characters ?? []).map(c => c.name)]);
+        const names = new Set([...Object.keys(cast.characters ?? {}), ...Object.keys(cast.scan ?? {}), ...(cast._ai?.characters ?? []).map(c => c.name),
+            ...Object.entries(cast._ruleCounts ?? {}).filter(([, n]) => n >= 2).map(([name]) => name)]);
         return [...names].sort((a, b) => (aiLines(cast, b) - aiLines(cast, a)) || a.localeCompare(b));
     }
     const autoCache = new WeakMap();
     function autoVoices(cast, list, narrator, lang = 'en', excludeServer = false) {
-        const key = JSON.stringify([list.length, excludeServer, narrator, dialogueFor(cast, list), cast.characters, cast.scan, cast.gender, cast._ai?.characters]);
+        const key = JSON.stringify([list.length, excludeServer, narrator, dialogueFor(cast, list), cast.characters, cast.scan, cast.gender, cast._ai?.characters, cast._ruleCounts]);
         const hit = autoCache.get(cast);
         if (hit?.key === key) return hit;
         const usable = list.filter(o => !(excludeServer && o.value.startsWith('k:')));
@@ -661,12 +674,13 @@ window.FolioVoices = (() => {
             } finally { scanning = false; draw(); }
         }
         draw();
+        if (ctx.bookId && cast._rules === undefined) getRules(ctx.bookId).then(r => { attachRules(cast, r); draw(); });
         if (ctx.bookId && cast._aiState === undefined) getAi(ctx.bookId).then(st => { attachAi(cast, st); if (st?.result?.chapters) ctx.changed?.('ai'); draw(); });
         return { redraw: draw, scan };
     }
 
     return {
-        getAi, attachAi, moodFor, moodsOn,
+        getAi, attachAi, getRules, attachRules, moodFor, moodsOn,
         masterVolume,
         sample, stopSample, styled, styleFor, mixVoice, rateFor, pronounce, applyEffect,
         server, options, deviceVoices, fillSelect, labelOf,

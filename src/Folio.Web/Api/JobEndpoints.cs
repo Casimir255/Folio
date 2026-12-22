@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Caching.Memory;
 using System.Security.Claims;
 using System.Text.Json;
 using Folio.Web.Data;
@@ -296,6 +297,23 @@ public static class JobEndpoints
                 job = job is null ? null : new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error },
                 result = await listen.ResultsAsync(id, ct),
             });
+        });
+        // Who says each line by the rules alone (no AI needed): quote key → [speaker, tone]. The reader prefers
+        // these to its own simpler copy of the rules, since the server sees the whole book (surnames, etc.).
+        app.MapApi("/api/books/{id:guid}/speakers").MapGet("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage,
+            IMemoryCache cache, CancellationToken ct) =>
+        {
+            var userId = user.UserId();
+            var book = await db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
+            if (book is null) return Results.NotFound();
+            if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>() });
+            var path = storage.BookPath(book.Id, book.Format);
+            var lines = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{SpeechRules.Version}", async e =>
+            {
+                e.SlidingExpiration = TimeSpan.FromMinutes(30);
+                return await SpeechRules.ResolveBookAsync(path, ct);
+            });
+            return Results.Ok(new { lines });
         });
         api.MapPost("/", async (Guid id, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
         {
