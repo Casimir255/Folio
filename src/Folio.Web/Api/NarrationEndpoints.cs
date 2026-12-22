@@ -51,7 +51,7 @@ public static partial class NarrationEndpoints
     {
         var api = app.MapApi("/api/tts");
         api.MapGet("/", async (NarrationService narration, CancellationToken ct) => Results.Ok(await narration.StatusAsync(ct: ct)));
-        api.MapPost("/speech", async (SpeechInput body, NarrationService narration, CancellationToken ct) =>
+        api.MapPost("/speech", async (SpeechInput body, NarrationService narration, ListeningMonitor listening, CancellationToken ct) =>
         {
             var text = Spaces().Replace(body.Text ?? "", " ").Trim();
             if (text.Length == 0) return Results.BadRequest(new { error = "Nothing to read." });
@@ -63,6 +63,7 @@ public static partial class NarrationEndpoints
             if (BlendVoices(voice) is not { } parts) return Results.BadRequest(new { error = "Unknown voice." });
             var hidden = await narration.HiddenVoicesAsync();
             if (hidden.Contains(SplitAccent(voice).Voice) || parts.Any(hidden.Contains)) return Results.BadRequest(new { error = "That voice is turned off on this server." });
+            listening.Heard();
             try
             {
                 var path = await narration.SpeechFileAsync(text, voice, ct);
@@ -94,7 +95,7 @@ public static partial class NarrationEndpoints
                 cacheBytes = bytes,
             });
         });
-        admin.MapPut("/", async (TtsSettingsInput body, NarrationService narration, ServerSettings settings) =>
+        admin.MapPut("/", async (TtsSettingsInput body, NarrationService narration, ServerSettings settings, ActivityLog activity) =>
         {
             if (body.KokoroUrl is not null)
             {
@@ -103,17 +104,20 @@ public static partial class NarrationEndpoints
                     return Results.BadRequest(new { error = "Enter the Kokoro address, like http://kokoro:8880." });
                 // An empty value turns server narration off, overriding appsettings.
                 await settings.SetAsync(NarrationService.KokoroUrlKey, url);
+                await activity.AdminAsync(url.Length == 0 ? "Turned server narration off" : $"Set the Kokoro address to {url}");
             }
             if (body.DefaultVoice is not null)
             {
                 var voice = body.DefaultVoice.Trim();
                 if (voice.Length > 0 && !VoicePattern().IsMatch(voice)) return Results.BadRequest(new { error = "Unknown voice." });
                 await settings.SetAsync(NarrationService.DefaultVoiceKey, voice.Length == 0 ? null : voice);
+                await activity.AdminAsync($"Set the default voice to {voice}");
             }
             if (body.HiddenVoices is not null)
             {
                 if (body.HiddenVoices.Count > 2000 || body.HiddenVoices.Any(v => !VoicePattern().IsMatch(v))) return Results.BadRequest(new { error = "Unknown voice." });
                 await narration.SetHiddenVoicesAsync(body.HiddenVoices);
+                await activity.AdminAsync($"Changed which voices readers can use ({body.HiddenVoices.Count} hidden)");
             }
             return Results.Ok(await narration.StatusAsync(fresh: true, all: true));
         });

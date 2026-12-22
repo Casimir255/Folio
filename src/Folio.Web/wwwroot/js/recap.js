@@ -61,7 +61,7 @@
         if (!a.recapSpot) return;
         let ai = null;
         try { const r = await folio.api('/api/ai'); if (r.ok) ai = await r.json(); } catch { }
-        if (!ai?.enabled) return;
+        if (!ai?.enabled || ai.features?.recaps === false) return;
         btn.hidden = false;
         // Back after a while, part-way through: offer a recap.
         const saved = FolioReader.savedAtOpen?.();

@@ -1,5 +1,4 @@
 using Folio.Web.Data;
-using Folio.Web.Domain;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -20,38 +19,20 @@ public class FolioUserManager(
 {
     public override async Task<IdentityResult> CreateAsync(IdentityUser user)
     {
+        // Signing up with an invite uses it up, even when two people try the same link at once.
+        var invite = services.GetService<IHttpContextAccessor>()?.HttpContext?.Items[InviteService.RequestItem] as string;
+        var invites = services.GetRequiredService<InviteService>();
+        if (invite is not null && !await invites.ClaimAsync(invite, user.Email))
+            return IdentityResult.Failed(new IdentityError { Code = "InviteUsed", Description = "This invite has already been used. Ask for a new one." });
         var result = await base.CreateAsync(user);
+        if (invite is not null)
+        {
+            if (result.Succeeded) await services.GetRequiredService<ActivityLog>().AddAsync(Domain.ActivityKind.SignIn, user.Email, "Joined with an invite");
+            else await invites.ReleaseAsync(invite);
+        }
         if (result.Succeeded && (await GetUsersInRoleAsync(Roles.Admin)).Count == 0)
             await AddToRoleAsync(user, Roles.Admin);
         return result;
-    }
-}
-
-/// <summary>Server-wide settings stored in the database, falling back to appsettings.</summary>
-public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> options)
-{
-    public const string AllowRegistrationKey = "AllowRegistration";
-
-    public async Task<bool> AllowRegistrationAsync()
-    {
-        var value = await db.AppSettings.Where(s => s.Key == AllowRegistrationKey).Select(s => s.Value).FirstOrDefaultAsync();
-        return value is null ? options.Value.AllowRegistration : value == "true";
-    }
-
-    public Task SetAllowRegistrationAsync(bool allow) => SetAsync(AllowRegistrationKey, allow ? "true" : "false");
-
-    /// <summary>A setting saved from the admin page, or null when it was never set there.</summary>
-    public Task<string?> GetAsync(string key) =>
-        db.AppSettings.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync();
-
-    /// <summary>Saves a setting; null removes it so the appsettings value applies again.</summary>
-    public async Task SetAsync(string key, string? value)
-    {
-        var setting = await db.AppSettings.FindAsync(key);
-        if (value is null) { if (setting is not null) db.AppSettings.Remove(setting); }
-        else if (setting is null) db.AppSettings.Add(new AppSetting { Key = key, Value = value });
-        else setting.Value = value;
-        await db.SaveChangesAsync();
     }
 }
 

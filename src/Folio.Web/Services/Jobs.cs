@@ -66,7 +66,7 @@ public class JobYieldException : Exception;
 /// <summary>Adds jobs to the queue.</summary>
 public class JobQueue(ApplicationDbContext db, JobRunner runner)
 {
-    public const int Urgent = 0, Normal = 10, Low = 20;
+    public const int Urgent = 0, RunNow = 1, Normal = 10, Low = 20;
 
     /// <summary>Queues a job, unless the same kind of job for the same book (and reader) is already waiting or running.</summary>
     public async Task<Job> EnqueueAsync(string kind, Guid? bookId = null, string? userId = null, string? input = null, int priority = Normal, bool dedupe = true)
@@ -100,8 +100,9 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
     private readonly SemaphoreSlim _signal = new(0);
     private readonly ConcurrentDictionary<long, CancellationTokenSource> _running = new();
     private readonly HashSet<long> _cancelRequested = [];
-    private volatile bool _paused;
+    private volatile bool _paused, _suspended;
     private int _keepFinished = 500;
+    private int _active;   // lanes in the middle of taking or running a job
 
     public bool Paused => _paused;
     public IReadOnlyCollection<long> RunningIds => _running.Keys.ToList();
@@ -117,6 +118,51 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         Wake();
     }
 
+    /// <summary>Stops all work and waits until nothing is running, so the database can be swapped. Not saved: a restart carries on.</summary>
+    public async Task SuspendAsync()
+    {
+        _suspended = true;
+        // A lane may just have claimed a job, so look again until both are idle.
+        for (var i = 0; _active > 0; i++)
+        {
+            foreach (var cts in _running.Values) cts.Cancel();
+            if (i > 300) { _suspended = false; throw new RestoreException("A background job didn't stop in time. Pause the jobs and try again."); }
+            await Task.Delay(100);
+        }
+    }
+
+    /// <summary>Starts work again on whatever the database now holds.</summary>
+    public async Task ContinueAsync()
+    {
+        using (var scope = scopes.CreateScope()) await PrepareAsync(scope.ServiceProvider, CancellationToken.None);
+        _suspended = false;
+        Wake();
+    }
+
+    private async Task PrepareAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<ApplicationDbContext>();
+        // Anything that was running when the server stopped starts again.
+        await db.Jobs.Where(j => j.Status == JobStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, JobStatus.Queued), ct);
+        _paused = await services.GetRequiredService<ServerSettings>().GetAsync(PausedKey) == "true";
+        await BackfillAsync(services, ct);
+    }
+
+    /// <summary>Drops every waiting job of some kinds and stops the ones running: their feature was switched off.</summary>
+    public async Task DropAsync(ApplicationDbContext db, IReadOnlyCollection<string> kinds)
+    {
+        await db.Jobs.Where(j => j.Status == JobStatus.Queued && kinds.Contains(j.Kind)).ExecuteUpdateAsync(s => s
+            .SetProperty(j => j.Status, JobStatus.Canceled).SetProperty(j => j.Error, "Switched off on the admin page.").SetProperty(j => j.FinishedAt, DateTimeOffset.UtcNow));
+        foreach (var id in await db.Jobs.Where(j => j.Status == JobStatus.Running && kinds.Contains(j.Kind)).Select(j => j.Id).ToListAsync()) Cancel(id);
+    }
+
+    /// <summary>Puts running jobs of some kinds back in the queue, to carry on from what they saved with the settings as they are now.</summary>
+    public async Task RestartAsync(ApplicationDbContext db, IReadOnlyCollection<string> kinds)
+    {
+        foreach (var id in await db.Jobs.Where(j => j.Status == JobStatus.Running && kinds.Contains(j.Kind)).Select(j => j.Id).ToListAsync())
+            if (_running.TryGetValue(id, out var cts)) cts.Cancel();
+    }
+
     /// <summary>Stops a running job for good (it won't be retried).</summary>
     public bool Cancel(long id)
     {
@@ -129,14 +175,7 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();
-        using (var scope = scopes.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            // Anything that was running when the server stopped starts again.
-            await db.Jobs.Where(j => j.Status == JobStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, JobStatus.Queued), stoppingToken);
-            _paused = await scope.ServiceProvider.GetRequiredService<ServerSettings>().GetAsync(PausedKey) == "true";
-            await BackfillAsync(scope.ServiceProvider, stoppingToken);
-        }
+        using (var scope = scopes.CreateScope()) await PrepareAsync(scope.ServiceProvider, stoppingToken);
         await Task.WhenAll(Enum.GetValues<JobLane>().Select(lane => LaneAsync(lane, stoppingToken)));
     }
 
@@ -164,13 +203,17 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
             Job? job = null;
             try
             {
-                if (!_paused) job = await NextAsync(lane, stoppingToken);
+                Interlocked.Increment(ref _active);
+                try
+                {
+                    if (!_paused && !_suspended) job = await NextAsync(lane, stoppingToken);
+                    if (job is not null) await RunAsync(job, stoppingToken);
+                }
+                finally { Interlocked.Decrement(ref _active); }
                 if (job is null)
                 {
-                    await _signal.WaitAsync(TimeSpan.FromSeconds(job is null ? 2 : 0), stoppingToken);
-                    continue;
+                    await _signal.WaitAsync(TimeSpan.FromSeconds(2), stoppingToken);
                 }
-                await RunAsync(job, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception ex)
@@ -186,10 +229,12 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var kinds = scope.ServiceProvider.GetServices<IJobHandler>().Where(h => h.Lane == lane).Select(h => h.Kind).ToList();
+        // Outside AI hours (or while someone listens) only what a reader is waiting for runs in the AI lane.
+        var lowest = lane == JobLane.Ai && await scope.ServiceProvider.GetRequiredService<AiSchedule>().HeldAsync() is not null ? JobQueue.RunNow : int.MaxValue;
         // A job claims itself by moving from Queued to Running; another lane can't take it.
         while (true)
         {
-            var next = await db.Jobs.Where(j => j.Status == JobStatus.Queued && kinds.Contains(j.Kind))
+            var next = await db.Jobs.Where(j => j.Status == JobStatus.Queued && kinds.Contains(j.Kind) && j.Priority <= lowest)
                 .OrderBy(j => j.Priority).ThenBy(j => j.Id).Select(j => j.Id).FirstOrDefaultAsync(ct);
             if (next == 0) return null;
             var claimed = await db.Jobs.Where(j => j.Id == next && j.Status == JobStatus.Queued)
@@ -216,6 +261,8 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         _running[job.Id] = cts;
         var lastWrite = DateTimeOffset.MinValue;
         var urgentKinds = services.GetServices<IJobHandler>().Where(h => h.Lane == handler.Lane).Select(h => h.Kind).ToList();
+        var schedule = services.GetRequiredService<AiSchedule>();
+        string? held = null;   // set when the job has to stop for AI hours or a listener, not for a more urgent job
         var context = new JobContext(
             async (progress, message) =>
             {
@@ -225,7 +272,11 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
                 lastWrite = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(CancellationToken.None);
             },
-            () => db.Jobs.AnyAsync(j => j.Status == JobStatus.Queued && j.Priority < tracked.Priority && urgentKinds.Contains(j.Kind)));
+            async () =>
+            {
+                if (handler.Lane == JobLane.Ai && tracked.Priority > JobQueue.RunNow && (held = await schedule.HeldAsync()) is not null) return true;
+                return await db.Jobs.AnyAsync(j => j.Status == JobStatus.Queued && j.Priority < tracked.Priority && urgentKinds.Contains(j.Kind));
+            });
         try
         {
             var result = await handler.RunAsync(tracked, context, cts.Token);
@@ -235,7 +286,7 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         catch (JobYieldException)
         {
             tracked.Status = JobStatus.Queued;
-            tracked.Message = "Waiting while a reader's request goes first";
+            tracked.Message = held ?? "Waiting while a reader's request goes first";
             await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (OperationCanceledException) when (!stoppingToken.IsCancellationRequested)
@@ -293,12 +344,12 @@ public class IndexJob(ApplicationDbContext db, SearchIndex search, AiSettings ai
         await context.ReportAsync(0.9);
         var config = await ai.GetAsync();
         // "Right away" means all of it: one job reads the book for speakers, voices, summaries and the glossary.
-        if (config.Enabled && config.SummarizeOnAdd && book.Format != BookFormat.Cbz)
+        if (config.SummarizeOnAdd && config.CanPrepare(book.Format))
             await queue.EnqueueAsync(JobKinds.Prepare, book.Id, priority: JobQueue.Low);
         if (config.EmbedReady && book.Format != BookFormat.Cbz)
             await queue.EnqueueAsync(JobKinds.Embed, book.Id, priority: JobQueue.Low);
         // Find the people in a new book right away, so its character list is ready when someone listens.
-        if (config.Enabled && book.Format == BookFormat.Epub)
+        if (config.Has(AiFeature.Names) && book.Format == BookFormat.Epub)
             await queue.EnqueueAsync(JobKinds.FindNames, book.Id, priority: JobQueue.Low);
         return null;
     }

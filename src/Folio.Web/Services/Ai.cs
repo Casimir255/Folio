@@ -8,19 +8,48 @@ using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
 
+/// <summary>Things the local AI does, each with its own switch on the admin page.</summary>
+public enum AiFeature { Speakers, Moods, Summaries, Recaps, WhoIs, Names, Meaning }
+
 public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd,
     string EmbedModelUrl = "", string EmbedModelPath = "", bool SpeakerPicks = false, int Parallel = 4)
 {
+    /// <summary>Features an admin switched off. New ones start switched on.</summary>
+    public IReadOnlySet<AiFeature> Off { get; init; } = new HashSet<AiFeature>();
+    /// <summary>How likely a line's speaker must be (0 to 1) before it gets that character's voice.</summary>
+    public double SureEnough { get; init; } = 0.85;
+    public bool Has(AiFeature feature) => Enabled && !Off.Contains(feature);
+    /// <summary>Whether the model's own picks count for lines the clues leave unsure.</summary>
+    public bool UsePicks => SpeakerPicks && Has(AiFeature.Speakers);
+    /// <summary>Whether there is anything to get ready for a book (see <see cref="PrepareJob"/>): only an EPUB has speakers to find.</summary>
+    public bool CanPrepare(BookFormat format) => format != BookFormat.Cbz && Has(AiFeature.Summaries) || format == BookFormat.Epub && Has(AiFeature.Speakers);
     public string ModelName => Path.GetFileNameWithoutExtension(ModelPath);
     public string EmbedModelName => Path.GetFileNameWithoutExtension(EmbedModelPath);
-    public bool EmbedReady => Enabled && EmbedModelPath.Length > 0 && File.Exists(EmbedModelPath);
+    public bool EmbedReady => Has(AiFeature.Meaning) && EmbedModelPath.Length > 0 && File.Exists(EmbedModelPath);
 }
 
 /// <summary>AI settings: appsettings first, then what an admin changed on the admin page.</summary>
 public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
 {
     public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd",
-        EmbedModelUrlKey = "Ai.EmbedModelUrl", SpeakerPicksKey = "Ai.SpeakerPicks";
+        EmbedModelUrlKey = "Ai.EmbedModelUrl", OffKey = "Ai.Off", SpeakerPicksKey = "Ai.SpeakerPicks";
+
+    /// <summary>The background work behind each feature, so switching one off also clears its queue. Moods come with speakers.</summary>
+    public static readonly IReadOnlyDictionary<AiFeature, string> JobKindOf = new Dictionary<AiFeature, string>
+    {
+        [AiFeature.Speakers] = JobKinds.ListenAi, [AiFeature.Summaries] = JobKinds.Summarize, [AiFeature.Recaps] = JobKinds.Recap,
+        [AiFeature.WhoIs] = JobKinds.WhoIs, [AiFeature.Names] = JobKinds.FindNames, [AiFeature.Meaning] = JobKinds.Embed,
+    };
+
+    /// <summary>The kinds of job that have nothing left to do with these features off. Preparing a book goes on while speakers or summaries are on.</summary>
+    public static HashSet<string> StoppedKinds(IReadOnlySet<AiFeature> off)
+    {
+        var kinds = JobKindOf.Where(k => off.Contains(k.Key)).Select(k => k.Value).ToHashSet();
+        if (off.Contains(AiFeature.Speakers) && off.Contains(AiFeature.Summaries)) kinds.Add(JobKinds.Prepare);
+        return kinds;
+    }
+
+    public Task SetOffAsync(IEnumerable<AiFeature> off) => settings.SetAsync(OffKey, string.Join(',', off.Distinct().Order()));
 
     public async Task<AiConfig> GetAsync()
     {
@@ -31,7 +60,12 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
         var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
         var embed = await settings.GetAsync(EmbedModelUrlKey) ?? o.EmbedModelUrl;
         var picks = await settings.GetAsync(SpeakerPicksKey) is { } p ? p == "true" : o.SpeakerPicks;
-        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed), picks, o.Parallel);
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, await settings.NumberAsync(NumberSetting.AiThreads), onAdd, embed, ModelPathFor(embed), picks, o.Parallel)
+        {
+            Off = (await settings.GetAsync(OffKey) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(x => Enum.TryParse<AiFeature>(x, true, out var f) ? f : (AiFeature?)null).OfType<AiFeature>().ToHashSet(),
+            SureEnough = await settings.NumberAsync(NumberSetting.SpeakerCutoff) / 100.0,
+        };
     }
 
     public string ModelPathFor(string url)

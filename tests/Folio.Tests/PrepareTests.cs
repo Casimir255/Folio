@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Folio.Web.Data;
+using Folio.Web.Domain;
 using Folio.Web.Services;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Folio.Tests;
 
@@ -102,5 +105,128 @@ public class PrepareTests
         Assert.Contains("The storm came in from the west.", chapter);
         Assert.DoesNotContain("Notes.", chapter);
         Assert.DoesNotContain("wreck", story + chapter);
+    }
+
+    private static List<string> Steps(FolioFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        return [.. scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().BookInsights.Select(i => i.Kind).Distinct()];
+    }
+
+    private static List<Job> Prepared(FolioFactory factory)
+    {
+        using var scope = factory.Services.CreateScope();
+        return [.. scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Jobs.Where(j => j.Kind == JobKinds.Prepare).OrderBy(j => j.Id)];
+    }
+
+    [Fact]
+    public async Task Steps_switched_off_on_the_admin_page_are_left_out()
+    {
+        using var factory = new FolioFactory { Web = JobTests.ModelServer };
+        var admin = await JobTests.SignedIn(factory, "admin@example.com");
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl, speakerPicks = true, features = new { speakers = false, names = false } })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        var id = await JobTests.Add(admin, JobTests.Novel(Chapters), "sea.epub");
+        await factory.WaitForJobsAsync();
+
+        // Only the summaries and the glossary are made, and readers aren't offered the rest.
+        (await admin.PostAsync("/api/admin/jobs/summarize-all", null)).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        var job = Assert.Single(Prepared(factory));
+        Assert.Equal(JobStatus.Done, job.Status);
+        Assert.StartsWith("Ready: summaries", job.Result);
+        Assert.Equal(new[] { StoryService.GlossaryKind, PrepareJob.TimesKind }.Order(), Steps(factory).Order());
+        Assert.Equal(0, factory.Names.Runs);
+        var ai = (await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/listen-ai", Json)).GetProperty("ai");
+        Assert.False(ai.GetProperty("enabled").GetBoolean());
+        Assert.False(ai.GetProperty("speakerPicks").GetBoolean());   // ticked, but part of finding speakers
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).StatusCode);
+
+        // The other way round: speakers and voices, no more summaries.
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { features = new { speakers = true, summaries = false } })).EnsureSuccessStatusCode();
+        var read = factory.Ai.Readings.Count(r => r.Shared.StartsWith("This is from"));
+        var second = await JobTests.Add(admin, JobTests.Novel("The ferry left late."), "ferry.epub");
+        await factory.WaitForJobsAsync();
+        (await admin.PostAsync($"/api/books/{second}/listen-ai", null)).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        Assert.DoesNotContain("summaries", Prepared(factory)[^1].Result);
+        Assert.Contains(ListenAiService.CharactersKind, Steps(factory));
+        Assert.Equal(read, factory.Ai.Readings.Count(r => r.Shared.StartsWith("This is from")));
+
+        // With neither there is nothing to prepare: what is waiting is dropped, and nothing new is queued.
+        (await admin.PostAsync("/api/admin/jobs/pause", null)).EnsureSuccessStatusCode();
+        (await admin.PostAsync("/api/admin/jobs/summarize-all", null)).EnsureSuccessStatusCode();
+        Assert.Contains(Prepared(factory), j => j.Status == JobStatus.Queued);
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { summarizeOnAdd = true, features = new { speakers = false } })).EnsureSuccessStatusCode();
+        var dropped = Prepared(factory);
+        Assert.DoesNotContain(dropped, j => j.Status == JobStatus.Queued);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync("/api/admin/jobs/summarize-all", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/admin/jobs/{dropped[^1].Id}/rerun", null)).StatusCode);
+        (await admin.PostAsync("/api/admin/jobs/resume", null)).EnsureSuccessStatusCode();
+        await JobTests.Add(admin, JobTests.Novel("The tide turned."), "tide.epub");
+        await factory.WaitForJobsAsync();
+        Assert.Equal(dropped.Count, Prepared(factory).Count);
+    }
+
+    [Fact]
+    public async Task Switching_a_step_off_reaches_a_job_that_is_already_running()
+    {
+        using var factory = new FolioFactory { Web = JobTests.ModelServer };
+        var admin = await JobTests.SignedIn(factory, "admin@example.com");
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        var id = await JobTests.Add(admin, JobTests.Novel(Chapters), "sea.epub");
+        await factory.WaitForJobsAsync();
+        int Read() { lock (factory.Ai.Readings) return factory.Ai.Readings.Count(r => r.Shared.StartsWith("This is from")); }
+
+        factory.Ai.Delay = TimeSpan.FromMilliseconds(400);
+        (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 100 && Read() == 0; i++) await Task.Delay(50);
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { features = new { summaries = false } })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        // It carried on without the summaries, and finished.
+        Assert.Equal(JobStatus.Done, Assert.Single(Prepared(factory)).Status);
+        Assert.InRange(Read(), 1, 3);
+        Assert.Contains(ListenAiService.CharactersKind, Steps(factory));
+    }
+
+    [Fact]
+    public async Task Moods_are_only_asked_about_while_they_are_switched_on()
+    {
+        using var factory = new FolioFactory { Web = JobTests.ModelServer };
+        var admin = await JobTests.SignedIn(factory, "admin@example.com");
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl, speakerPicks = true, features = new { moods = false, summaries = false } })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        factory.Names.Found = new() { ["Martha"] = 4, ["Tom"] = 2, ["Grizelda"] = 3 };
+        var id = await JobTests.Add(admin, ListenAiTests.Story(), "kitchen.epub");
+        await factory.WaitForJobsAsync();
+        async Task PrepareAsync() { (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).EnsureSuccessStatusCode(); await factory.WaitForJobsAsync(); }
+        int Asked(string what) => factory.Ai.Choices.Count(c => c.Question.Text.Contains(what));
+
+        await PrepareAsync();
+        var who = factory.Ai.Choices.Count;
+        Assert.True(who > 0);
+        Assert.Equal(0, Asked("How is the speech"));
+        // Switched on later, the chapter is gone over again with them; after that there is nothing left to ask.
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { features = new { moods = true } })).EnsureSuccessStatusCode();
+        await PrepareAsync();
+        Assert.True(Asked("How is the speech") > 0);
+        var all = factory.Ai.Choices.Count;
+        await PrepareAsync();
+        Assert.Equal(all, factory.Ai.Choices.Count);
+    }
+
+    [Fact]
+    public void A_corrected_chapter_is_held_to_the_admins_cutoff()
+    {
+        List<string> talk = ["“Where were you?” asked Tom.", "“Out,” said Anna.", "“Out where?”", "“Just out.”", "“That is no answer.”", "“It is the only one you get.”"];
+        int Sure(double cutoff)
+        {
+            var study = SpeechRules.StudyBook([talk], sureEnough: cutoff);
+            // The correction says what the book says, so only the cutoff decides about the other lines.
+            return study.With(new Dictionary<string, string> { [Dialogue.Key("“Out,”")] = "Anna" }).Lines.Values.Count(l => l[2] != "nearby");
+        }
+        Assert.True(Sure(0.6) > Sure(0.999), $"{Sure(0.6)} against {Sure(0.999)}");
+        Assert.Equal(0.75, SpeechRules.AiSureEnoughAt(0.7), 3);   // the model's picks need a little more
     }
 }

@@ -129,12 +129,12 @@
         show(box);
     }
 
-    window.folioStory = { canAsk: s => !!ai?.enabled && looksLikeName(s), whoIs };
+    window.folioStory = { canAsk: s => !!ai?.enabled && ai.features?.whoIs !== false && looksLikeName(s), whoIs };
 
     FolioReader.ready.then(async a => {
         adapter = a;
         if (!a.recapSpot) return;
         try { const r = await folio.api('/api/ai'); if (r.ok) ai = await r.json(); } catch { }
-        if (ai?.enabled) btn.hidden = false;
+        if (ai?.enabled && ai.features?.story !== false) btn.hidden = false;
     });
 })();

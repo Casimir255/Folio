@@ -6,10 +6,7 @@
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
 
-<div class="library-toolbar">
-    <h1 class="h3 m-0">Server admin</h1>
-    <a class="btn btn-light btn-sm ms-auto" href="/admin/jobs">Background jobs &amp; AI →</a>
-</div>
+<partial name="_AdminNav" model='"people"' />
 
 <section class="admin-card">
     <div class="d-flex align-items-center gap-2 flex-wrap">
@@ -22,7 +19,7 @@
             <tbody>
             @foreach (var u in Model.Users)
             {
-                <tr data-user="@u.Id" data-email="@u.Email">
+                <tr data-user="@u.Id" data-email="@u.Email" data-limit="@u.StorageLimitMb">
                     <td>
                         <strong>@u.Email</strong>
                         @if (u.Id == Model.MeId) { <span class="pill">you</span> }
@@ -30,7 +27,7 @@
                         @if (u.Locked) { <span class="pill pill-danger">locked</span> }
                     </td>
                     <td>@u.Books</td>
-                    <td>@Folio.Web.Pages.Admin.IndexModel.Size(u.Bytes)</td>
+                    <td>@IndexModel.Size(u.Bytes)@(u.EffectiveLimitMb is { } mb ? $" of {IndexModel.Size(mb * 1024L * 1024)}" : "")</td>
                     <td>@(u.LastActive?.ToString("MMM d, yyyy", inv) ?? "—")</td>
                     <td>@(u.TwoFactor ? "Two-factor on" : "Password only")</td>
                     <td class="text-end">
@@ -39,6 +36,7 @@
                             <ul class="dropdown-menu dropdown-menu-end">
                                 <li><button class="dropdown-item" data-action="reset">Reset password</button></li>
                                 <li><button class="dropdown-item" data-action="admin" data-value="@(u.IsAdmin ? "false" : "true")">@(u.IsAdmin ? "Remove admin" : "Make admin")</button></li>
+                                <li><button class="dropdown-item" data-action="storage">Storage limit…</button></li>
                                 @if (u.Id != Model.MeId)
                                 {
                                     <li><button class="dropdown-item" data-action="lock" data-value="@(u.Locked ? "false" : "true")">@(u.Locked ? "Unlock account" : "Lock account")</button></li>
@@ -53,76 +51,34 @@
             </tbody>
         </table>
     </div>
+</section>
+
+<section class="admin-card" id="joining">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Joining</h2>
+        <button class="btn btn-light btn-sm ms-auto" data-open="new-invite">Invite someone</button>
+    </div>
     <label class="form-check form-switch mt-2">
         <input class="form-check-input" type="checkbox" id="allow-registration" checked="@Model.AllowRegistration" />
-        <span class="form-check-label">Let anyone with the link create an account</span>
+        <span class="form-check-label">Let anyone who finds this server create an account</span>
     </label>
-    <p class="small text-muted mb-0">When this is off, only you can add people (with "Add a person").</p>
+    <p class="small text-muted mb-0">When this is off, people join with an invite link, or you add them yourself. A link works once.</p>
+    <ul class="invite-list" id="invites"></ul>
 </section>
 
-<section class="admin-card">
-    <h2 class="h5">Password resets</h2>
-    @if (Model.EmailConfigured)
-    {
-        <p class="mb-0">Email is set up, so people can reset their own password from the sign-in page.</p>
-    }
-    else
-    {
-        <p class="mb-1">Email isn't set up, so people can't reset their own password by email. Use <strong>Reset password</strong> above to give someone a temporary password.</p>
-        <p class="small text-muted mb-0">To turn on reset emails, set <code>Folio__Smtp__Host</code>, <code>Folio__Smtp__Port</code>, <code>Folio__Smtp__Username</code>, <code>Folio__Smtp__Password</code> and <code>Folio__Smtp__From</code> in docker-compose.yml.</p>
-    }
-</section>
-
-<section class="admin-card" id="tts-card">
-    <h2 class="h5">Narration (listen mode)</h2>
-    <p class="small text-muted">Folio reads books aloud with voices built into each reader's device. For natural AI voices, run a
-        <a href="https://github.com/remsky/Kokoro-FastAPI" target="_blank" rel="noopener">Kokoro-FastAPI</a> server (it's in docker-compose.yml) and enter its address here.</p>
-    <form id="tts-form" class="tts-form">
-        <label class="form-label small m-0" for="tts-url">Kokoro address</label>
-        <div class="d-flex gap-2 flex-wrap">
-            <input class="form-control form-control-sm" id="tts-url" name="kokoroUrl" placeholder="http://kokoro:8880 (empty: device voices only)" style="max-width:340px" />
-            <button class="btn btn-sm btn-primary">Save and test</button>
-        </div>
-        <label class="form-label small mt-2 mb-0" for="tts-voice">Default voice</label>
-        <div class="d-flex gap-2 flex-wrap align-items-center">
-            <select class="form-select form-select-sm" id="tts-voice" name="defaultVoice" style="max-width:340px" disabled><option>Connect Kokoro to see its voices</option></select>
-            <button type="button" class="btn btn-sm btn-light" id="tts-sample" disabled>▶ Hear it</button>
-        </div>
-        <p class="small mt-2 mb-0" id="tts-state" role="status"></p>
-        <details class="tts-voices mt-2" id="tts-voices" hidden>
-            <summary class="small">Voices readers can use <span id="tts-voices-count" class="text-muted"></span></summary>
-            <p class="small text-muted mb-1 mt-2">Untick a voice to hide it from every voice menu and from automatic character voices.</p>
-            <div class="d-flex gap-2 flex-wrap mb-2" id="tts-voices-quick"></div>
-            <div id="tts-voices-list" class="tts-voices-list"></div>
-        </details>
-        <p class="small text-muted mb-0">Generated audio is saved so each passage is only made once. <span id="tts-cache"></span>
-            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="tts-clear">Clear saved audio</button></p>
-    </form>
-</section>
-
-<section class="admin-card">
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-        <h2 class="h5 m-0">Backups</h2>
-        <button class="btn btn-light btn-sm ms-auto" id="backup-now">Back up database now</button>
-        <a class="btn btn-primary btn-sm" href="/api/admin/backup.zip">Download full backup</a>
+<section class="admin-card" id="limits">
+    <h2 class="h5">Limits and security</h2>
+    <div class="setting-row">
+        <label for="set-storage">Room for each person's books</label>
+        <span class="setting-input"><input class="form-control form-control-sm" id="set-storage" type="number" min="0" step="0.5" /> GB</span>
+        <span class="setting-help">0 is no limit. Admins are free of it, and you can give anyone their own limit under Manage.</span>
     </div>
-    <p class="small text-muted mt-2">
-        @(Model.BackupHours > 0 ? $"The database is backed up automatically every {Model.BackupHours} hours into the backups folder." : "Automatic backups are off.")
-        The full backup is one zip with the database, every book file and every cover. Keep a copy somewhere other than this server.
-    </p>
-    @if (Model.Backups.Count == 0)
-    {
-        <p class="text-muted small">No backups yet.</p>
-    }
-    else
-    {
-        <ul class="backup-list">
-            @foreach (var b in Model.Backups)
-            {
-                <li><a href="/api/admin/backups/@b.Name">@b.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt", inv)</a> <span class="text-muted small">@Folio.Web.Pages.Admin.IndexModel.Size(b.Size)</span></li>
-            }
-        </ul>
-    }
+    <label class="form-check form-switch mt-2 mb-0">
+        <input class="form-check-input" type="checkbox" id="admin-2fa" />
+        <span class="form-check-label">Require two-factor sign-in for admins</span>
+    </label>
+    <p class="small text-muted mb-0">Admins without it are sent to set it up before they can open these pages. Reading isn't affected.</p>
+    <p class="small mt-2 mb-0" id="limits-state" role="status"></p>
 </section>
 
 <dialog id="new-user" class="folio-dialog">
@@ -136,6 +92,44 @@
         <div class="d-flex justify-content-end gap-2 mt-3">
             <button type="button" class="btn btn-light" data-close>Cancel</button>
             <button class="btn btn-primary" type="submit">Add</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="new-invite" class="folio-dialog">
+    <form id="invite-form">
+        <h2 class="h5">Invite someone</h2>
+        <label class="form-label">Who is it for? (optional)<input class="form-control" name="note" maxlength="100" placeholder="Grandma" /></label>
+        <label class="form-label">The link works for<select class="form-select" name="days"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
+        <p class="small text-danger mt-2" id="invite-error" hidden></p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-primary">Make the link</button>
+        </div>
+    </form>
+    <div id="invite-made" hidden>
+        <h2 class="h5">Invite link</h2>
+        <p>Send this to them. It makes one account, and it won't be shown again.</p>
+        <input class="form-control" id="invite-link" readonly aria-label="Invite link" />
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" id="copy-invite">Copy</button>
+            <button type="button" class="btn btn-primary" data-close>Done</button>
+        </div>
+    </div>
+</dialog>
+
+<dialog id="storage-dialog" class="folio-dialog">
+    <form id="storage-form">
+        <h2 class="h5">Storage limit</h2>
+        <p class="small mb-2" id="storage-for"></p>
+        <label class="form-check"><input class="form-check-input" type="radio" name="kind" value="everyone" /> <span class="form-check-label">The same as everyone</span></label>
+        <label class="form-check"><input class="form-check-input" type="radio" name="kind" value="none" /> <span class="form-check-label">No limit</span></label>
+        <label class="form-check"><input class="form-check-input" type="radio" name="kind" value="own" /> <span class="form-check-label">Their own:
+            <input class="form-control form-control-sm d-inline-block" name="gb" type="number" min="0.1" step="0.1" style="width:6rem" aria-label="Gigabytes" /> GB</span></label>
+        <p class="small text-danger mt-2" id="storage-error" hidden></p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-primary">Save</button>
         </div>
     </form>
 </dialog>

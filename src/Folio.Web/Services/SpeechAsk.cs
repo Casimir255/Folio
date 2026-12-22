@@ -33,7 +33,7 @@ public static class SpeechAsk
 
     /// <summary>The questions for one stretch of talk, in groups that share the text they are about.</summary>
     /// <param name="open">The paragraphs of the run to ask about (see <see cref="Worth"/>), as indexes into its items, in order.</param>
-    public static List<Asked> Build(IReadOnlyList<string> paras, SpeechModel.Run run, IReadOnlyList<int> open, string? narratorName = null)
+    public static List<Asked> Build(IReadOnlyList<string> paras, SpeechModel.Run run, IReadOnlyList<int> open, string? narratorName = null, double? sureEnough = null)
     {
         var ask = open.Where(i => Askable(run, i)).ToList();
         var groups = new List<Asked>();
@@ -42,7 +42,7 @@ public static class SpeechAsk
         {
             var group = new List<int> { ask[at++] };
             while (at < ask.Count && run.Items[ask[at]].Paragraph - run.Items[group[0]].Paragraph <= Span) group.Add(ask[at++]);
-            groups.Add(Group(paras, run, group, narratorName));
+            groups.Add(Group(paras, run, group, narratorName, sureEnough ?? SpeechRules.SureEnough));
         }
         return groups;
     }
@@ -57,8 +57,9 @@ public static class SpeechAsk
     /// for each other line on top of those (answers lean on each other through the turn-taking). On the scored
     /// books this drops a third of the questions and keeps 80 of the 85 lines the answers gave a voice.
     /// </summary>
-    public static List<int> Worth(SpeechModel.Run run, IReadOnlyList<int> open)
+    public static List<int> Worth(SpeechModel.Run run, IReadOnlyList<int> open, double? sureEnough = null)
     {
+        var cutoff = sureEnough ?? SpeechRules.SureEnough;
         var ask = open.Where(i => Askable(run, i)).ToList();
         if (ask.Count == 0) return ask;
         var asking = ask.ToHashSet();
@@ -72,7 +73,7 @@ public static class SpeechAsk
             return [.. open.Where(i =>
             {
                 var best = Array.IndexOf(post[i], post[i].Max());
-                return best != 0 && !run.Items[i].Unnamed && post[i][best] >= (asking.Contains(i) ? SpeechRules.AiSureEnough : SpeechRules.SureEnough);
+                return best != 0 && !run.Items[i].Unnamed && post[i][best] >= (asking.Contains(i) ? SpeechRules.AiSureEnoughAt(cutoff) : cutoff);
             })];
         }
         var worth = new HashSet<int>();
@@ -112,7 +113,7 @@ public static class SpeechAsk
     private static string NameOf(string person, string? narratorName) =>
         person.Length > 0 ? person : narratorName is { Length: > 0 } ? $"{narratorName} (the narrator, “I”)" : "the narrator (“I”)";
 
-    private static Asked Group(IReadOnlyList<string> paras, SpeechModel.Run run, List<int> group, string? narratorName)
+    private static Asked Group(IReadOnlyList<string> paras, SpeechModel.Run run, List<int> group, string? narratorName, double cutoff)
     {
         int first = Math.Max(0, run.Items[group[0]].Paragraph - Before), last = Math.Min(paras.Count - 1, run.Items[group[^1]].Paragraph + After);
         var byParagraph = run.Items.Select((u, i) => (u, i)).ToDictionary(x => x.u.Paragraph, x => x.i);
@@ -124,7 +125,7 @@ public static class SpeechAsk
             if (byParagraph.TryGetValue(p, out var i))
             {
                 var u = run.Items[i];
-                var known = !group.Contains(i) && u.Speaker is not null && u.Sure >= SpeechRules.SureEnough && !u.Unnamed;
+                var known = !group.Contains(i) && u.Speaker is not null && u.Sure >= cutoff && !u.Unnamed;
                 text.Append($"[{i + 1}] {(known ? NameOf(u.Speaker!, narratorName) : "???")}: ");
             }
             text.Append(para).Append('\n');

@@ -140,7 +140,7 @@ public static partial class SpeechRules
     /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
     /// <param name="picks">What a local model made of each chapter's unsure lines, by the chapter's address in the book.</param>
     public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct,
-        IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null)
+        IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null, double? sureEnough = null)
     {
         var chapters = new List<List<string>>();
         var asked = new List<Dictionary<int, Dictionary<string, double>>?>();
@@ -149,12 +149,12 @@ public static partial class SpeechRules
             chapters.Add(c.Paragraphs);
             asked.Add(picks?.GetValueOrDefault(c.Href.Length <= 300 ? c.Href : c.Href[..300]));
         }
-        return ResolveBook(chapters, people, picks: asked);
+        return ResolveBook(chapters, people, picks: asked, sureEnough: sureEnough);
     }
 
     /// <summary>The same, kept in a form that can take a reader's corrections (see <see cref="BookStudy.With"/>).</summary>
     public static async Task<BookStudy> StudyBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct,
-        IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null)
+        IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null, double? sureEnough = null)
     {
         var chapters = new List<List<string>>();
         var asked = new List<Dictionary<int, Dictionary<string, double>>?>();
@@ -163,13 +163,14 @@ public static partial class SpeechRules
             chapters.Add(c.Paragraphs);
             asked.Add(picks?.GetValueOrDefault(c.Href.Length <= 300 ? c.Href : c.Href[..300]));
         }
-        return StudyBook(chapters, people, asked);
+        return StudyBook(chapters, people, asked, sureEnough);
     }
 
-    public static BookStudy StudyBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? people = null, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null)
+    public static BookStudy StudyBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? people = null, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null,
+        double? sureEnough = null)
     {
-        var study = new BookStudy { Chapters = chapters, Picks = picks ?? [.. chapters.Select(_ => (Dictionary<int, Dictionary<string, double>>?)null)] };
-        study.Speakers = ResolveBook(chapters, people, study.Placed, picks: picks, study: study);
+        var study = new BookStudy { Chapters = chapters, Picks = picks ?? [.. chapters.Select(_ => (Dictionary<int, Dictionary<string, double>>?)null)], Cutoff = sureEnough };
+        study.Speakers = ResolveBook(chapters, people, study.Placed, picks: picks, study: study, sureEnough: sureEnough);
         return study;
     }
 
@@ -182,6 +183,8 @@ public static partial class SpeechRules
     {
         public required List<List<string>> Chapters { get; init; }
         public required IReadOnlyList<Dictionary<int, Dictionary<string, double>>?> Picks { get; init; }
+        /// <summary>How sure a line had to be, so a corrected chapter is held to the same.</summary>
+        public double? Cutoff { get; init; }
         public List<List<RuleQuote>> Placed { get; } = [];
         /// <summary>The names known as speakers when each chapter was resolved, so a chapter resolves the same way again.</summary>
         public List<HashSet<string>> Known { get; } = [];
@@ -211,7 +214,7 @@ public static partial class SpeechRules
                     }
                     if (named is null) continue;
                     changed ??= [.. Placed];
-                    changed[c] = Resolve(Chapters[c], Known[c], Rules, null, Picks[c], named);
+                    changed[c] = Resolve(Chapters[c], Known[c], Rules, null, Picks[c], named, Cutoff);
                 }
                 return changed is null ? Speakers : Collect(changed, Rules);
             }
@@ -256,8 +259,9 @@ public static partial class SpeechRules
     /// <param name="placed">Filled with every quote of each chapter as the rules left it, for scoring them against a marked-up book.</param>
     /// <param name="runs">Filled with each chapter's stretches of talk and their clues, for fitting the model.</param>
     /// <param name="picks">For each chapter, what a local model made of the lines it was asked about (see <see cref="Resolve"/>).</param>
+    /// <param name="sureEnough">How likely a line must be to count as sure; <see cref="SureEnough"/> when left out.</param>
     public static BookSpeakers ResolveBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? found = null, List<List<RuleQuote>>? placed = null,
-        List<List<SpeechModel.Run>>? runs = null, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null, BookStudy? study = null)
+        List<List<SpeechModel.Run>>? runs = null, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null, BookStudy? study = null, double? sureEnough = null)
     {
         var (ctx, known) = Study(chapters, found);
         if (study is not null) study.Rules = ctx;
@@ -266,7 +270,7 @@ public static partial class SpeechRules
         {
             study?.Known.Add([.. known]);
             var trace = runs is null ? null : new List<SpeechModel.Run>();
-            var quotes = Resolve(chapters[c], known, ctx, trace, picks?.ElementAtOrDefault(c));
+            var quotes = Resolve(chapters[c], known, ctx, trace, picks?.ElementAtOrDefault(c), sureEnough: sureEnough);
             placed.Add(quotes);
             runs?.Add(trace!);
             // Whoever is heard speaking in one chapter is a likelier speaker in the next.
@@ -317,7 +321,8 @@ public static partial class SpeechRules
     /// The same for a line the clues left unsure and a local model was asked about, or would have been if any answer
     /// could have settled it (an empty set of picks): the model is wrong more often than the other clues, so it takes more.
     /// </summary>
-    public static double AiSureEnough => Math.Min(0.99, SureEnough + 0.05);
+    public static double AiSureEnough => AiSureEnoughAt(SureEnough);
+    public static double AiSureEnoughAt(double sureEnough) => Math.Min(0.99, sureEnough + 0.05);
     private const double GuessEnough = 0.5;
     public static double TagEnough { get; set; } = 0.2;
 
@@ -325,9 +330,11 @@ public static partial class SpeechRules
     /// <param name="trace">Filled with each stretch of talk and its clues, for fitting and checking the model.</param>
     /// <param name="picks">What a local model made of the lines it was asked about: paragraph → the chance it gave each person.</param>
     /// <param name="named">Who a reader said speaks in a paragraph: a name, "" for the narrator, "?" for nobody known.</param>
+    /// <param name="sureEnough">How likely a line must be to count as sure; <see cref="SureEnough"/> when left out.</param>
     public static List<RuleQuote> Resolve(List<string> paras, IEnumerable<string>? knownNames = null, Context? ctx = null, List<SpeechModel.Run>? trace = null,
-        IReadOnlyDictionary<int, Dictionary<string, double>>? picks = null, IReadOnlyDictionary<int, string>? named = null)
+        IReadOnlyDictionary<int, Dictionary<string, double>>? picks = null, IReadOnlyDictionary<int, string>? named = null, double? sureEnough = null)
     {
+        var cutoff = sureEnough ?? SureEnough;
         ctx ??= Context.Learn(paras);
         var speakers = new HashSet<string>((knownNames ?? []).Select(ctx.Canon), StringComparer.Ordinal);
         string? Person(string? raw, bool start = false) => ctx.Person(raw, start);
@@ -555,7 +562,7 @@ public static partial class SpeechRules
                 var prev = i > 0 ? r.Items[i - 1] : null;
                 u.Via = u.Speaker is null ? ""
                     : u.Fixed is not null ? "fixed"
-                    : u.Sure < (u.Picks is not null ? AiSureEnough : SureEnough) ? "nearby"
+                    : u.Sure < (u.Picks is not null ? AiSureEnoughAt(cutoff) : cutoff) ? "nearby"
                     : u.Speaker == u.Tag || (u.First && u.Speaker.Length == 0) ? "tag"
                     : u.Picks is { Count: > 1 } ? "ai"
                     : u.Continues && prev?.Speaker == u.Speaker ? "continued"

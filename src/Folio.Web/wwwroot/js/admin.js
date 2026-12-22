@@ -24,14 +24,6 @@
         if (!res.ok) e.target.checked = !e.target.checked;
     });
 
-    document.getElementById('backup-now').addEventListener('click', async e => {
-        e.target.disabled = true;
-        e.target.textContent = 'Backing up…';
-        const res = await folio.api('/api/admin/backups', { method: 'POST' });
-        if (res.ok) location.reload();
-        else { alert(await err(res)); e.target.disabled = false; }
-    });
-
     document.addEventListener('click', async e => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;
@@ -49,6 +41,9 @@
                 document.getElementById('temp-password').showModal();
                 return;
             }
+            case 'storage':
+                openStorage(id, email, row.dataset.limit);
+                return;
             case 'admin':
                 res = await folio.api(`/api/admin/users/${id}/admin`, json('PUT', { isAdmin: btn.dataset.value === 'true' }));
                 break;
@@ -64,125 +59,91 @@
         else alert(await err(res));
     });
 
+    // ---- storage limits ----
+    const storage = document.getElementById('storage-form');
+    let storageFor = null;
+    function openStorage(id, email, own) {
+        storageFor = id;
+        document.getElementById('storage-for').textContent = email;
+        document.getElementById('storage-error').hidden = true;
+        storage.kind.value = own === '' ? 'everyone' : own === '0' ? 'none' : 'own';
+        storage.gb.value = Number(own) > 0 ? +(own / 1024).toFixed(2) : '';
+        document.getElementById('storage-dialog').showModal();
+    }
+    storage.gb.addEventListener('focus', () => { storage.kind.value = 'own'; });
+    storage.addEventListener('submit', async e => {
+        e.preventDefault();
+        const kind = storage.kind.value, mb = Math.round(Number(storage.gb.value) * 1024);
+        const error = document.getElementById('storage-error');
+        if (kind === 'own' && !(mb > 0)) { error.textContent = 'Enter how many gigabytes.'; error.hidden = false; return; }
+        const res = await folio.api(`/api/admin/users/${storageFor}/storage`, json('PUT', { mb: kind === 'everyone' ? null : kind === 'none' ? 0 : mb }));
+        if (res.ok) { location.reload(); return; }
+        error.textContent = await err(res);
+        error.hidden = false;
+    });
+
+    // ---- limits and security ----
+    const limitsState = document.getElementById('limits-state'), limit = document.getElementById('set-storage'), twoFactor = document.getElementById('admin-2fa');
+    const say = (text, bad) => { limitsState.textContent = text; limitsState.className = `small mt-2 mb-0 text-${bad ? 'danger' : 'success'}`; };
+    let saved = null;
+    const fill = s => { saved = s; limit.value = +(s.storageLimitMb / 1024).toFixed(2); twoFactor.checked = s.adminTwoFactor; };
+    folio.api('/api/admin/settings').then(async res => { if (res.ok) fill(await res.json()); });
+    async function save(change, done) {
+        const res = await folio.api('/api/admin/settings', json('PUT', change));
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) { fill(body); say(done); return; }
+        if (saved) fill(saved);
+        say(body.error ?? `Server answered ${res.status}`, true);
+        if (body.setup) { const a = document.createElement('a'); a.href = body.setup; a.textContent = 'Set it up'; limitsState.append(' ', a); }
+    }
+    limit.addEventListener('change', () => save({ storageLimitMb: Math.max(0, Math.round(Number(limit.value) * 1024)) }, 'Saved. Reload to see it in the list above.'));
+    twoFactor.addEventListener('change', () => save({ adminTwoFactor: twoFactor.checked }, 'Saved.'));
+
+    // ---- invites ----
+    const invites = document.getElementById('invites'), inviteForm = document.getElementById('invite-form'), made = document.getElementById('invite-made');
+    const day = iso => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+    async function loadInvites() {
+        const res = await folio.api('/api/admin/invites');
+        if (!res.ok) return;
+        invites.replaceChildren(...(await res.json()).map(i => {
+            const li = document.createElement('li');
+            const what = document.createElement('span');
+            const over = !i.usedAt && new Date(i.expiresAt) < new Date();
+            what.textContent = (i.note ?? 'Invite') + ' · ';
+            const status = document.createElement('span');
+            status.className = 'text-muted';
+            status.textContent = i.usedAt ? `used by ${i.usedBy ?? 'someone'} on ${day(i.usedAt)}` : over ? `expired on ${day(i.expiresAt)}` : `not used yet, works until ${day(i.expiresAt)}`;
+            const remove = document.createElement('button');
+            remove.className = 'btn btn-link btn-sm p-0';
+            remove.textContent = i.usedAt || over ? 'Remove' : 'Take back';
+            remove.addEventListener('click', async () => { await folio.api(`/api/admin/invites/${i.id}`, { method: 'DELETE' }); loadInvites(); });
+            li.append(what, status, remove);
+            return li;
+        }));
+    }
+    loadInvites();
+    document.querySelector('[data-open="new-invite"]').addEventListener('click', () => {
+        inviteForm.reset(); inviteForm.hidden = false; made.hidden = true;
+        document.getElementById('invite-error').hidden = true;
+    });
+    inviteForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await folio.api('/api/admin/invites', json('POST', { note: inviteForm.note.value, days: Number(inviteForm.days.value) }));
+        if (!res.ok) { const p = document.getElementById('invite-error'); p.textContent = await err(res); p.hidden = false; return; }
+        const link = document.getElementById('invite-link');
+        link.value = location.origin + (await res.json()).path;
+        inviteForm.hidden = true; made.hidden = false;
+        link.select();
+        loadInvites();
+    });
+    document.getElementById('copy-invite').addEventListener('click', async e => {
+        const link = document.getElementById('invite-link');
+        link.select();
+        // The clipboard needs https; over plain http the link stays selected to copy by hand.
+        try { await navigator.clipboard.writeText(link.value); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Press Ctrl+C'; }
+    });
+
     document.getElementById('copy-temp').addEventListener('click', async () => {
         try { await navigator.clipboard.writeText(document.getElementById('temp-value').textContent); } catch { }
     });
-
-    // ---- narration ----
-    const ttsForm = document.getElementById('tts-form');
-    if (ttsForm) {
-        const state = document.getElementById('tts-state');
-        const voiceSel = document.getElementById('tts-voice');
-        const sample = document.getElementById('tts-sample');
-        const sizeText = b => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
-        const showStatus = (status, url) => {
-            voiceSel.replaceChildren();
-            if (status.available) {
-                for (const v of status.voices) {
-                    const o = document.createElement('option');
-                    o.value = v.id;
-                    o.textContent = `${v.name} · ${v.language}${v.gender ? ', ' + v.gender : ''}`;
-                    voiceSel.appendChild(o);
-                }
-                voiceSel.value = status.defaultVoice;
-                voiceSel.disabled = sample.disabled = false;
-                const hiddenCount = status.hiddenVoices?.length ?? 0;
-                state.textContent = `✓ Connected. ${status.voices.length - hiddenCount} of ${status.voices.length} voices on.`;
-                showVoices(status);
-                state.className = 'small mt-2 mb-0 text-success';
-            } else {
-                const o = document.createElement('option');
-                o.textContent = 'Connect Kokoro to see its voices';
-                voiceSel.appendChild(o);
-                voiceSel.disabled = sample.disabled = true;
-                state.textContent = url ? (status.problem ?? 'Kokoro is not answering.') : 'Off: readers use their device voices.';
-                state.className = 'small mt-2 mb-0 ' + (url ? 'text-danger' : 'text-muted');
-            }
-        };
-        // Which voices readers get: a tick list grouped by language.
-        const voicesBox = document.getElementById('tts-voices');
-        let hidden = new Set(), allVoices = [], saveTimer;
-        function saveHidden() {
-            clearTimeout(saveTimer);
-            saveTimer = setTimeout(async () => {
-                const res = await folio.api('/api/admin/tts', json('PUT', { hiddenVoices: [...hidden] }));
-                if (res.ok) {
-                    const st = await res.json();
-                    state.textContent = `✓ Connected. ${st.voices.length - (st.hiddenVoices?.length ?? 0)} of ${st.voices.length} voices on.`;
-                }
-            }, 500);
-            document.getElementById('tts-voices-count').textContent = `(${allVoices.length - hidden.size} of ${allVoices.length} on)`;
-        }
-        function showVoices(status) {
-            allVoices = status.voices;
-            hidden = new Set(status.hiddenVoices ?? []);
-            voicesBox.hidden = false;
-            const list = document.getElementById('tts-voices-list');
-            list.replaceChildren();
-            const byLang = new Map();
-            for (const v of allVoices) { if (!byLang.has(v.language)) byLang.set(v.language, []); byLang.get(v.language).push(v); }
-            for (const [lang, voices] of byLang) {
-                const group = document.createElement('fieldset');
-                group.className = 'tts-voice-group';
-                const legend = document.createElement('legend');
-                legend.textContent = lang;
-                group.append(legend);
-                for (const v of voices) {
-                    const label = document.createElement('label');
-                    label.className = 'form-check form-check-inline small';
-                    const box = document.createElement('input');
-                    box.type = 'checkbox'; box.className = 'form-check-input'; box.dataset.voice = v.id; box.checked = !hidden.has(v.id);
-                    box.addEventListener('change', () => { box.checked ? hidden.delete(v.id) : hidden.add(v.id); saveHidden(); });
-                    const span = document.createElement('span');
-                    span.className = 'form-check-label';
-                    span.textContent = `${v.name}${v.gender ? ` (${v.gender[0]})` : ''}`;
-                    label.append(box, span);
-                    group.append(label);
-                }
-                list.append(group);
-            }
-            const quick = document.getElementById('tts-voices-quick');
-            quick.replaceChildren();
-            const button = (text, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-light btn-sm'; b.textContent = text; b.addEventListener('click', () => { fn(); showVoices({ voices: allVoices, hiddenVoices: [...hidden] }); saveHidden(); }); quick.append(b); };
-            button('All on', () => hidden.clear());
-            for (const lang of byLang.keys()) button(`Only ${lang}`, () => { hidden = new Set(allVoices.filter(v => v.language !== lang).map(v => v.id)); });
-            document.getElementById('tts-voices-count').textContent = `(${allVoices.length - hidden.size} of ${allVoices.length} on)`;
-        }
-
-        (async () => {
-            const res = await folio.api('/api/admin/tts');
-            if (!res.ok) return;
-            const cfg = await res.json();
-            ttsForm.kokoroUrl.value = cfg.kokoroUrl ?? '';
-            document.getElementById('tts-cache').textContent = `Now: ${cfg.cacheFiles} clips, ${sizeText(cfg.cacheBytes)}.`;
-            state.textContent = cfg.kokoroUrl ? 'Checking Kokoro…' : '';
-            const test = await folio.api('/api/admin/tts/test', { method: 'POST' });
-            if (test.ok) showStatus(await test.json(), cfg.kokoroUrl);
-        })();
-        ttsForm.addEventListener('submit', async e => {
-            e.preventDefault();
-            state.textContent = 'Checking Kokoro…';
-            state.className = 'small mt-2 mb-0 text-muted';
-            const res = await folio.api('/api/admin/tts', json('PUT', { kokoroUrl: ttsForm.kokoroUrl.value }));
-            if (!res.ok) { state.textContent = await err(res); state.className = 'small mt-2 mb-0 text-danger'; return; }
-            showStatus(await res.json(), ttsForm.kokoroUrl.value.trim());
-        });
-        voiceSel.addEventListener('change', () => folio.api('/api/admin/tts', json('PUT', { defaultVoice: voiceSel.value })));
-        let player;
-        sample.addEventListener('click', async () => {
-            sample.disabled = true;
-            sample.textContent = 'Making a sample…';
-            const res = await folio.api('/api/tts/speech', json('POST', { text: 'Once upon a time, in a library at the end of the lane, the books began to read themselves aloud.', voice: voiceSel.value }));
-            sample.disabled = false;
-            sample.textContent = '▶ Hear it';
-            if (!res.ok) { state.textContent = 'That voice could not make a sample.'; state.className = 'small mt-2 mb-0 text-danger'; return; }
-            player?.pause();
-            player = new Audio(URL.createObjectURL(await res.blob()));
-            player.play();
-        });
-        document.getElementById('tts-clear').addEventListener('click', async () => {
-            const res = await folio.api('/api/admin/tts/cache', { method: 'DELETE' });
-            if (res.ok) document.getElementById('tts-cache').textContent = 'Now: 0 clips, 0 KB.';
-        });
-    }
 })();

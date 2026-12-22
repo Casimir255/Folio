@@ -1,12 +1,18 @@
 using Folio.Web.Api;
 using Folio.Web.Data;
 using Folio.Web.Services;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The latest warnings and errors, for the health page.
+var problems = new RecentProblems();
+builder.Services.AddSingleton(problems);
+builder.Logging.AddProvider(problems);
 
 builder.Services.Configure<FolioOptions>(builder.Configuration.GetSection(FolioOptions.Section));
 var folio = builder.Configuration.GetSection(FolioOptions.Section).Get<FolioOptions>() ?? new FolioOptions();
@@ -19,11 +25,19 @@ builder.Services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(connectionS
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter()));
+// Sign-in cookies and the saved mail password are locked with these keys. Kept with the data, so replacing the
+// container doesn't sign everyone out or lose the password.
+builder.Services.AddDataProtection().PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(dataPath, "keys")));
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
 builder.Services.AddScoped<ServerSettings>();
+builder.Services.AddSingleton<ActivityLog>();
+builder.Services.AddScoped<InviteService>();
+builder.Services.AddScoped<StorageLimits>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<RestoreService>();
+builder.Services.AddScoped<HealthService>();
 builder.Services.AddScoped<LibraryExporter>();
 builder.Services.AddScoped<LibraryTools>();
 builder.Services.AddHostedService<AutomaticBackupService>();
@@ -56,6 +70,9 @@ builder.Services.AddSingleton<INameFinder, OnnxNameFinder>();
 builder.Services.AddScoped<IJobHandler, FindNamesJob>();
 builder.Services.AddScoped<IJobHandler, WhoIsJob>();
 builder.Services.AddScoped<AiSettings>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<ListeningMonitor>();
+builder.Services.AddScoped<AiSchedule>();
 builder.Services.AddScoped<RecapService>();
 builder.Services.AddSingleton<ITextGenerator, LlamaTextGenerator>();
 builder.Services.AddHttpClient(DownloadModelJob.ClientName, c =>
@@ -123,11 +140,13 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseRegistrationGate();
 app.UseAuthorization();
+app.UseAdminTwoFactor();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapRazorPages().WithStaticAssets();
 app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
+app.MapInviteLinks();
 app.MapFolioApi();
 app.MapAdminApi();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();

@@ -1,0 +1,30 @@
+@page
+@{
+    ViewData["Title"] = "Activity";
+    ViewData["Nav"] = "admin";
+}
+
+<partial name="_AdminNav" model='"activity"' />
+
+<section class="admin-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Sign-ins and admin changes</h2>
+        <select class="form-select form-select-sm ms-auto" id="activity-kind" aria-label="Show" style="width:auto">
+            <option value="">Everything</option>
+            <option value="signin">Sign-ins</option>
+            <option value="admin">Admin changes</option>
+        </select>
+    </div>
+    <p class="small text-muted mt-2 mb-2">Kept for a year. Behind a proxy, the address is the one the proxy passes on.</p>
+    <div class="table-responsive">
+        <table class="table align-middle admin-table activity-table">
+            <thead><tr><th>When</th><th>Who</th><th>What</th><th>Address</th></tr></thead>
+            <tbody id="activity-body"><tr><td colspan="4" class="text-muted">Loading…</td></tr></tbody>
+        </table>
+    </div>
+    <button class="btn btn-light btn-sm" id="activity-more" hidden>Show older</button>
+</section>
+
+@section Scripts {
+    <script src="~/js/admin-activity.js" asp-append-version="true"></script>
+}

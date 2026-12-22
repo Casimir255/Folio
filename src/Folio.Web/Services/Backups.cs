@@ -13,7 +13,7 @@ namespace Folio.Web.Services;
 public record BackupInfo(string Name, long Size, DateTimeOffset CreatedAt);
 
 /// <summary>Database snapshots and full-server backup archives.</summary>
-public class BackupService(IOptions<FolioOptions> options, ApplicationDbContext db, ILogger<BackupService> logger)
+public class BackupService(IOptions<FolioOptions> options, ServerSettings settings, ApplicationDbContext db, ILogger<BackupService> logger)
 {
     private string DataPath => Path.GetFullPath(options.Value.DataPath);
     public string BackupFolder => Path.Combine(DataPath, "backups");
@@ -52,21 +52,22 @@ public class BackupService(IOptions<FolioOptions> options, ApplicationDbContext 
         }
     }
 
-    public async Task<BackupInfo> CreateAsync()
+    /// <param name="label">Marks a backup made for a reason, e.g. "before-restore". Those don't push older ones out.</param>
+    public async Task<BackupInfo> CreateAsync(string? label = null)
     {
         Directory.CreateDirectory(BackupFolder);
-        var name = $"folio-{DateTime.UtcNow:yyyyMMdd-HHmmss}.db";
+        var name = $"folio-{DateTime.UtcNow:yyyyMMdd-HHmmss}{(label is null ? "" : "-" + label)}.db";
         var path = Path.Combine(BackupFolder, name);
         await SnapshotDatabaseAsync(path);
-        Prune();
+        if (label is null) await PruneAsync();
         logger.LogInformation("Database backed up to {Path}", path);
         var info = new FileInfo(path);
         return new BackupInfo(name, info.Length, DateTimeOffset.UtcNow);
     }
 
-    private void Prune()
+    private async Task PruneAsync()
     {
-        foreach (var old in List().Skip(Math.Max(1, options.Value.Backups.Keep)))
+        foreach (var old in List().Skip(await settings.NumberAsync(NumberSetting.BackupKeep)))
             File.Delete(Path.Combine(BackupFolder, old.Name));
     }
 
@@ -93,7 +94,7 @@ public class BackupService(IOptions<FolioOptions> options, ApplicationDbContext 
                 }
                 var readme = zip.CreateEntry("RESTORE.txt");
                 await using var w = new StreamWriter(readme.Open());
-                await w.WriteAsync("To restore: stop Folio, put folio.db, books/ and covers/ into the data folder (Folio:DataPath), then start Folio.\n");
+                await w.WriteAsync("To restore: stop Folio, put folio.db, books/ and covers/ into the data folder (Folio:DataPath), then start Folio.\nOr sign in to a running Folio as an admin and choose this zip under Server admin, Health and backups, Restore.\n");
             }
             return new FileStream(tempZip, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         }
@@ -105,13 +106,11 @@ public class BackupService(IOptions<FolioOptions> options, ApplicationDbContext 
     }
 }
 
-/// <summary>Takes a database snapshot every Folio:Backups:IntervalHours.</summary>
-public class AutomaticBackupService(IServiceScopeFactory scopes, IOptions<FolioOptions> options, ILogger<AutomaticBackupService> logger) : BackgroundService
+/// <summary>Takes a database snapshot every so many hours (set on the admin page; 0 turns it off).</summary>
+public class AutomaticBackupService(IServiceScopeFactory scopes, ILogger<AutomaticBackupService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var hours = options.Value.Backups.IntervalHours;
-        if (hours <= 0) return;
         await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -119,8 +118,9 @@ public class AutomaticBackupService(IServiceScopeFactory scopes, IOptions<FolioO
             {
                 using var scope = scopes.CreateScope();
                 var backups = scope.ServiceProvider.GetRequiredService<BackupService>();
+                var hours = await scope.ServiceProvider.GetRequiredService<ServerSettings>().NumberAsync(NumberSetting.BackupHours);
                 var newest = backups.List().FirstOrDefault();
-                if (newest is null || DateTimeOffset.UtcNow - newest.CreatedAt >= TimeSpan.FromHours(hours))
+                if (hours > 0 && (newest is null || DateTimeOffset.UtcNow - newest.CreatedAt >= TimeSpan.FromHours(hours)))
                     await backups.CreateAsync();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)

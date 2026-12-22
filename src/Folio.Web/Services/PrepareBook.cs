@@ -10,10 +10,11 @@ namespace Folio.Web.Services;
 /// Everything the local models can get ready for a book, as one job with one progress bar: the people in it, who
 /// says each line and how, what the main characters sound like, names that are hard to say, and a summary and
 /// glossary for every chapter. It starts with the chapters at the reader's place. Each step saves as it goes, so
-/// the job can step aside for a reader's request, or be stopped, and carry on later from where it was.
+/// the job can step aside for a reader's request, or be stopped, and carry on later from where it was. Steps whose
+/// feature is switched off on the admin page are left out.
 /// </summary>
 public class PrepareJob(ApplicationDbContext db, ListenAiService listen, StoryService story, RecapService recaps, INameFinder finder,
-    BookStorage storage, ITextGenerator ai, ILogger<PrepareJob> logger) : IJobHandler
+    BookStorage storage, ITextGenerator ai, AiSettings settings, ILogger<PrepareJob> logger) : IJobHandler
 {
     /// <summary>The kind of the row that says how long each step took for a book.</summary>
     public const string TimesKind = "prepared";
@@ -32,6 +33,9 @@ public class PrepareJob(ApplicationDbContext db, ListenAiService listen, StorySe
     public async Task<string?> RunAsync(Job job, JobContext context, CancellationToken ct)
     {
         var book = await db.Books.FirstOrDefaultAsync(b => b.Id == job.BookId, ct) ?? throw new InvalidOperationException("The book is gone.");
+        var config = await settings.GetAsync();
+        if (!config.Enabled) throw new AiNotReadyException("AI features are turned off. An admin can turn them on in Server admin.");
+        if (!config.CanPrepare(book.Format)) return "Nothing to prepare: speakers and chapter summaries are switched off.";
         var saved = await db.BookInsights.AsNoTracking().Where(i => i.BookId == book.Id && i.Kind == TimesKind).Select(i => i.Json).FirstOrDefaultAsync(ct);
         var times = saved is not null && JsonSerializer.Deserialize<Times>(saved, Json) is { Done: false } t ? t : new Times([], 0, 0, false);
 
@@ -74,10 +78,10 @@ public class PrepareJob(ApplicationDbContext db, ListenAiService listen, StorySe
 
         try
         {
-            var epub = book.Format == BookFormat.Epub;
-            if (epub)
+            var (speakers, summaries) = (book.Format == BookFormat.Epub && config.Has(AiFeature.Speakers), config.Has(AiFeature.Summaries));
+            if (speakers)
             {
-                if ((await FindNamesJob.LoadAsync(db, book.Id, ct)).Names is null)
+                if (config.Has(AiFeature.Names) && (await FindNamesJob.LoadAsync(db, book.Id, ct)).Names is null)
                 {
                     await EnterAsync(Names);
                     // Without the name finder (its model couldn't be fetched, say) the clues still find most names.
@@ -85,11 +89,14 @@ public class PrepareJob(ApplicationDbContext db, ListenAiService listen, StorySe
                     catch (Exception e) when (e is not OperationCanceledException) { logger.LogWarning(e, "The name finder couldn't read {Book}", book.Title); }
                 }
                 await EnterAsync(Speakers);
-                await listen.AnalyzeAsync(book, Share(0.03, 0.5), ct, parts.ElementAtOrDefault(at)?.Hrefs[0], () => EnterAsync(Voices));
+                await listen.AnalyzeAsync(book, Share(0.03, summaries ? 0.5 : 1), ct, parts.ElementAtOrDefault(at)?.Hrefs[0], () => EnterAsync(Voices));
             }
-            await EnterAsync(Story);
-            // The chapters just before the reader's place first (a recap needs those), then on to the end, then the older ones.
-            await story.StudyAsync(book.Id, null, Share(epub ? 0.5 : 0, 1), ct, Math.Max(0, at - RecapService.RecentParts));
+            if (summaries)
+            {
+                await EnterAsync(Story);
+                // The chapters just before the reader's place first (a recap needs those), then on to the end, then the older ones.
+                await story.StudyAsync(book.Id, null, Share(speakers ? 0.5 : 0, 1), ct, Math.Max(0, at - RecapService.RecentParts));
+            }
             await EnterAsync(null, done: true);
         }
         catch { await EnterAsync(null); throw; }
@@ -99,7 +106,7 @@ public class PrepareJob(ApplicationDbContext db, ListenAiService listen, StorySe
         if (times.Seconds.ContainsKey(Names)) said.Add($"names {Minutes(Names)}");
         if (times.Seconds.ContainsKey(Speakers)) said.Add($"speakers and moods {Minutes(Speakers)}");
         if (times.Seconds.ContainsKey(Voices)) said.Add($"voices and hard names {Minutes(Voices)}");
-        said.Add($"summaries and glossary {Minutes(Story)}");
+        if (times.Seconds.ContainsKey(Story)) said.Add($"summaries and glossary {Minutes(Story)}");
         return $"Ready: {string.Join(", ", said)}.";
     }
 }

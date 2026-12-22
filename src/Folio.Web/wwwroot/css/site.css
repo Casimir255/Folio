@@ -391,12 +391,53 @@ a.shelf-name:hover { color: var(--accent); }
 
 /* ---------- admin ---------- */
 .admin-card { background: #fff; border-radius: 12px; padding: 1.25rem 1.5rem; margin-bottom: 1.25rem; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+.admin-tabs { display: flex; gap: .25rem; flex-wrap: wrap; margin-left: auto; }
+.admin-tabs a { padding: .3rem .8rem; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: .92rem; }
+.admin-tabs a:hover { background: #ebe7de; }
+.admin-tabs a.active { background: #fff; color: var(--accent); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.setting-row { display: grid; grid-template-columns: 13rem 10rem 1fr; gap: .15rem 1rem; align-items: center; padding: .4rem 0; font-size: .9rem; }
+.setting-input { display: flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.setting-input input[type=number] { width: 6.5rem; }
+.setting-help { color: var(--muted); font-size: .82rem; }
+.setting-state { grid-column: 2 / -1; font-size: .8rem; color: #1e6b34; }
+
+.ai-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: .6rem 1.5rem; font-size: .9rem; }
+.ai-switch { margin: 0; }
+.ai-switch .setting-help { display: block; }
+.ai-switch:has(input:disabled) { opacity: .6; }
+.ai-hours-row { font-size: .9rem; }
+.ai-hours-row input[type=time] { width: 8.5rem; }
+.sure-range { width: min(320px, 100%); }
+.email-form { display: grid; grid-template-columns: 2fr 7rem; gap: .6rem 1rem; max-width: 560px; font-size: .88rem; }
+.email-form .email-from, .email-form .email-actions { grid-column: 1 / -1; }
+.email-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+@media (max-width: 640px) {
+    .admin-tabs { margin-left: 0; }
+    .setting-row { grid-template-columns: 1fr; }
+    .setting-state { grid-column: 1; }
+    .email-form { grid-template-columns: 1fr; }
+}
 .admin-table th { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
 .pill { display: inline-block; font-size: .68rem; padding: 1px 7px; border-radius: 10px; background: #ebe7de; color: var(--muted); margin-left: .3rem; vertical-align: middle; }
 .pill-accent { background: #f5dfd0; color: var(--accent); }
 .pill-danger { background: #f8d7da; color: #b02a37; }
 .temp-password { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.4rem; background: #f3f0ea; border-radius: 8px; padding: .75rem 1rem; text-align: center; letter-spacing: .05em; user-select: all; }
-.backup-list { list-style: none; padding: 0; margin: 0; columns: 2; }
+.backup-list { list-style: none; padding: 0; margin: 0; columns: 2 320px; font-size: .92rem; }
+.invite-list { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .9rem; }
+.invite-list li { display: flex; gap: .3rem .6rem; flex-wrap: wrap; align-items: baseline; padding: .3rem 0; border-top: 1px solid #f0ece3; }
+.activity-table { font-size: .88rem; }
+.activity-table tr.failed td:nth-child(3) { color: #b02a37; }
+.health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 1.25rem; }
+.health-services, .problem-list { list-style: none; padding: 0; margin: 0 0 .5rem; }
+.health-services li { display: grid; grid-template-columns: 5.2rem 1fr; gap: 0 .6rem; padding: .35rem 0; font-size: .9rem; align-items: baseline; }
+.health-services .pill { margin: 0; text-align: center; }
+.health-services .setting-help { grid-column: 2; }
+.space-table { width: 100%; font-size: .9rem; }
+.space-table td { padding: .25rem 0; }
+.space-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.space-table tr.total td { border-top: 1px solid #e6e1d6; font-weight: 600; }
+.problem-list li { padding: .45rem 0; border-top: 1px solid #f0ece3; font-size: .88rem; overflow-wrap: anywhere; }
+.problem-list li:first-child { border-top: 0; }
 .backup-list li { padding: .15rem 0; }
 .notice { background: #fff7e6; border-left: 3px solid #e0a43a; padding: .6rem .9rem; border-radius: 4px; margin-bottom: 1rem; font-size: .9rem; }
 #qrCode { margin: .5rem 0 1rem; }

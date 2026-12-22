@@ -594,7 +594,7 @@ public class ListenAiTests
         Assert.True(factory.Ai.Choices.Count > first);
     }
 
-    private static byte[] Story(string[][]? chapters = null)
+    internal static byte[] Story(string[][]? chapters = null)
     {
         chapters ??=
         [

@@ -95,9 +95,12 @@ window.FolioVoices = (() => {
     const BACKGROUND_PER_GENDER = 2, MAIN_LINES = 3;
     // ---------- the server's AI notes on a book (speakers, moods, character voices, pronunciations) ----------
     // Attached to the cast as cast._ai (not saved with it): { lines: { quoteKey: [speaker, tone] }, characters, pronounce, complete }.
+    let serverMoods = true;   // false when an admin switched moods off for everyone
     async function getAi(bookId) {
         const res = await folio.api(`/api/books/${bookId}/listen-ai`).catch(() => null);
-        return res?.ok ? res.json() : null;
+        const state = res?.ok ? await res.json() : null;
+        if (state) serverMoods = state.ai?.moods !== false;
+        return state;
     }
     // The server's rules for who says each line ({ quoteKey: [speaker, tone] }); null when offline.
     // With fixes (your corrections, { quoteKey: name }), the server takes those as facts instead of the saved ones
@@ -348,7 +351,7 @@ window.FolioVoices = (() => {
         sad: { speed: -0.08, volume: 0.85, effect: 'none' }, fearful: { speed: 0.05, volume: 0.9, effect: 'none' },
         laughing: { speed: 0.03, volume: 1.05, effect: 'none' },
     };
-    const moodsOn = () => defaults?.moods !== false;
+    const moodsOn = () => serverMoods && defaults?.moods !== false;
     function moodFor(tone) { return moodsOn() && MOODS[tone] ? { voice: '', mix: 0, ...MOODS[tone] } : null; }
     const clampRate = r => Math.min(3.5, Math.max(0.4, r));
     function rateFor(speed, style) { return clampRate(speed * (1 + (style ? Number(style.speed) || 0 : 0))); }
@@ -688,7 +691,7 @@ window.FolioVoices = (() => {
             else if (running) note = job.status === 'queued' ? 'Waiting its turn on the server…' : `${job.message ?? 'Working…'} ${Math.round((job.progress ?? 0) * 100)}%`;
             else if (job?.status === 'failed') note = `It stopped: ${job.error ?? 'something went wrong'}.`;
             else if (res?.complete) note = `Done: ${n} line${n === 1 ? '' : 's'} labelled in ${res.chapters} chapter${res.chapters === 1 ? '' : 's'}${res.characters?.length ? `, ${res.characters.length} character voices described` : ''}.`;
-            else note = `Let the server read the book once and get all of it ready: ${st.ai.speakerPicks ? 'who says the lines the rules miss, how each line is said, ' : ''}what the main characters sound like, which names need a respelling, and a summary and glossary of every chapter. It starts with the chapter you are in and runs in the background${st.ai.speakerPicks ? ' (a novel can take an hour or so)' : ''}; you can keep reading.`;
+            else note = `Let the server read the book once and get all of it ready: ${st.ai.speakerPicks ? `who says the lines the rules miss, ${st.ai.moods ? 'how each line is said, ' : ''}` : ''}what the main characters sound like, ${st.ai.summaries ? 'which names need a respelling, and a summary and glossary of every chapter' : 'and which names need a respelling'}. It starts with the chapter you are in and runs in the background${st.ai.speakerPicks ? ' (a novel can take an hour or so)' : ''}; you can keep reading.`;
             box.append(el('p', 'cast-note', note));
             if (st.ai.ready && !running) {
                 const b = el('button', 'cast-btn', res?.complete ? 'Run again on new chapters' : 'Prepare this book');
@@ -702,7 +705,7 @@ window.FolioVoices = (() => {
                 });
                 box.append(b);
             }
-            if (n) {
+            if (n && serverMoods) {
                 const toggle = el('label', 'cast-toggle');
                 const on = el('input'); on.type = 'checkbox'; on.id = 'cast-moods'; on.checked = moodsOn();
                 on.addEventListener('change', async () => { await setDefaults({ moods: on.checked }); ctx.changed?.('moods'); });

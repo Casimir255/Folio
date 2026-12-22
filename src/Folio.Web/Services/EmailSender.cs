@@ -1,7 +1,6 @@
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Options;
 using MimeKit;
 
 namespace Folio.Web.Services;
@@ -20,28 +19,36 @@ public class SmtpOptions
 /// Sends account emails (password reset, email change) over SMTP. When SMTP isn't set up,
 /// the message is written to the server log instead, so an admin can still find a reset link.
 /// </summary>
-public class EmailSender(IOptions<FolioOptions> options, ILogger<EmailSender> logger)
+public class EmailSender(IServiceScopeFactory scopes, ILogger<EmailSender> logger)
     : Microsoft.AspNetCore.Identity.UI.Services.IEmailSender, IEmailSender<IdentityUser>
 {
-    private SmtpOptions Smtp => options.Value.Smtp;
-
+    /// <summary>Sends an account email. A mail server that fails is logged, so it can't break signing up or a password reset.</summary>
     public async Task SendEmailAsync(string email, string subject, string htmlMessage)
     {
-        if (!Smtp.Configured)
+        try { await DeliverAsync(email, subject, htmlMessage); }
+        catch (Exception e) { logger.LogError(e, "Couldn't send the email “{Subject}”", subject); }
+    }
+
+    /// <summary>Sends an email, or throws when the mail server doesn't take it.</summary>
+    public async Task DeliverAsync(string email, string subject, string htmlMessage)
+    {
+        SmtpOptions smtp;
+        using (var scope = scopes.CreateScope()) smtp = await scope.ServiceProvider.GetRequiredService<ServerSettings>().SmtpAsync();
+        if (!smtp.Configured)
         {
-            logger.LogWarning("Email is not configured (Folio:Smtp). Message for {Email}: {Subject}\n{Body}", email, subject, htmlMessage);
+            logger.LogWarning("Email is not set up (Server admin → Settings). Message for {Email}: {Subject}\n{Body}", email, subject, htmlMessage);
             return;
         }
 
         var message = new MimeMessage();
-        message.From.Add(MailboxAddress.Parse(Smtp.From));
+        message.From.Add(MailboxAddress.Parse(smtp.From));
         message.To.Add(MailboxAddress.Parse(email));
         message.Subject = subject;
         message.Body = new BodyBuilder { HtmlBody = htmlMessage }.ToMessageBody();
 
-        using var client = new SmtpClient();
-        await client.ConnectAsync(Smtp.Host, Smtp.Port, Smtp.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable);
-        if (!string.IsNullOrEmpty(Smtp.Username)) await client.AuthenticateAsync(Smtp.Username, Smtp.Password);
+        using var client = new SmtpClient { Timeout = 20_000 };
+        await client.ConnectAsync(smtp.Host, smtp.Port, smtp.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable);
+        if (!string.IsNullOrEmpty(smtp.Username)) await client.AuthenticateAsync(smtp.Username, smtp.Password ?? "");
         await client.SendAsync(new MailKit.SendRequest(message));
         await client.DisconnectAsync(true);
     }

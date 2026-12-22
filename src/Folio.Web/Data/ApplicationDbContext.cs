@@ -21,6 +21,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ChapterSummary> ChapterSummaries => Set<ChapterSummary>();
     public DbSet<BookInsight> BookInsights => Set<BookInsight>();
     public DbSet<BookVector> BookVectors => Set<BookVector>();
+    public DbSet<Invite> Invites => Set<Invite>();
+    public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
     public DbSet<DismissedDuplicate> DismissedDuplicates => Set<DismissedDuplicate>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -143,6 +145,25 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             x.HasKey(c => new { c.UserId, c.BookId });
             x.HasOne(c => c.Book).WithMany().HasForeignKey(c => c.BookId).OnDelete(DeleteBehavior.Cascade);
             x.Property(c => c.UpdatedAt).HasConversion(Ticks);
+        });
+        builder.Entity<Invite>(x =>
+        {
+            x.HasIndex(i => i.TokenHash).IsUnique();
+            x.Property(i => i.TokenHash).HasMaxLength(64);
+            x.Property(i => i.Note).HasMaxLength(100);
+            x.Property(i => i.UsedBy).HasMaxLength(256);
+            x.Property(i => i.CreatedAt).HasConversion(Ticks);
+            x.Property(i => i.ExpiresAt).HasConversion(Ticks);
+            x.Property(i => i.UsedAt).HasConversion(NullableTicks);
+        });
+        builder.Entity<ActivityEntry>(x =>
+        {
+            x.HasIndex(a => new { a.Kind, a.Id });
+            x.Property(a => a.Kind).HasConversion<string>().HasMaxLength(20);
+            x.Property(a => a.Who).HasMaxLength(256);
+            x.Property(a => a.What).HasMaxLength(500);
+            x.Property(a => a.Ip).HasMaxLength(60);
+            x.Property(a => a.At).HasConversion(Ticks);
         });
         builder.Entity<DismissedDuplicate>(x => { x.HasKey(d => new { d.OwnerId, d.Key }); x.Property(d => d.Key).HasMaxLength(600); });
     }
