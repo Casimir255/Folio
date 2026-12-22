@@ -24,14 +24,6 @@
         if (!res.ok) e.target.checked = !e.target.checked;
     });
 
-    document.getElementById('backup-now').addEventListener('click', async e => {
-        e.target.disabled = true;
-        e.target.textContent = 'Backing up…';
-        const res = await folio.api('/api/admin/backups', { method: 'POST' });
-        if (res.ok) location.reload();
-        else { alert(await err(res)); e.target.disabled = false; }
-    });
-
     document.addEventListener('click', async e => {
         const btn = e.target.closest('[data-action]');
         if (!btn) return;

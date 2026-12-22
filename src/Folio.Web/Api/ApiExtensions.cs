@@ -28,5 +28,6 @@ public static class ApiExtensions
         app.MapStoryApi();
         app.MapLibraryAiApi();
         app.MapSettingsApi();
+        app.MapHealthApi();
     }
 }

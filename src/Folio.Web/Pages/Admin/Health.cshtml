@@ -1,0 +1,79 @@
+@page
+@model Folio.Web.Pages.Admin.HealthModel
+@{
+    ViewData["Title"] = "Server health";
+    ViewData["Nav"] = "admin";
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+}
+
+<partial name="_AdminNav" model='"health"' />
+
+<div class="health-grid">
+    <section class="admin-card">
+        <h2 class="h5">Working?</h2>
+        <ul class="health-services" id="health-services"><li class="text-muted small">Checking…</li></ul>
+        <p class="small text-muted mb-0" id="health-about"></p>
+    </section>
+    <section class="admin-card">
+        <h2 class="h5">Disk space</h2>
+        <table class="space-table" id="health-space"><tbody><tr><td class="text-muted small">Measuring…</td></tr></tbody></table>
+        <p class="small text-muted mt-2 mb-0" id="health-disk"></p>
+    </section>
+</div>
+
+<section class="admin-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Backups</h2>
+        <button class="btn btn-light btn-sm ms-auto" id="backup-now">Back up database now</button>
+        <a class="btn btn-primary btn-sm" href="/api/admin/backup.zip">Download full backup</a>
+    </div>
+    <p class="small text-muted mt-2">
+        @(Model.BackupHours > 0 ? $"The database is backed up automatically every {Model.BackupHours} hours into the backups folder." : "Automatic backups are off.")
+        <a href="/admin/settings#backups">Change how often</a>.
+        The full backup is one zip with the database, every book file and every cover. Keep a copy somewhere other than this server.
+    </p>
+    @if (Model.Backups.Count == 0)
+    {
+        <p class="text-muted small">No backups yet.</p>
+    }
+    else
+    {
+        <ul class="backup-list">
+            @foreach (var b in Model.Backups)
+            {
+                <li><a href="/api/admin/backups/@b.Name"><time datetime="@b.CreatedAt.ToString("O")">@b.CreatedAt.ToString("MMM d, yyyy h:mm tt", inv) UTC</time></a> <span class="text-muted small">@IndexModel.Size(b.Size)@(b.Name.Contains("before-restore") ? ", before a restore" : "")</span>
+                    <button class="btn btn-link btn-sm p-0" data-restore="@b.Name" data-when="@b.CreatedAt.ToUnixTimeMilliseconds()">Restore</button></li>
+            }
+        </ul>
+    }
+    <p class="small mt-3 mb-0">Have a backup file from somewhere else (a full backup zip or a database)?
+        <label class="btn btn-sm btn-light ms-1">Restore from a file…<input type="file" id="restore-file" accept=".zip,.db" hidden /></label></p>
+    <p class="small mt-2 mb-0" id="restore-state" role="status"></p>
+</section>
+
+<section class="admin-card">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Recent problems</h2>
+        <button class="btn btn-light btn-sm ms-auto" id="problems-clear" hidden>Clear</button>
+    </div>
+    <p class="small text-muted mt-2 mb-2">Warnings and errors since Folio started. The full log is in the container's output.</p>
+    <p class="small mb-2" id="failed-jobs" hidden></p>
+    <ul class="problem-list" id="problems"><li class="text-muted small">Loading…</li></ul>
+</section>
+
+<dialog id="restore-dialog" class="folio-dialog">
+    <form id="restore-form">
+        <h2 class="h5">Restore this backup?</h2>
+        <p><strong id="restore-what"></strong></p>
+        <p class="small">Accounts, shelves, notes, reading progress and settings go back to how they were then, for everyone. Anything newer is lost, except book files. Folio saves the current database first, so you can undo this.</p>
+        <label class="form-label small">Type RESTORE to go ahead<input class="form-control" name="confirm" autocomplete="off" required pattern="RESTORE" /></label>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-danger">Restore</button>
+        </div>
+    </form>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/admin-health.js" asp-append-version="true"></script>
+}

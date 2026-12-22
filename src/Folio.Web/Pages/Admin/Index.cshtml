@@ -57,32 +57,6 @@
     <p class="small text-muted mb-0">When this is off, only you can add people (with "Add a person").</p>
 </section>
 
-<section class="admin-card">
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-        <h2 class="h5 m-0">Backups</h2>
-        <button class="btn btn-light btn-sm ms-auto" id="backup-now">Back up database now</button>
-        <a class="btn btn-primary btn-sm" href="/api/admin/backup.zip">Download full backup</a>
-    </div>
-    <p class="small text-muted mt-2">
-        @(Model.BackupHours > 0 ? $"The database is backed up automatically every {Model.BackupHours} hours into the backups folder." : "Automatic backups are off.")
-        <a href="/admin/settings#backups">Change how often</a>.
-        The full backup is one zip with the database, every book file and every cover. Keep a copy somewhere other than this server.
-    </p>
-    @if (Model.Backups.Count == 0)
-    {
-        <p class="text-muted small">No backups yet.</p>
-    }
-    else
-    {
-        <ul class="backup-list">
-            @foreach (var b in Model.Backups)
-            {
-                <li><a href="/api/admin/backups/@b.Name">@b.CreatedAt.ToLocalTime().ToString("MMM d, yyyy h:mm tt", inv)</a> <span class="text-muted small">@Folio.Web.Pages.Admin.IndexModel.Size(b.Size)</span></li>
-            }
-        </ul>
-    }
-</section>
-
 <dialog id="new-user" class="folio-dialog">
     <form id="new-user-form">
         <h2 class="h5">Add a person</h2>

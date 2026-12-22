@@ -9,6 +9,11 @@ using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The latest warnings and errors, for the health page.
+var problems = new RecentProblems();
+builder.Services.AddSingleton(problems);
+builder.Logging.AddProvider(problems);
+
 builder.Services.Configure<FolioOptions>(builder.Configuration.GetSection(FolioOptions.Section));
 var folio = builder.Configuration.GetSection(FolioOptions.Section).Get<FolioOptions>() ?? new FolioOptions();
 var dataPath = Path.GetFullPath(folio.DataPath);
@@ -28,6 +33,8 @@ builder.Services.AddScoped<RegistrationGate>();
 builder.Services.AddScoped<ServerSettings>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<RestoreService>();
+builder.Services.AddScoped<HealthService>();
 builder.Services.AddScoped<LibraryExporter>();
 builder.Services.AddScoped<LibraryTools>();
 builder.Services.AddHostedService<AutomaticBackupService>();

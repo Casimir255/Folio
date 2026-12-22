@@ -97,8 +97,9 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
     private readonly SemaphoreSlim _signal = new(0);
     private readonly ConcurrentDictionary<long, CancellationTokenSource> _running = new();
     private readonly HashSet<long> _cancelRequested = [];
-    private volatile bool _paused;
+    private volatile bool _paused, _suspended;
     private int _keepFinished = 500;
+    private int _active;   // lanes in the middle of taking or running a job
 
     public bool Paused => _paused;
     public IReadOnlyCollection<long> RunningIds => _running.Keys.ToList();
@@ -112,6 +113,36 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         _paused = paused;
         if (paused) foreach (var cts in _running.Values) cts.Cancel(); // running jobs go back in the queue
         Wake();
+    }
+
+    /// <summary>Stops all work and waits until nothing is running, so the database can be swapped. Not saved: a restart carries on.</summary>
+    public async Task SuspendAsync()
+    {
+        _suspended = true;
+        // A lane may just have claimed a job, so look again until both are idle.
+        for (var i = 0; _active > 0; i++)
+        {
+            foreach (var cts in _running.Values) cts.Cancel();
+            if (i > 300) { _suspended = false; throw new RestoreException("A background job didn't stop in time. Pause the jobs and try again."); }
+            await Task.Delay(100);
+        }
+    }
+
+    /// <summary>Starts work again on whatever the database now holds.</summary>
+    public async Task ContinueAsync()
+    {
+        using (var scope = scopes.CreateScope()) await PrepareAsync(scope.ServiceProvider, CancellationToken.None);
+        _suspended = false;
+        Wake();
+    }
+
+    private async Task PrepareAsync(IServiceProvider services, CancellationToken ct)
+    {
+        var db = services.GetRequiredService<ApplicationDbContext>();
+        // Anything that was running when the server stopped starts again.
+        await db.Jobs.Where(j => j.Status == JobStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, JobStatus.Queued), ct);
+        _paused = await services.GetRequiredService<ServerSettings>().GetAsync(PausedKey) == "true";
+        await BackfillAsync(services, ct);
     }
 
     /// <summary>Drops every waiting job of some kinds and stops the ones running: their feature was switched off.</summary>
@@ -134,14 +165,7 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();
-        using (var scope = scopes.CreateScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            // Anything that was running when the server stopped starts again.
-            await db.Jobs.Where(j => j.Status == JobStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, JobStatus.Queued), stoppingToken);
-            _paused = await scope.ServiceProvider.GetRequiredService<ServerSettings>().GetAsync(PausedKey) == "true";
-            await BackfillAsync(scope.ServiceProvider, stoppingToken);
-        }
+        using (var scope = scopes.CreateScope()) await PrepareAsync(scope.ServiceProvider, stoppingToken);
         await Task.WhenAll(Enum.GetValues<JobLane>().Select(lane => LaneAsync(lane, stoppingToken)));
     }
 
@@ -164,13 +188,17 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
             Job? job = null;
             try
             {
-                if (!_paused) job = await NextAsync(lane, stoppingToken);
+                Interlocked.Increment(ref _active);
+                try
+                {
+                    if (!_paused && !_suspended) job = await NextAsync(lane, stoppingToken);
+                    if (job is not null) await RunAsync(job, stoppingToken);
+                }
+                finally { Interlocked.Decrement(ref _active); }
                 if (job is null)
                 {
-                    await _signal.WaitAsync(TimeSpan.FromSeconds(job is null ? 2 : 0), stoppingToken);
-                    continue;
+                    await _signal.WaitAsync(TimeSpan.FromSeconds(2), stoppingToken);
                 }
-                await RunAsync(job, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
             catch (Exception ex)

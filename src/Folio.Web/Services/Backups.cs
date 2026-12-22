@@ -52,13 +52,14 @@ public class BackupService(IOptions<FolioOptions> options, ServerSettings settin
         }
     }
 
-    public async Task<BackupInfo> CreateAsync()
+    /// <param name="label">Marks a backup made for a reason, e.g. "before-restore". Those don't push older ones out.</param>
+    public async Task<BackupInfo> CreateAsync(string? label = null)
     {
         Directory.CreateDirectory(BackupFolder);
-        var name = $"folio-{DateTime.UtcNow:yyyyMMdd-HHmmss}.db";
+        var name = $"folio-{DateTime.UtcNow:yyyyMMdd-HHmmss}{(label is null ? "" : "-" + label)}.db";
         var path = Path.Combine(BackupFolder, name);
         await SnapshotDatabaseAsync(path);
-        await PruneAsync();
+        if (label is null) await PruneAsync();
         logger.LogInformation("Database backed up to {Path}", path);
         var info = new FileInfo(path);
         return new BackupInfo(name, info.Length, DateTimeOffset.UtcNow);
@@ -93,7 +94,7 @@ public class BackupService(IOptions<FolioOptions> options, ServerSettings settin
                 }
                 var readme = zip.CreateEntry("RESTORE.txt");
                 await using var w = new StreamWriter(readme.Open());
-                await w.WriteAsync("To restore: stop Folio, put folio.db, books/ and covers/ into the data folder (Folio:DataPath), then start Folio.\n");
+                await w.WriteAsync("To restore: stop Folio, put folio.db, books/ and covers/ into the data folder (Folio:DataPath), then start Folio.\nOr sign in to a running Folio as an admin and choose this zip under Server admin, Health and backups, Restore.\n");
             }
             return new FileStream(tempZip, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         }
