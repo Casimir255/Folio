@@ -53,6 +53,14 @@
         {
             <div class="notice">Sign-up is closed on this server. Ask the admin to add you.</div>
         }
+        @if (Context.Request.Query.ContainsKey("inviteInvalid"))
+        {
+            <div class="notice">That invite link has expired or was already used. Ask for a new one.</div>
+        }
+        @if (Context.Request.Query.ContainsKey("adminTwoFactor"))
+        {
+            <div class="notice">Admins on this server need two-factor sign-in. Set it up here to get back to the admin pages.</div>
+        }
         @RenderBody()
     </main>
 

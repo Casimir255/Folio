@@ -8,7 +8,8 @@ namespace Folio.Web.Api;
 public static class SettingsEndpoints
 {
     /// <summary>What to change; anything left out stays as it is.</summary>
-    public record SettingsInput(bool? AllowRegistration, int? MaxUploadMb, int? BackupHours, int? BackupKeep, int? TtsCacheMb, int? TtsConcurrent);
+    public record SettingsInput(bool? AllowRegistration, int? MaxUploadMb, int? BackupHours, int? BackupKeep, int? TtsCacheMb, int? TtsConcurrent,
+        int? StorageLimitMb, bool? AdminTwoFactor);
 
     /// <summary>The mail server. Leave Password out to keep the saved one; send "" to remove it.</summary>
     public record SmtpInput(string? Host, int? Port, string? Username, string? Password, string? From);
@@ -39,13 +40,15 @@ public static class SettingsEndpoints
             backupKeep = await settings.NumberAsync(NumberSetting.BackupKeep),
             ttsCacheMb = await settings.NumberAsync(NumberSetting.TtsCacheMb),
             ttsConcurrent = await settings.NumberAsync(NumberSetting.TtsConcurrent),
+            storageLimitMb = await settings.NumberAsync(NumberSetting.StorageLimitMb),
+            adminTwoFactor = await settings.FlagAsync(ServerSettings.AdminTwoFactorKey),
             emailConfigured = smtp.Configured,
             // The password itself never leaves the server.
             email = new { host = smtp.Host, port = smtp.Port, username = smtp.Username, from = smtp.From, hasPassword = !string.IsNullOrEmpty(smtp.Password) },
         };
     }
 
-    private static async Task<IResult> SaveAsync(SettingsInput body, ServerSettings settings, NarrationService narration)
+    private static async Task<IResult> SaveAsync(SettingsInput body, ServerSettings settings, NarrationService narration, ClaimsPrincipal me, UserManager<IdentityUser> users, ActivityLog activity)
     {
         (NumberSetting Setting, int? Value, string Name)[] numbers =
         [
@@ -54,19 +57,36 @@ public static class SettingsEndpoints
             (NumberSetting.BackupKeep, body.BackupKeep, "Backups to keep"),
             (NumberSetting.TtsCacheMb, body.TtsCacheMb, "Space for saved audio"),
             (NumberSetting.TtsConcurrent, body.TtsConcurrent, "Passages voiced at once"),
+            (NumberSetting.StorageLimitMb, body.StorageLimitMb, "Room for each person's books"),
         ];
         // Check everything first, so a mistake in one doesn't save half of them.
         foreach (var (setting, value, name) in numbers)
             if (value is { } v && !setting.Allows(v))
                 return Results.BadRequest(new { error = $"{name} must be between {setting.Min} and {setting.Max}." });
-        foreach (var (setting, value, _) in numbers)
-            if (value is { } v) await settings.SetNumberAsync(setting, v);
-        if (body.AllowRegistration is { } allow) await settings.SetAllowRegistrationAsync(allow);
+        // Turning it on without having it yourself would shut you out of this page.
+        if (body.AdminTwoFactor == true && (await users.GetUserAsync(me))?.TwoFactorEnabled != true)
+            return Results.Conflict(new { error = "Turn on two-factor sign-in for your own account first.", setup = "/Identity/Account/Manage/TwoFactorAuthentication" });
+        foreach (var (setting, value, name) in numbers)
+        {
+            if (value is not { } v || await settings.NumberAsync(setting) is var old && old == v) continue;
+            await settings.SetNumberAsync(setting, v);
+            await activity.AdminAsync($"{name}: {old} changed to {v}");
+        }
+        if (body.AllowRegistration is { } allow)
+        {
+            await settings.SetAllowRegistrationAsync(allow);
+            await activity.AdminAsync(allow ? "Opened sign-up to everyone" : "Closed sign-up");
+        }
+        if (body.AdminTwoFactor is { } need)
+        {
+            await settings.SetFlagAsync(ServerSettings.AdminTwoFactorKey, need);
+            await activity.AdminAsync(need ? "Required two-factor sign-in for admins" : "Stopped requiring two-factor sign-in for admins");
+        }
         if (body.TtsCacheMb is { } mb) narration.Prune(mb); // a smaller limit frees the space now
         return Results.Ok(await DescribeAsync(settings));
     }
 
-    private static async Task<IResult> SaveEmailAsync(SmtpInput body, ServerSettings settings)
+    private static async Task<IResult> SaveEmailAsync(SmtpInput body, ServerSettings settings, ActivityLog activity)
     {
         string? host = body.Host?.Trim(), from = body.From?.Trim();
         var port = body.Port ?? 587;
@@ -77,6 +97,7 @@ public static class SettingsEndpoints
             if (!MimeKit.MailboxAddress.TryParse(from ?? "", out _)) return Results.BadRequest(new { error = "Enter the address emails come from, like Folio <folio@example.com>." });
         }
         await settings.SetSmtpAsync(new SmtpOptions { Host = host, Port = port, Username = body.Username?.Trim(), Password = body.Password, From = from });
+        await activity.AdminAsync(string.IsNullOrEmpty(host) ? "Turned email off" : $"Set the mail server to {host}");
         return Results.Ok(await DescribeAsync(settings));
     }
 

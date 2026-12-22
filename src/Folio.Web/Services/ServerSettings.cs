@@ -15,6 +15,7 @@ public sealed record NumberSetting(string Key, int Min, int Max, Func<FolioOptio
         BackupKeep = new("Backups.Keep", 1, 365, o => o.Backups.Keep),
         TtsCacheMb = new("Tts.CacheMb", 16, 1024 * 1024, o => o.Tts.CacheMb),
         TtsConcurrent = new("Tts.MaxConcurrent", 1, 16, o => o.Tts.MaxConcurrent),
+        StorageLimitMb = new("Storage.LimitMb", 0, 100 * 1024 * 1024, _ => 0),
         AiThreads = new("Ai.Threads", 0, 256, o => o.Ai.Threads),
         // Under 50 changes nothing (a line needs at least an even chance to be placed at all).
         SpeakerCutoff = new("Ai.SpeakerCutoff", 60, 95, _ => (int)Math.Round(SpeechRules.SureEnough * 100));
@@ -25,7 +26,7 @@ public sealed record NumberSetting(string Key, int Min, int Max, Func<FolioOptio
 /// <summary>Server-wide settings stored in the database, falling back to appsettings.</summary>
 public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> options, IDataProtectionProvider protection, ILogger<ServerSettings> logger)
 {
-    public const string AllowRegistrationKey = "AllowRegistration";
+    public const string AllowRegistrationKey = "AllowRegistration", AdminTwoFactorKey = "Security.AdminTwoFactor";
     public const string SmtpHostKey = "Smtp.Host", SmtpPortKey = "Smtp.Port", SmtpUsernameKey = "Smtp.Username",
         SmtpPasswordKey = "Smtp.Password", SmtpFromKey = "Smtp.From";
 

@@ -19,7 +19,17 @@ public class FolioUserManager(
 {
     public override async Task<IdentityResult> CreateAsync(IdentityUser user)
     {
+        // Signing up with an invite uses it up, even when two people try the same link at once.
+        var invite = services.GetService<IHttpContextAccessor>()?.HttpContext?.Items[InviteService.RequestItem] as string;
+        var invites = services.GetRequiredService<InviteService>();
+        if (invite is not null && !await invites.ClaimAsync(invite, user.Email))
+            return IdentityResult.Failed(new IdentityError { Code = "InviteUsed", Description = "This invite has already been used. Ask for a new one." });
         var result = await base.CreateAsync(user);
+        if (invite is not null)
+        {
+            if (result.Succeeded) await services.GetRequiredService<ActivityLog>().AddAsync(Domain.ActivityKind.SignIn, user.Email, "Joined with an invite");
+            else await invites.ReleaseAsync(invite);
+        }
         if (result.Succeeded && (await GetUsersInRoleAsync(Roles.Admin)).Count == 0)
             await AddToRoleAsync(user, Roles.Admin);
         return result;

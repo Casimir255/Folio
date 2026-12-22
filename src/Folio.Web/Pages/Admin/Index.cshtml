@@ -19,7 +19,7 @@
             <tbody>
             @foreach (var u in Model.Users)
             {
-                <tr data-user="@u.Id" data-email="@u.Email">
+                <tr data-user="@u.Id" data-email="@u.Email" data-limit="@u.StorageLimitMb">
                     <td>
                         <strong>@u.Email</strong>
                         @if (u.Id == Model.MeId) { <span class="pill">you</span> }
@@ -27,7 +27,7 @@
                         @if (u.Locked) { <span class="pill pill-danger">locked</span> }
                     </td>
                     <td>@u.Books</td>
-                    <td>@Folio.Web.Pages.Admin.IndexModel.Size(u.Bytes)</td>
+                    <td>@IndexModel.Size(u.Bytes)@(u.EffectiveLimitMb is { } mb ? $" of {IndexModel.Size(mb * 1024L * 1024)}" : "")</td>
                     <td>@(u.LastActive?.ToString("MMM d, yyyy", inv) ?? "—")</td>
                     <td>@(u.TwoFactor ? "Two-factor on" : "Password only")</td>
                     <td class="text-end">
@@ -36,6 +36,7 @@
                             <ul class="dropdown-menu dropdown-menu-end">
                                 <li><button class="dropdown-item" data-action="reset">Reset password</button></li>
                                 <li><button class="dropdown-item" data-action="admin" data-value="@(u.IsAdmin ? "false" : "true")">@(u.IsAdmin ? "Remove admin" : "Make admin")</button></li>
+                                <li><button class="dropdown-item" data-action="storage">Storage limit…</button></li>
                                 @if (u.Id != Model.MeId)
                                 {
                                     <li><button class="dropdown-item" data-action="lock" data-value="@(u.Locked ? "false" : "true")">@(u.Locked ? "Unlock account" : "Lock account")</button></li>
@@ -50,11 +51,34 @@
             </tbody>
         </table>
     </div>
+</section>
+
+<section class="admin-card" id="joining">
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <h2 class="h5 m-0">Joining</h2>
+        <button class="btn btn-light btn-sm ms-auto" data-open="new-invite">Invite someone</button>
+    </div>
     <label class="form-check form-switch mt-2">
         <input class="form-check-input" type="checkbox" id="allow-registration" checked="@Model.AllowRegistration" />
-        <span class="form-check-label">Let anyone with the link create an account</span>
+        <span class="form-check-label">Let anyone who finds this server create an account</span>
     </label>
-    <p class="small text-muted mb-0">When this is off, only you can add people (with "Add a person").</p>
+    <p class="small text-muted mb-0">When this is off, people join with an invite link, or you add them yourself. A link works once.</p>
+    <ul class="invite-list" id="invites"></ul>
+</section>
+
+<section class="admin-card" id="limits">
+    <h2 class="h5">Limits and security</h2>
+    <div class="setting-row">
+        <label for="set-storage">Room for each person's books</label>
+        <span class="setting-input"><input class="form-control form-control-sm" id="set-storage" type="number" min="0" step="0.5" /> GB</span>
+        <span class="setting-help">0 is no limit. Admins are free of it, and you can give anyone their own limit under Manage.</span>
+    </div>
+    <label class="form-check form-switch mt-2 mb-0">
+        <input class="form-check-input" type="checkbox" id="admin-2fa" />
+        <span class="form-check-label">Require two-factor sign-in for admins</span>
+    </label>
+    <p class="small text-muted mb-0">Admins without it are sent to set it up before they can open these pages. Reading isn't affected.</p>
+    <p class="small mt-2 mb-0" id="limits-state" role="status"></p>
 </section>
 
 <dialog id="new-user" class="folio-dialog">
@@ -68,6 +92,44 @@
         <div class="d-flex justify-content-end gap-2 mt-3">
             <button type="button" class="btn btn-light" data-close>Cancel</button>
             <button class="btn btn-primary" type="submit">Add</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="new-invite" class="folio-dialog">
+    <form id="invite-form">
+        <h2 class="h5">Invite someone</h2>
+        <label class="form-label">Who is it for? (optional)<input class="form-control" name="note" maxlength="100" placeholder="Grandma" /></label>
+        <label class="form-label">The link works for<select class="form-select" name="days"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option></select></label>
+        <p class="small text-danger mt-2" id="invite-error" hidden></p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-primary">Make the link</button>
+        </div>
+    </form>
+    <div id="invite-made" hidden>
+        <h2 class="h5">Invite link</h2>
+        <p>Send this to them. It makes one account, and it won't be shown again.</p>
+        <input class="form-control" id="invite-link" readonly aria-label="Invite link" />
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" id="copy-invite">Copy</button>
+            <button type="button" class="btn btn-primary" data-close>Done</button>
+        </div>
+    </div>
+</dialog>
+
+<dialog id="storage-dialog" class="folio-dialog">
+    <form id="storage-form">
+        <h2 class="h5">Storage limit</h2>
+        <p class="small mb-2" id="storage-for"></p>
+        <label class="form-check"><input class="form-check-input" type="radio" name="kind" value="everyone" /> <span class="form-check-label">The same as everyone</span></label>
+        <label class="form-check"><input class="form-check-input" type="radio" name="kind" value="none" /> <span class="form-check-label">No limit</span></label>
+        <label class="form-check"><input class="form-check-input" type="radio" name="kind" value="own" /> <span class="form-check-label">Their own:
+            <input class="form-control form-control-sm d-inline-block" name="gb" type="number" min="0.1" step="0.1" style="width:6rem" aria-label="Gigabytes" /> GB</span></label>
+        <p class="small text-danger mt-2" id="storage-error" hidden></p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-primary">Save</button>
         </div>
     </form>
 </dialog>

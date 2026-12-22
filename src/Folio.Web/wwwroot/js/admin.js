@@ -41,6 +41,9 @@
                 document.getElementById('temp-password').showModal();
                 return;
             }
+            case 'storage':
+                openStorage(id, email, row.dataset.limit);
+                return;
             case 'admin':
                 res = await folio.api(`/api/admin/users/${id}/admin`, json('PUT', { isAdmin: btn.dataset.value === 'true' }));
                 break;
@@ -54,6 +57,90 @@
         }
         if (res.ok) location.reload();
         else alert(await err(res));
+    });
+
+    // ---- storage limits ----
+    const storage = document.getElementById('storage-form');
+    let storageFor = null;
+    function openStorage(id, email, own) {
+        storageFor = id;
+        document.getElementById('storage-for').textContent = email;
+        document.getElementById('storage-error').hidden = true;
+        storage.kind.value = own === '' ? 'everyone' : own === '0' ? 'none' : 'own';
+        storage.gb.value = Number(own) > 0 ? +(own / 1024).toFixed(2) : '';
+        document.getElementById('storage-dialog').showModal();
+    }
+    storage.gb.addEventListener('focus', () => { storage.kind.value = 'own'; });
+    storage.addEventListener('submit', async e => {
+        e.preventDefault();
+        const kind = storage.kind.value, mb = Math.round(Number(storage.gb.value) * 1024);
+        const error = document.getElementById('storage-error');
+        if (kind === 'own' && !(mb > 0)) { error.textContent = 'Enter how many gigabytes.'; error.hidden = false; return; }
+        const res = await folio.api(`/api/admin/users/${storageFor}/storage`, json('PUT', { mb: kind === 'everyone' ? null : kind === 'none' ? 0 : mb }));
+        if (res.ok) { location.reload(); return; }
+        error.textContent = await err(res);
+        error.hidden = false;
+    });
+
+    // ---- limits and security ----
+    const limitsState = document.getElementById('limits-state'), limit = document.getElementById('set-storage'), twoFactor = document.getElementById('admin-2fa');
+    const say = (text, bad) => { limitsState.textContent = text; limitsState.className = `small mt-2 mb-0 text-${bad ? 'danger' : 'success'}`; };
+    let saved = null;
+    const fill = s => { saved = s; limit.value = +(s.storageLimitMb / 1024).toFixed(2); twoFactor.checked = s.adminTwoFactor; };
+    folio.api('/api/admin/settings').then(async res => { if (res.ok) fill(await res.json()); });
+    async function save(change, done) {
+        const res = await folio.api('/api/admin/settings', json('PUT', change));
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) { fill(body); say(done); return; }
+        if (saved) fill(saved);
+        say(body.error ?? `Server answered ${res.status}`, true);
+        if (body.setup) { const a = document.createElement('a'); a.href = body.setup; a.textContent = 'Set it up'; limitsState.append(' ', a); }
+    }
+    limit.addEventListener('change', () => save({ storageLimitMb: Math.max(0, Math.round(Number(limit.value) * 1024)) }, 'Saved. Reload to see it in the list above.'));
+    twoFactor.addEventListener('change', () => save({ adminTwoFactor: twoFactor.checked }, 'Saved.'));
+
+    // ---- invites ----
+    const invites = document.getElementById('invites'), inviteForm = document.getElementById('invite-form'), made = document.getElementById('invite-made');
+    const day = iso => new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+    async function loadInvites() {
+        const res = await folio.api('/api/admin/invites');
+        if (!res.ok) return;
+        invites.replaceChildren(...(await res.json()).map(i => {
+            const li = document.createElement('li');
+            const what = document.createElement('span');
+            const over = !i.usedAt && new Date(i.expiresAt) < new Date();
+            what.textContent = (i.note ?? 'Invite') + ' · ';
+            const status = document.createElement('span');
+            status.className = 'text-muted';
+            status.textContent = i.usedAt ? `used by ${i.usedBy ?? 'someone'} on ${day(i.usedAt)}` : over ? `expired on ${day(i.expiresAt)}` : `not used yet, works until ${day(i.expiresAt)}`;
+            const remove = document.createElement('button');
+            remove.className = 'btn btn-link btn-sm p-0';
+            remove.textContent = i.usedAt || over ? 'Remove' : 'Take back';
+            remove.addEventListener('click', async () => { await folio.api(`/api/admin/invites/${i.id}`, { method: 'DELETE' }); loadInvites(); });
+            li.append(what, status, remove);
+            return li;
+        }));
+    }
+    loadInvites();
+    document.querySelector('[data-open="new-invite"]').addEventListener('click', () => {
+        inviteForm.reset(); inviteForm.hidden = false; made.hidden = true;
+        document.getElementById('invite-error').hidden = true;
+    });
+    inviteForm.addEventListener('submit', async e => {
+        e.preventDefault();
+        const res = await folio.api('/api/admin/invites', json('POST', { note: inviteForm.note.value, days: Number(inviteForm.days.value) }));
+        if (!res.ok) { const p = document.getElementById('invite-error'); p.textContent = await err(res); p.hidden = false; return; }
+        const link = document.getElementById('invite-link');
+        link.value = location.origin + (await res.json()).path;
+        inviteForm.hidden = true; made.hidden = false;
+        link.select();
+        loadInvites();
+    });
+    document.getElementById('copy-invite').addEventListener('click', async e => {
+        const link = document.getElementById('invite-link');
+        link.select();
+        // The clipboard needs https; over plain http the link stays selected to copy by hand.
+        try { await navigator.clipboard.writeText(link.value); e.target.textContent = 'Copied'; } catch { e.target.textContent = 'Press Ctrl+C'; }
     });
 
     document.getElementById('copy-temp').addEventListener('click', async () => {

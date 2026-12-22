@@ -24,7 +24,8 @@ public static class AuthSetup
             .AddRoles<IdentityRole>()
             .AddUserManager<FolioUserManager>()
             .AddEntityFrameworkStores<ApplicationDbContext>()
-            .AddApiEndpoints();
+            .AddApiEndpoints()
+            .AddSignInManager<FolioSignInManager>();
 
         services.AddScoped<FolioUserManager>(sp => (FolioUserManager)sp.GetRequiredService<UserManager<IdentityUser>>());
         services.AddSingleton<EmailSender>();
@@ -65,7 +66,7 @@ public static class AuthSetup
     }
 
     /// <summary>
-    /// Closes sign-up once the first account exists, unless Folio:AllowRegistration is true.
+    /// Closes sign-up once the first account exists, unless it is opened on the admin page or the visitor has an invite.
     /// Covers both the website's register page and the API's register endpoint.
     /// </summary>
     public static IApplicationBuilder UseRegistrationGate(this IApplicationBuilder app) =>
@@ -76,7 +77,11 @@ public static class AuthSetup
                 path.StartsWithSegments("/api/auth/register", StringComparison.OrdinalIgnoreCase))
             {
                 var gate = ctx.RequestServices.GetRequiredService<RegistrationGate>();
-                if (!await gate.IsOpenAsync())
+                // An invite link opens the door for one account. The website keeps it in a cookie, an app passes ?invite=.
+                var invite = await ctx.RequestServices.GetRequiredService<InviteService>()
+                    .CheckAsync(ctx.Request.Query["invite"].FirstOrDefault() ?? ctx.Request.Cookies[InviteService.Cookie]);
+                if (invite is not null) ctx.Items[InviteService.RequestItem] = invite;
+                else if (!await gate.IsOpenAsync())
                 {
                     if (path.StartsWithSegments("/api"))
                     {
@@ -89,6 +94,40 @@ public static class AuthSetup
                     }
                     return;
                 }
+            }
+            await next();
+        });
+
+    /// <summary>/join/{token}: remembers the invite and goes to the sign-up form, so the secret doesn't stay in the address bar.</summary>
+    public static void MapInviteLinks(this IEndpointRouteBuilder app) =>
+        app.MapGet("/join/{token}", async (string token, HttpContext ctx, InviteService invites) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            ctx.Response.Headers["Referrer-Policy"] = "no-referrer";
+            if (await invites.CheckAsync(token) is null) return Results.Redirect("/Identity/Account/Login?inviteInvalid=true");
+            ctx.Response.Cookies.Append(InviteService.Cookie, token, new CookieOptions
+            {
+                HttpOnly = true, Secure = ctx.Request.IsHttps, SameSite = SameSiteMode.Lax, MaxAge = TimeSpan.FromHours(1), IsEssential = true,
+            });
+            return Results.Redirect("/Identity/Account/Register");
+        }).AllowAnonymous();
+
+    /// <summary>
+    /// When the server requires it, admins without two-factor sign-in can't use the admin pages or API until they
+    /// set it up. Goes after authorization, which has already checked that they are an admin.
+    /// </summary>
+    public static IApplicationBuilder UseAdminTwoFactor(this IApplicationBuilder app) =>
+        app.Use(async (ctx, next) =>
+        {
+            var api = ctx.Request.Path.StartsWithSegments("/api/admin");
+            if ((api || ctx.Request.Path.StartsWithSegments("/admin"))
+                && await ctx.RequestServices.GetRequiredService<ServerSettings>().FlagAsync(ServerSettings.AdminTwoFactorKey)
+                && await ctx.RequestServices.GetRequiredService<UserManager<IdentityUser>>().GetUserAsync(ctx.User) is { TwoFactorEnabled: false })
+            {
+                if (!api) { ctx.Response.Redirect("/Identity/Account/Manage/TwoFactorAuthentication?adminTwoFactor=true"); return; }
+                ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+                await ctx.Response.WriteAsJsonAsync(new { error = "Admins on this server need two-factor sign-in. Turn it on under your account settings." });
+                return;
             }
             await next();
         });

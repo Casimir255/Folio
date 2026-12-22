@@ -422,6 +422,10 @@ a.shelf-name:hover { color: var(--accent); }
 .pill-danger { background: #f8d7da; color: #b02a37; }
 .temp-password { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 1.4rem; background: #f3f0ea; border-radius: 8px; padding: .75rem 1rem; text-align: center; letter-spacing: .05em; user-select: all; }
 .backup-list { list-style: none; padding: 0; margin: 0; columns: 2 320px; font-size: .92rem; }
+.invite-list { list-style: none; padding: 0; margin: .5rem 0 0; font-size: .9rem; }
+.invite-list li { display: flex; gap: .3rem .6rem; flex-wrap: wrap; align-items: baseline; padding: .3rem 0; border-top: 1px solid #f0ece3; }
+.activity-table { font-size: .88rem; }
+.activity-table tr.failed td:nth-child(3) { color: #b02a37; }
 .health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 0 1.25rem; }
 .health-services, .problem-list { list-style: none; padding: 0; margin: 0 0 .5rem; }
 .health-services li { display: grid; grid-template-columns: 5.2rem 1fr; gap: 0 .6rem; padding: .35rem 0; font-size: .9rem; align-items: baseline; }

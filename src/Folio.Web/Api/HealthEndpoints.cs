@@ -16,11 +16,11 @@ public static class HealthEndpoints
         api.MapGet("/health", async (HealthService health, CancellationToken ct) => Results.Ok(await health.ReportAsync(ct)));
         api.MapDelete("/health/problems", (RecentProblems problems) => { problems.Clear(); return Results.NoContent(); });
 
-        api.MapPost("/backups/{name}/restore", async (string name, BackupService backups, RestoreService restore) =>
-            backups.PathFor(name) is { } path ? await RestoreAsync(restore, path) : Results.NotFound());
+        api.MapPost("/backups/{name}/restore", async (string name, BackupService backups, RestoreService restore, ActivityLog activity) =>
+            backups.PathFor(name) is { } path ? await RestoreAsync(restore, activity, path, $"Restored the backup {name}") : Results.NotFound());
 
         // A backup from somewhere else: the file itself is the request body.
-        api.MapPost("/restore", async (HttpContext http, RestoreService restore) =>
+        api.MapPost("/restore", async (HttpContext http, RestoreService restore, ActivityLog activity) =>
         {
             // A full backup holds every book, so the usual upload limit doesn't fit. Only admins get here.
             if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } size) size.MaxRequestBodySize = null;
@@ -28,15 +28,20 @@ public static class HealthEndpoints
             try
             {
                 await using (var file = File.Create(temp)) await http.Request.Body.CopyToAsync(file, http.RequestAborted);
-                return await RestoreAsync(restore, temp);
+                return await RestoreAsync(restore, activity, temp, "Restored a backup from a file");
             }
             finally { File.Delete(temp); }
         });
     }
 
-    private static async Task<IResult> RestoreAsync(RestoreService restore, string path)
+    private static async Task<IResult> RestoreAsync(RestoreService restore, ActivityLog activity, string path, string what)
     {
-        try { return Results.Ok(await restore.RestoreAsync(path, CancellationToken.None)); }
+        try
+        {
+            var result = await restore.RestoreAsync(path, CancellationToken.None);
+            await activity.AdminAsync(what);   // after, or the restored database wouldn't have it
+            return Results.Ok(result);
+        }
         catch (RestoreException e) { return Results.BadRequest(new { error = e.Message }); }
     }
 }

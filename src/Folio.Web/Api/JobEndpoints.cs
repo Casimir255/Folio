@@ -98,8 +98,9 @@ public static class JobEndpoints
         });
         // Start over on who's who in every book: what the rules, the name finder and the AI found, and everyone's
         // scanned character lists. Voices people picked and lines they fixed stay.
-        admin.MapPost("/jobs/reset-speakers", async (ApplicationDbContext db, JobQueue queue, AiSettings ai) =>
+        admin.MapPost("/jobs/reset-speakers", async (ApplicationDbContext db, JobQueue queue, AiSettings ai, ActivityLog activity) =>
         {
+            await activity.AdminAsync("Cleared the characters found in every book");
             var removed = await db.BookInsights.Where(i => SpeakerKinds.Contains(i.Kind)).ExecuteDeleteAsync();
             foreach (var cast in await db.BookCasts.ToListAsync()) cast.Json = ListenAiService.ForgetFound(cast.Json, keepChoices: true);
             await db.SaveChangesAsync();
@@ -119,7 +120,7 @@ public static class JobEndpoints
 
         // ---- local AI ----
         admin.MapGet("/ai", async (AiSettings ai, AiSchedule schedule, ApplicationDbContext db) => Results.Ok(await AiStatusAsync(ai, schedule, db)));
-        admin.MapPut("/ai", async (AiSettingsDto body, ServerSettings settings, AiSettings ai, AiSchedule schedule, ApplicationDbContext db, ITextGenerator generator, JobQueue queue, JobRunner runner) =>
+        admin.MapPut("/ai", async (AiSettingsDto body, ServerSettings settings, AiSettings ai, AiSchedule schedule, ApplicationDbContext db, ITextGenerator generator, JobQueue queue, JobRunner runner, ActivityLog activity) =>
         {
             if (body.ModelUrl is { Length: > 0 } url && !AiSettings.ValidUrl(url))
                 return Results.BadRequest(new { error = "The model address must be an https link to a .gguf file." });
@@ -129,6 +130,7 @@ public static class JobEndpoints
             int? start = AiSchedule.Parse(body.HoursStart), end = AiSchedule.Parse(body.HoursEnd);
             if (body.HoursStart is not null && start is null || body.HoursEnd is not null && end is null) return Results.BadRequest(new { error = "Enter times like 22:00." });
             if (body.TimeZone is { } zone && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)) return Results.BadRequest(new { error = "This server doesn't know that time zone." });
+            var hoursBefore = await schedule.GetAsync();
             var switches = new Dictionary<AiFeature, bool>();
             foreach (var (name, on) in body.Features ?? [])
                 if (Enum.TryParse<AiFeature>(name, true, out var f) && Enum.IsDefined(f)) switches[f] = on; else return Results.BadRequest(new { error = $"There is no AI feature called {name}." });
@@ -142,6 +144,15 @@ public static class JobEndpoints
             await schedule.SaveAsync(body.HoursOn, start, end, body.TimeZone, body.PauseWhileListening);
             if (switches.Count > 0) await ai.SetOffAsync(Enum.GetValues<AiFeature>().Where(f => switches.TryGetValue(f, out var on) ? !on : before.Off.Contains(f)));
             var after = await ai.GetAsync();
+            if (after.Enabled != before.Enabled) await activity.AdminAsync(after.Enabled ? "Turned AI on" : "Turned AI off");
+            foreach (var (f, on) in switches.Where(s => s.Value == before.Off.Contains(s.Key))) await activity.AdminAsync($"Switched the AI feature {f} {(on ? "on" : "off")}");
+            if (after.ModelUrl != before.ModelUrl) await activity.AdminAsync($"Changed the AI model to {after.ModelName}");
+            if (after.SureEnough != before.SureEnough) await activity.AdminAsync($"How sure of a speaker: {before.SureEnough:0%} changed to {after.SureEnough:0%}");
+            if (after.Threads != before.Threads) await activity.AdminAsync($"AI processor threads: {before.Threads} changed to {after.Threads}");
+            if (after.GpuLayers != before.GpuLayers) await activity.AdminAsync($"AI GPU layers: {before.GpuLayers} changed to {after.GpuLayers}");
+            if (after.SummarizeOnAdd != before.SummarizeOnAdd) await activity.AdminAsync(after.SummarizeOnAdd ? "New books are summarized right away" : "Only books people read are summarized");
+            var hours = await schedule.GetAsync();
+            if (hours != hoursBefore) await activity.AdminAsync((hours.Limited ? $"AI hours: {AiHours.Text(hours.Start)} to {AiHours.Text(hours.End)}" : "AI hours: any time") + (hours.PauseWhileListening ? ", pausing while someone listens" : ""));
             var dropped = AiSettings.JobKindOf.Where(k => after.Off.Contains(k.Key) && !before.Off.Contains(k.Key)).Select(k => k.Value).ToList();
             if (dropped.Count > 0) await runner.DropAsync(db, dropped);
             runner.Wake();

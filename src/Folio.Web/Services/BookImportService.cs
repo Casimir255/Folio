@@ -16,6 +16,7 @@ public class BookImportService(
     FormatRegistry formats,
     JobQueue jobs,
     ServerSettings settings,
+    StorageLimits limits,
     ILogger<BookImportService> logger)
 {
     public async Task<ImportResult> ImportAsync(string userId, Stream content, string fileName, CancellationToken ct = default)
@@ -53,6 +54,9 @@ public class BookImportService(
                 .Select(b => new { b.Id, b.Title }).FirstOrDefaultAsync(ct);
             if (existing is not null)
                 return new(fileName, ImportStatus.Duplicate, existing.Id, existing.Title, "Already in your library.");
+
+            if (await limits.RefuseAsync(userId, size, ct) is { } full)
+                return new(fileName, ImportStatus.Rejected, Error: full);
 
             BookMetadata meta;
             try

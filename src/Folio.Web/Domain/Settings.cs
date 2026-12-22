@@ -15,6 +15,8 @@ public class UserPreference
     public int? YearlyGoal { get; set; }
     /// <summary>Listen-mode defaults as JSON (narrator voice, speed, character voices on, unknown-speaker voice).</summary>
     public string? ListenJson { get; set; }
+    /// <summary>Room for this person's books in MB, set by an admin. 0 is no limit; null follows the limit for everyone.</summary>
+    public int? StorageLimitMb { get; set; }
 }
 
 /// <summary>Time spent reading one book on one day, in the reader's own time zone.</summary>

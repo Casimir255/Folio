@@ -31,6 +31,9 @@ builder.Services.AddDataProtection().PersistKeysToFileSystem(Directory.CreateDir
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
 builder.Services.AddScoped<ServerSettings>();
+builder.Services.AddSingleton<ActivityLog>();
+builder.Services.AddScoped<InviteService>();
+builder.Services.AddScoped<StorageLimits>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<BackupService>();
 builder.Services.AddScoped<RestoreService>();
@@ -132,11 +135,13 @@ app.UseRouting();
 app.UseAuthentication();
 app.UseRegistrationGate();
 app.UseAuthorization();
+app.UseAdminTwoFactor();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
 app.MapRazorPages().WithStaticAssets();
 app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
+app.MapInviteLinks();
 app.MapFolioApi();
 app.MapAdminApi();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
