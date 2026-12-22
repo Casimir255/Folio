@@ -370,6 +370,21 @@ public class FeatureTests
         Assert.Contains("class=\"spine", await web.GetStringAsync("/shelves"));
     }
 
+    [Fact]
+    public async Task Reader_opens_with_ai_turned_on()
+    {
+        // Opening a book with AI on queues its chapter summaries; this once crashed the page.
+        using var factory = new FolioFactory { Web = JobTests.ModelServer };
+        var client = await SignedIn(factory);
+        var web = factory.CreateClient();
+        (await web.PostAsJsonAsync("/api/auth/login?useCookies=true", new { email = "reader@example.com", password = "Correct-horse-1" })).EnsureSuccessStatusCode();
+        var book = await Add(client, TestEpub.Create(), "a.epub");
+        (await client.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ModelUrl })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        var res = await web.GetAsync($"/read/{book.Id}");
+        Assert.True(res.IsSuccessStatusCode, $"The reader answered {(int)res.StatusCode}");
+    }
+
     private static HttpResponseMessage JsonResponse(string json) =>
         new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 }

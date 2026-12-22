@@ -93,8 +93,44 @@
         rendition.themes.override('line-height', s.lineHeight, true);
     }
 
+    async function settleAt(cfi) {
+        const shows = () => {
+            const at = rendition.currentLocation();
+            if (!at?.start || !at?.end) return false;
+            const c = new ePub.CFI();
+            return c.compare(at.start.cfi, cfi) <= 0 && c.compare(cfi, at.end.cfi) <= 0;
+        };
+        for (let i = 0; i < 3; i++) {
+            try { await rendition.getContents()[0]?.document.fonts?.ready; } catch { }
+            await new Promise(r => setTimeout(r, 250));
+            if (shows()) return;
+            try { await rendition.display(cfi); } catch { return; }
+        }
+    }
+
+    // The spot that must stay on screen when the page is laid out again (the listen bar opening or
+    // closing, a rotated phone, a resized window): the top of the page, or the sentence being read.
+    // epub.js on its own falls back to the first page of the chapter.
+    let anchor = null, relayout = 0, relayoutTimer;
+    window.addEventListener('resize', () => {
+        if (!rendition || !anchor) return;
+        relayout++;
+        clearTimeout(relayoutTimer);
+        const keep = anchor;
+        relayoutTimer = setTimeout(async () => {
+            try {
+                const at = rendition.currentLocation();
+                const c = new ePub.CFI();
+                const shown = at?.start && at?.end && c.compare(at.start.cfi, keep) <= 0 && c.compare(keep, at.end.cfi) <= 0;
+                if (!shown) await rendition.display(keep);
+            } catch { }
+            finally { relayout = 0; anchor = keep; }
+        }, 450);
+    });
+
     function onRelocated(loc) {
         lastLoc = loc;
+        if (!relayout) anchor = loc.start.cfi;
         location = loc.start.cfi;
         if (book.locations.length()) percent = book.locations.percentageFromCfi(location) ?? percent;
         if (loc.atEnd) percent = 1;
@@ -311,6 +347,7 @@
         isVisible: item => visible(item.startCfi) || visible(item.endCfi),
         async show(item) {
             if (!speech.isVisible(item)) await rendition.display(item.startCfi);
+            anchor = item.startCfi;
             speech.clear();
             try {
                 rendition.annotations.highlight(item.cfi, {}, () => { }, 'speaking', speakingStyle);
@@ -376,6 +413,9 @@
             } catch {
                 await rendition.display();
             }
+            // epub.js can land on the chapter's first page when the page reflows right after opening
+            // (fonts and theme loading), so check and go to the saved spot again if needed.
+            if (start?.startsWith('epubcfi(')) { await settleAt(start); anchor = start; }
 
             // Locations give real percentages; cache them because they take a moment on long books.
             (async () => {

@@ -547,3 +547,10 @@ a.shelf-name:hover { color: var(--accent); }
 .pill.job-done { background: #e6f4ea; color: #1e6b34; }
 .pill.job-failed { background: #fde8e6; color: #a2281d; }
 .pill.job-canceled { background: #f1efe9; color: #8a8278; }
+.book-voices .cast-pick { display: flex; gap: .3rem; align-items: center; min-width: 0; }
+.book-voices .cast-pick select { flex: 1 1 auto; min-width: 0; }
+.book-voices .cast-sample {
+    flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: transparent;
+    color: var(--accent); font-size: .7rem; cursor: pointer; padding: 0; line-height: 1;
+}
+.book-voices .cast-sample.busy { opacity: .5; }

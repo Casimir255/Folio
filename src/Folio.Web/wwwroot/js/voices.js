@@ -167,6 +167,49 @@ window.FolioVoices = (() => {
         return found.length;
     }
 
+    // ---------- hearing a voice ----------
+    let samplePlayer = null;
+    /** Plays a short sample of a voice. Resolves when it has started (or failed). */
+    async function sample(voice, text, rate = 1) {
+        stopSample();
+        if (!voice) return false;
+        if (voice.startsWith('k:')) {
+            const res = await folio.api('/api/tts/speech', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text, voice: voice.slice(2) }),
+            }).catch(() => null);
+            if (!res?.ok) return false;
+            samplePlayer = new Audio(URL.createObjectURL(await res.blob()));
+            samplePlayer.playbackRate = rate;
+            if ('preservesPitch' in samplePlayer) samplePlayer.preservesPitch = true;
+            await samplePlayer.play().catch(() => { });
+            return true;
+        }
+        if (!synth) return false;
+        const u = new SpeechSynthesisUtterance(text);
+        const v = deviceVoices().find(x => x.voiceURI === voice.slice(2));
+        if (v) { u.voice = v; u.lang = v.lang; }
+        u.rate = Math.min(rate, 3);
+        synth.cancel();
+        synth.speak(u);
+        return true;
+    }
+    function stopSample() { samplePlayer?.pause(); samplePlayer = null; }
+
+    /** A small ▶ button that plays a sample of whatever voice() returns. */
+    function sampleButton(voice, text, label = 'Hear this voice') {
+        const b = el('button', 'cast-sample', '▶');
+        b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
+        b.addEventListener('click', async e => {
+            e.preventDefault(); e.stopPropagation();
+            b.disabled = true; b.classList.add('busy');
+            const ok = await sample(voice(), text());
+            b.disabled = false; b.classList.remove('busy');
+            if (!ok) b.title = "Couldn't play a sample";
+        });
+        return b;
+    }
+
     // ---------- the editor ----------
     /**
      * Draws the character voices editor into container.
@@ -179,7 +222,17 @@ window.FolioVoices = (() => {
         const draw = () => {
             container.replaceChildren();
             const list = ctx.list;
-            const row = (label, control) => { const r = el('label', 'cast-row'); r.append(el('span', 'cast-name', label), control); return r; };
+            const row = (label, control, hear) => {
+                const r = el('div', 'cast-row');
+                const name = el('label', 'cast-name', label);
+                if (control.id) name.htmlFor = control.id;
+                const pick = el('div', 'cast-pick');
+                pick.append(control);
+                if (hear) pick.append(hear);
+                r.append(name, pick);
+                return r;
+            };
+            const effective = (select, fallback) => () => select.value || fallback();
 
             // Narrator: this book, and your default for every book.
             const narr = el('select'); narr.id = 'cast-narrator';
@@ -187,12 +240,14 @@ window.FolioVoices = (() => {
             const fallback = narratorFor({ narrator: null }, list, ctx.serverDefault);
             fillSelect(narr, list, cast.narrator, `My default (${shortLabel(list, myDefault ?? fallback)})`);
             narr.addEventListener('change', () => { cast.narrator = narr.value || null; ctx.save(); ctx.changed?.('narrator'); draw(); });
-            container.append(row('Narrator for this book', narr));
+            container.append(row('Narrator for this book', narr,
+                sampleButton(effective(narr, () => myDefault ?? fallback), () => 'It was a quiet morning, and the river ran past the old stone mill.')));
 
             const def = el('select'); def.id = 'cast-default-narrator';
             fillSelect(def, list, myDefault, ctx.serverDefault ? `Server default (${shortLabel(list, `k:${ctx.serverDefault}`)})` : 'First available voice');
             def.addEventListener('change', async () => { await setDefaults({ voice: def.value || null }); ctx.changed?.('default'); draw(); });
-            container.append(row('My default narrator (all books)', def));
+            container.append(row('My default narrator (all books)', def,
+                sampleButton(effective(def, () => fallback), () => 'It was a quiet morning, and the river ran past the old stone mill.')));
 
             const toggle = el('label', 'cast-toggle');
             const box = el('input'); box.type = 'checkbox'; box.checked = !!cast.enabled; box.id = 'cast-enabled';
@@ -208,7 +263,8 @@ window.FolioVoices = (() => {
             const defDialogue = defaults?.dialogue && list.some(o => o.value === defaults.dialogue) ? defaults.dialogue : null;
             fillSelect(dlg, list, cast.dialogue, defDialogue ? `My default (${shortLabel(list, defDialogue)})` : 'Same as narrator');
             dlg.addEventListener('change', () => { cast.dialogue = dlg.value || null; ctx.save(); ctx.changed?.('dialogue'); draw(); });
-            container.append(row('Unknown speakers', dlg));
+            container.append(row('Unknown speakers', dlg,
+                sampleButton(effective(dlg, () => defDialogue ?? narratorFor(cast, list, ctx.serverDefault)), () => '“Who goes there?” someone called from the dark.')));
 
             const names = ranked(cast);
             container.append(el('div', 'panel-head cast-head', names.length ? `Characters (${names.length})` : 'Characters'));
@@ -242,7 +298,8 @@ window.FolioVoices = (() => {
                         if (sel.value) cast.characters[name] = sel.value; else delete cast.characters[name];
                         ctx.save(); ctx.changed?.('character', name); drawList();
                     });
-                    const r = row(name, sel);
+                    sel.id = `cast-char-${FolioSpeakers.hash(name).toString(36)}`;
+                    const r = row(name, sel, sampleButton(effective(sel, () => auto.voiceFor(name)), () => `“Hello. My name is ${name}.”`, `Hear ${name}`));
                     const lines = cast.scan?.[name], g = cast.gender?.[name];
                     const info = [lines ? `${lines} line${lines === 1 ? '' : 's'}` : null, g === 'm' ? 'he' : g === 'f' ? 'she' : null].filter(Boolean).join(' · ');
                     if (info) r.querySelector('.cast-name').append(el('small', 'muted', info));
@@ -301,6 +358,7 @@ window.FolioVoices = (() => {
     }
 
     return {
+        sample, stopSample,
         server, options, deviceVoices, fillSelect, labelOf,
         getDefaults, setDefaults, defaults: () => defaults ?? {},
         getCast, saveCast, narratorFor, dialogueFor,
