@@ -98,7 +98,8 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         foreach (var json in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).Select(i => i.Json).ToListAsync(ct))
             Count(names, JsonSerializer.Deserialize<Dictionary<string, SpokenLine>>(json, Json)!);
 
-        var rules = SpeechRules.Context.Learn(chapters.SelectMany(c => c.Paragraphs));
+        var (people, _) = await FindNamesJob.LoadAsync(db, book.Id, ct);
+        var rules = SpeechRules.Context.Learn(chapters.SelectMany(c => c.Paragraphs), people);
         var steps = chapters.Count + 2;
         for (var c = 0; c < chapters.Count; c++)
         {

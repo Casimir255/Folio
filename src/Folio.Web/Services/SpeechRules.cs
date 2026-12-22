@@ -52,7 +52,7 @@ public static partial class SpeechRules
     {
         "whereas", "whoever", "whatever", "whichever", "wherever", "whenever", "however", "once", "twice", "did", "do", "does", "done", "not",
         "to", "too", "more", "most", "less", "very", "because", "good", "bad", "something", "anything", "nothing", "everything", "somewhere",
-        "stupid", "magic", "hell", "pleasure", "body", "layers", "surveillance", "kill", "will", "would", "could", "should", "might", "must",
+        "stupid", "magic", "hell", "pleasure", "body", "layers", "surveillance", "kill", "would", "could", "should", "might", "must",
         "can", "shall", "may", "maybe", "perhaps", "surely", "certainly", "obviously", "clearly", "still", "yet", "also", "only", "even",
         "never", "always", "sometimes", "often", "again", "already", "almost", "finally", "suddenly", "instead", "meanwhile", "besides",
         "though", "although", "unless", "until", "while", "since", "whether", "either", "neither", "nor", "both", "each", "every", "all",
@@ -123,15 +123,35 @@ public static partial class SpeechRules
             foreach (var w in name.Split(' '))
             {
                 if (Titles.Contains(w.TrimEnd('.'))) continue;
+                // With the name finder's list, that decides; the capital-letter guesses are the fallback.
+                // A name it saw only once still has to pass the lowercase test below ("Magic" once, "magic" often: no).
+                if (Persons is not null) { if (!Persons.Contains(w)) return false; if (SurePersons.GetValueOrDefault(w)) continue; }
                 var lower = Lower.GetValueOrDefault(w.ToLowerInvariant());
                 if (lower > 0 && lower >= 2 * Math.Max(1, Mid.GetValueOrDefault(w))) return false;
             }
             return true;
         }
 
-        public static Context Learn(IEnumerable<string> paragraphs)
+        /// <summary>Words the name finder model marked as people's names; null when it hasn't run on this book.</summary>
+        public HashSet<string>? Persons { get; private set; }
+        private Dictionary<string, bool> SurePersons { get; } = new(StringComparer.Ordinal);
+
+        /// <param name="people">What the name finder found ("Libby Rhodes" → 3), when it has run: then only its people count as names.</param>
+        public static Context Learn(IEnumerable<string> paragraphs, IReadOnlyDictionary<string, int>? people = null)
         {
             var ctx = new Context();
+            if (people is not null)
+            {
+                ctx.Persons = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var (name, n) in people)
+                    foreach (var w in name.Split(' ').Where(w => w.Length > 1 && char.IsUpper(w[0])))
+                    {
+                        ctx.Persons.Add(w);
+                        // A full name, or seen at least twice, is surely someone.
+                        ctx.SurePersons.TryGetValue(w, out var sure);
+                        ctx.SurePersons[w] = sure || n >= 2 || name.Contains(' ');
+                    }
+            }
             var pairs = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);   // surname → first names
             var alone = new Dictionary<string, int>(StringComparer.Ordinal);              // first name used on its own
             foreach (var para in paragraphs)
@@ -140,6 +160,7 @@ public static partial class SpeechRules
                 {
                     string first = m.Groups[1].Value, last = m.Groups[2].Value;
                     if (NotNames.Contains(first) || NotNames.Contains(last) || Titles.Contains(first)) continue;
+                    if (ctx.Persons is not null && !(ctx.Persons.Contains(first) && ctx.Persons.Contains(last))) continue;
                     (pairs.TryGetValue(last, out var set) ? set : pairs[last] = []).Add(first);
                 }
                 foreach (Match m in Regex.Matches(para, @"\b(\p{Lu}\p{Ll}+)\b(?!\s+\p{Lu})")) alone[m.Groups[1].Value] = alone.GetValueOrDefault(m.Groups[1].Value) + 1;
@@ -155,7 +176,7 @@ public static partial class SpeechRules
             foreach (var (last, firsts) in pairs)
             {
                 // Two Weasleys: "Weasley" alone could be either of them.
-                var real = firsts.Where(f => alone.GetValueOrDefault(f) >= 2).ToList();
+                var real = firsts.Where(f => alone.GetValueOrDefault(f) >= (ctx.Persons is null ? 2 : 1)).ToList();
                 if (real.Count != 1) continue;
                 ctx.Aliases[last] = real[0];
                 ctx.Aliases[$"{real[0]} {last}"] = real[0];
@@ -180,21 +201,21 @@ public static partial class SpeechRules
     }
 
     /// <summary>Bumped when the rules change, so cached results are worked out again.</summary>
-    public const int Version = 3;
+    public const int Version = 4;
 
     /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
-    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, CancellationToken ct)
+    public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct)
     {
         var chapters = new List<List<string>>();
         await foreach (var c in EpubHandler.ReadParagraphsAsync(epubPath).WithCancellation(ct)) chapters.Add(c.Paragraphs);
-        return ResolveBook(chapters);
+        return ResolveBook(chapters, people);
     }
 
     public record BookSpeakers(Dictionary<string, string[]> Lines, List<RulePerson> People);
 
-    public static BookSpeakers ResolveBook(List<List<string>> chapters)
+    public static BookSpeakers ResolveBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? found = null)
     {
-        var ctx = Context.Learn(chapters.SelectMany(c => c));
+        var ctx = Context.Learn(chapters.SelectMany(c => c), found);
         var known = new HashSet<string>(StringComparer.Ordinal);
         var lines = new Dictionary<string, string[]>();
         var count = new Dictionary<string, int>(StringComparer.Ordinal);

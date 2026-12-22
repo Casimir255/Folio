@@ -40,6 +40,8 @@ public class AiOptions
     public int Threads { get; set; } = 0;
     /// <summary>A small embedding model (GGUF) for search by meaning and "More like this".</summary>
     public string EmbedModelUrl { get; set; } = "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/main/bge-small-en-v1.5-q8_0.gguf";
+    /// <summary>A Hugging Face model with a quantized ONNX named-entity model, for finding character names.</summary>
+    public string NameModelUrl { get; set; } = "https://huggingface.co/Xenova/bert-base-NER";
     /// <summary>Also summarize every new book right away, not just the books people are reading.</summary>
     public bool SummarizeOnAdd { get; set; } = false;
 }
