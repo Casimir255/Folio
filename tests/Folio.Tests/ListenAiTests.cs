@@ -326,6 +326,115 @@ public class ListenAiTests
         Assert.Equal(["M-Bot"], SpeechRules.ResolveBook([[.. Jungle]]).People.Select(p => p.Name));
     }
 
+    internal static readonly string[] Angry =
+    [
+        "I set aside my own concerns and focused on how he sounded. When I’d first found M-Bot in the little drone, his speech had been sluggish and slurred—like he’d been on heavy pain meds. But he was speaking clearly now, and quickly, more like his old self.",
+        "He buzzed back and forth in front of me like he was pacing. “I don’t care anymore if the emotions are fake. I don’t care that my routines simulate them. I am angry, Spensa! You abandoned me on Starsight!”",
+        "“I had to,” I said. “I had to help Detritus!”",
+        "“They ripped my ship apart!” he said, zipping the other direction.",
+    ];
+
+    [Fact]
+    public void A_he_or_she_action_before_the_quote_points_back_to_the_last_named()
+    {
+        var q = SpeechRules.Resolve([.. Jungle, .. Angry]);
+        var tail = q.Skip(q.Count - 5).Select(x => $"{x.Speaker}|{x.Via}").ToList();
+        Assert.Equal(["M-Bot", "", "", "M-Bot"], tail.Skip(1).Select(t => t.Split('|')[0]));
+    }
+
+    private static string Who(params string[] paras) => string.Join(" / ", SpeechRules.Resolve([.. paras]).Select(q => $"{q.Speaker ?? "?"}:{q.Via}"));
+
+    [Fact]
+    public void An_action_right_after_a_finished_line_names_the_speaker()
+    {
+        Assert.Equal("Tom:tag / Martha:beat", Who("“Ready?” asked Tom.", "“Almost.” Martha tied her boots."));
+        // Someone not answering is the listener, not the speaker.
+        Assert.Equal("Tom:tag / Martha:tag / Tom:turns", Who("“Ready?” asked Tom.", "“No,” said Martha.", "“Are you coming or not?” Martha didn’t answer."));
+        // He or she after the line, with only one person it could be.
+        Assert.Equal("Martha:tag / Martha:pronoun", Who("Martha looked up. “Late again,” said Martha.", "The kettle boiled over.", "“Typical.” She wiped her hands."));
+    }
+
+    [Fact]
+    public void A_speech_over_several_paragraphs_stays_with_one_speaker()
+    {
+        var got = Who(
+            "“It began in winter,” said Tom. “We had no wood and less food.",
+            "“By spring it was worse. Nobody came.",
+            "“And then the river rose.”",
+            "“What did you do?” asked Martha.",
+            "“We left.”");
+        Assert.Equal("Tom:tag / Tom:tag / Tom:continued / Tom:continued / Martha:tag / Tom:turns", got);
+        // Known only at the end: the earlier paragraphs are the same person's too.
+        Assert.Equal("Tom:continued / Tom:tag", Who("“It began in winter. We had no wood.", "“Nobody came,” said Tom."));
+    }
+
+    [Fact]
+    public void Voices_that_are_not_named_characters_break_the_turns()
+    {
+        var got = Who("“Ready?” asked Tom.", "“Almost,” said Martha.", "“Halt!” the guard shouted.", "“Run.”", "“Stop them!” cried a voice from the wall.");
+        Assert.Equal("Tom:tag / Martha:tag / ?: / ?: / ?:", got);
+        // Three people: nobody can tell whose the bare line is.
+        Assert.EndsWith("?:", Who("“One,” said Tom.", "“Two,” said Martha.", "“Three,” said Lily.", "“Four.”"));
+    }
+
+    [Fact]
+    public void Quoted_words_writing_and_thoughts_are_not_turns()
+    {
+        // Quoted words and a note are the narrator's (""), and the back-and-forth carries on around them.
+        var got = Who(
+            "“Ready?” asked Tom.",
+            "“Almost,” said Martha.",
+            "The so-called “experts” had been wrong before.",
+            "The note read, “Gone to the mill.”",
+            "“Now?”",
+            "“Idiot,” Martha thought.",
+            "“Yes.”");
+        Assert.Equal("Tom:tag / Martha:tag / :words / :written / Tom:turns / Martha:tag / Martha:turns", got);
+        // A line that only looks short is still speech.
+        Assert.Equal("Tom:tag / Martha:tag / Tom:turns", Who("“Ready?” asked Tom.", "“Almost,” said Martha.", "“Good”"));
+        // "thought about it" isn't a thought tag.
+        Assert.Equal("?:", Who("“We should go.” Tom thought about it for a long while."));
+    }
+
+    [Fact]
+    public void Two_men_and_a_he_stay_unsure_but_a_woman_and_a_she_do_not()
+    {
+        string[] scene =
+        [
+            "Tom rubbed his eyes as he sat. Ron shook his head; he was tired. Martha folded her arms, and she waited.",
+            "“One,” said Tom.", "“Two,” said Ron.", "“Three,” said Martha.",
+            "“Four,” he said.",
+            "“Five,” she said.",
+        ];
+        var q = SpeechRules.Resolve([.. scene]);
+        Assert.NotEqual("pronoun", q[3].Via);                      // Tom or Ron: a guess at best
+        Assert.Equal(("Martha", "pronoun"), (q[4].Speaker, q[4].Via));   // the only "she" here
+    }
+
+    [Fact]
+    public void The_same_words_from_different_people_are_told_apart_by_what_came_before()
+    {
+        var found = SpeechRules.ResolveBook(
+        [[
+            "“Ready?” asked Tom.",
+            "“Yes,” said Martha.",
+            "“Sure?” asked Martha.",
+            "“Yes,” said Tom.",
+            "“Good,” said Martha.",
+        ]]);
+        string yes = Dialogue.Key("“Yes,”"), ready = Dialogue.Key("“Ready?”"), sure = Dialogue.Key("“Sure?”");
+        // "Yes," has two answers, so it's only known in its place; "Good," has one.
+        Assert.False(found.Lines.ContainsKey(yes));
+        Assert.Equal("Martha", found.Context[SpeechRules.ContextKey(yes, ready)][0]);
+        Assert.Equal("Tom", found.Context[SpeechRules.ContextKey(yes, sure)][0]);
+        Assert.Equal("Martha", found.Lines[Dialogue.Key("“Good,”")][0]);
+        Assert.Equal("Tom", found.Lines[ready][0]);
+        // Said by Tom once and by nobody we know another time: not safe by the words alone.
+        var mixed = SpeechRules.ResolveBook([["“No,” said Tom.", new string('x', 300), "“No,” the guard said."]]);
+        Assert.False(mixed.Lines.ContainsKey(Dialogue.Key("“No,”")));
+        Assert.Equal("Tom", mixed.Context[SpeechRules.ContextKey(Dialogue.Key("“No,”"), null)][0]);
+    }
+
     [Fact]
     public void Surnames_shared_by_a_family_stay_unlinked()
     {

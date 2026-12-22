@@ -108,6 +108,8 @@ window.FolioVoices = (() => {
     function attachRules(cast, found) {
         const lines = found?.lines ?? null;
         Object.defineProperty(cast, '_rules', { value: lines ?? null, enumerable: false, configurable: true, writable: true });
+        // For words different people say ("Yes."): looked up with the quote before them, as "key~previous key".
+        Object.defineProperty(cast, '_rulesContext', { value: found?.context ?? null, enumerable: false, configurable: true, writable: true });
         const counts = {}, genders = {};
         for (const p of found?.people ?? []) { counts[p.name] = p.lines; if (p.gender) genders[p.name] = p.gender; }
         Object.defineProperty(cast, '_ruleCounts', { value: found?.people ? counts : null, enumerable: false, configurable: true, writable: true });

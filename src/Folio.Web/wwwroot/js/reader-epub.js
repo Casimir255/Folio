@@ -312,8 +312,12 @@
         const paras = paragraphs(doc).map(p => ({ ...p, segments: FolioSpeakers.segment(p.text) }));
         FolioSpeakers.attribute(paras);
         const items = [];
+        let previousKey = '';   // the quote before this one in the chapter: tells apart the "Yes." of different people
         for (const para of paras) {
-            for (const seg of para.segments) for (const run of styleRuns(para, seg.start, seg.end)) {
+            for (const seg of para.segments) {
+              const contextKey = seg.kind === 'quote' && seg.key != null ? `${seg.key}~${previousKey}` : null;
+              if (contextKey != null) previousKey = seg.key;
+              for (const run of styleRuns(para, seg.start, seg.end)) {
                 const runText = para.text.slice(run.start, run.end);
                 if (!/[\p{L}\p{N}]/u.test(runText)) continue;
                 for (const piece of FolioSpeechText.split(runText, maxLen)) {
@@ -323,7 +327,7 @@
                         const endRange = range.cloneRange(); endRange.collapse(false);
                         items.push({
                             text: piece.text,
-                            kind: seg.kind, speaker: seg.speaker ?? null, via: seg.via ?? null, key: seg.key ?? null, style: run.style,
+                            kind: seg.kind, speaker: seg.speaker ?? null, via: seg.via ?? null, key: seg.key ?? null, contextKey, style: run.style,
                             cfi: contents.cfiFromRange(range),
                             startCfi: contents.cfiFromRange(startRange),
                             endCfi: contents.cfiFromRange(endRange),
@@ -331,6 +335,7 @@
                         });
                     } catch (e) { console.warn('Skipped a passage', e); }
                 }
+              }
             }
         }
         return items;
