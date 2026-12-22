@@ -221,21 +221,25 @@
 
     // Text nodes grouped into paragraphs by their nearest block-level element, so books that use
     // <div> for paragraphs work as well as ones that use <p>.
+    // A section that isn't on screen (read ahead for listening) has no styles to ask: its tags are gone by instead.
+    const INLINE_TAGS = new Set(['a', 'abbr', 'b', 'bdi', 'bdo', 'big', 'br', 'cite', 'code', 'del', 'dfn', 'em', 'font', 'i', 'img', 'ins', 'kbd', 'mark', 'q',
+        'rp', 'rt', 'ruby', 's', 'samp', 'small', 'span', 'strong', 'sub', 'sup', 'time', 'tt', 'u', 'var', 'wbr']);
     function paragraphs(doc) {
         const win = doc.defaultView;
+        const body = doc.body ?? doc.querySelector('body');
         const blockCache = new Map();
         const isBlock = el => {
             if (blockCache.has(el)) return blockCache.get(el);
-            const d = win.getComputedStyle(el).display;
+            const d = win ? win.getComputedStyle(el).display : INLINE_TAGS.has(el.localName) ? 'inline' : 'block';
             const block = !(d === 'inline' || d.startsWith('inline') || d === 'contents' || d === 'ruby' || d.startsWith('ruby'));
             blockCache.set(el, block);
             return block;
         };
         const blockOf = node => {
-            for (let el = node.parentElement; el && el !== doc.body; el = el.parentElement) if (isBlock(el)) return el;
-            return doc.body;
+            for (let el = node.parentElement; el && el !== body; el = el.parentElement) if (isBlock(el)) return el;
+            return body;
         };
-        const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+        const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
             acceptNode: n => {
                 const p = n.parentElement;
                 if (!p || p.closest('script, style, rt, rp, [hidden], [aria-hidden="true"]')) return NodeFilter.FILTER_REJECT;
@@ -248,7 +252,7 @@
             if (styleCache.has(el)) return styleCache.get(el);
             let style = null;
             if (!el.closest('h1, h2, h3, h4, h5, h6, th, figcaption')) {
-                const cs = win.getComputedStyle(el);
+                const cs = win ? win.getComputedStyle(el) : { fontStyle: el.closest('i, em, cite') ? 'italic' : '', fontWeight: el.closest('b, strong') ? 700 : 400 };
                 if (cs.fontStyle === 'italic' || cs.fontStyle === 'oblique') style = 'italic';
                 else if (Number(cs.fontWeight) >= 600) style = 'bold';
             }
@@ -373,6 +377,23 @@
                 const contents = contentsFor(section.index);
                 const items = contents ? sectionItems(contents, maxLen) : [];
                 if (items.length) return items;
+            }
+            return null;
+        },
+        // The pieces the next section with text will have, without opening it: listening fetches the sound of its
+        // first lines while the last lines of this one play, so a new chapter starts without a wait.
+        async peekNext(maxLen) {
+            let index = (lastLoc?.start.index ?? -1) + 1;
+            for (let tries = 0; tries < 5; tries++, index++) {
+                const section = book.spine.get(index);
+                if (!section) return null;
+                try {
+                    await section.load(book.load.bind(book));
+                    const doc = section.document;
+                    if (!(doc?.body ?? doc?.querySelector('body'))) continue;
+                    const items = sectionItems({ document: doc, sectionIndex: section.index, cfiFromRange: () => null }, maxLen);
+                    if (items.length) return items;
+                } catch { return null; }
             }
             return null;
         },

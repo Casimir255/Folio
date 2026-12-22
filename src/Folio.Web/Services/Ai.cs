@@ -3,14 +3,13 @@ using Folio.Web.Data;
 using Folio.Web.Domain;
 using LLama;
 using LLama.Common;
-using LLama.Sampling;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
 namespace Folio.Web.Services;
 
 public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd,
-    string EmbedModelUrl = "", string EmbedModelPath = "")
+    string EmbedModelUrl = "", string EmbedModelPath = "", bool SpeakerPicks = false, int Parallel = 4)
 {
     public string ModelName => Path.GetFileNameWithoutExtension(ModelPath);
     public string EmbedModelName => Path.GetFileNameWithoutExtension(EmbedModelPath);
@@ -21,7 +20,7 @@ public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int Cont
 public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
 {
     public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd",
-        EmbedModelUrlKey = "Ai.EmbedModelUrl";
+        EmbedModelUrlKey = "Ai.EmbedModelUrl", SpeakerPicksKey = "Ai.SpeakerPicks";
 
     public async Task<AiConfig> GetAsync()
     {
@@ -31,7 +30,8 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
         var gpu = int.TryParse(await settings.GetAsync(GpuLayersKey), out var g) ? g : o.GpuLayers;
         var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
         var embed = await settings.GetAsync(EmbedModelUrlKey) ?? o.EmbedModelUrl;
-        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed));
+        var picks = await settings.GetAsync(SpeakerPicksKey) is { } p ? p == "true" : o.SpeakerPicks;
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed), picks, o.Parallel);
     }
 
     public string ModelPathFor(string url)
@@ -53,6 +53,46 @@ public interface ITextGenerator
     Task<string> CompleteAsync(string system, string prompt, int maxTokens, CancellationToken ct);
     /// <summary>Roughly how many tokens a text is, to keep prompts inside the model's window.</summary>
     int CountTokens(string text);
+    /// <summary>
+    /// Has the model pick one lettered answer for each question about the same text, without writing anything: for
+    /// each question, the chance of each of its answers.
+    /// </summary>
+    Task<double[][]> ChooseAsync(string system, string shared, IReadOnlyList<ChoiceQuestion> questions, CancellationToken ct);
+    /// <summary>
+    /// Everything asked about one text (<paramref name="shared"/>, which may be empty) in one go: the text is read
+    /// once, and the answers are worked out side by side, which is much quicker than one call for each. Lettered
+    /// answers aren't written out at all: the chance of each letter is read from what the model would say next.
+    /// </summary>
+    async Task<AiAnswer[]> AskAsync(string system, string shared, IReadOnlyList<AiAsk> asks, CancellationToken ct)
+    {
+        // Without an engine that can share the work, one after the other.
+        var answers = new AiAnswer[asks.Count];
+        var questions = Enumerable.Range(0, asks.Count).Where(i => asks[i].Options > 0).ToList();
+        if (questions.Count > 0)
+        {
+            var chances = await ChooseAsync(system, shared, [.. questions.Select(i => new ChoiceQuestion(asks[i].Prompt, asks[i].Options))], ct);
+            for (var k = 0; k < questions.Count; k++) answers[questions[k]] = new AiAnswer("", chances[k]);
+        }
+        for (var i = 0; i < asks.Count; i++)
+            if (asks[i].Options == 0)
+                answers[i] = new AiAnswer(await CompleteAsync(system, shared.Length > 0 ? shared + "\n\n" + asks[i].Prompt : asks[i].Prompt, asks[i].MaxTokens, ct), []);
+        return answers;
+    }
+    /// <summary>What the model has done since the server started, for seeing where the time goes.</summary>
+    AiStats Stats => new(0, 0, 0, 0, 0, 0);
+}
+
+/// <summary>
+/// How much the local model has read and written (in tokens: word pieces) and how long each took. Reading is
+/// several times quicker than writing on a CPU; <paramref name="Reused"/> counts text it didn't have to read again.
+/// </summary>
+public record AiStats(long Calls, long Read, long Reused, long Written, double ReadSeconds, double WriteSeconds)
+{
+    public static AiStats operator -(AiStats a, AiStats b) =>
+        new(a.Calls - b.Calls, a.Read - b.Read, a.Reused - b.Reused, a.Written - b.Written, a.ReadSeconds - b.ReadSeconds, a.WriteSeconds - b.WriteSeconds);
+    public static AiStats operator +(AiStats a, AiStats b) =>
+        new(a.Calls + b.Calls, a.Read + b.Read, a.Reused + b.Reused, a.Written + b.Written, a.ReadSeconds + b.ReadSeconds, a.WriteSeconds + b.WriteSeconds);
+    public double Seconds => ReadSeconds + WriteSeconds;
 }
 
 public class AiNotReadyException(string message) : Exception(message);
@@ -62,72 +102,52 @@ public class PromptTooLongException(string message) : Exception(message);
 
 /// <summary>
 /// Runs a GGUF model in-process with LLamaSharp: no separate server or app. The model is loaded the
-/// first time it's needed and kept in memory; one request runs at a time.
+/// first time it's needed and kept in memory; one caller is served at a time, and what that caller asks
+/// for is done together where it can be (see <see cref="LlamaEngine"/>).
 /// </summary>
 public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<LlamaTextGenerator> logger) : ITextGenerator, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private LLamaWeights? _weights;
-    private ModelParams? _params;
+    private LlamaEngine? _engine;
     private string? _loadedKey;
+    private AiStats _earlier = new(0, 0, 0, 0, 0, 0);   // from models loaded before this one
+    public AiStats Stats => _earlier + (_engine?.Stats ?? new(0, 0, 0, 0, 0, 0));
 
-    private async Task<(LLamaWeights, ModelParams)> LoadAsync(CancellationToken ct)
+    private async Task<LlamaEngine> LoadAsync(CancellationToken ct)
     {
         AiConfig config;
         using (var scope = scopes.CreateScope()) config = await scope.ServiceProvider.GetRequiredService<AiSettings>().GetAsync();
         if (!config.Enabled) throw new AiNotReadyException("AI features are turned off. An admin can turn them on in Server admin.");
         if (!File.Exists(config.ModelPath)) throw new AiNotReadyException("The AI model hasn't been downloaded yet. An admin can download it in Server admin.");
 
-        var key = $"{config.ModelPath}|{config.GpuLayers}|{config.ContextSize}|{config.Threads}";
-        if (_weights is not null && _loadedKey == key) return (_weights, _params!);
-        _weights?.Dispose();
-        _weights = null;
-        var p = new ModelParams(config.ModelPath)
-        {
-            ContextSize = (uint)Math.Max(1024, config.ContextSize),
-            GpuLayerCount = config.GpuLayers,
-        };
-        if (config.Threads > 0) p.Threads = config.Threads;
-        else p.Threads = Math.Max(1, Math.Min(8, Environment.ProcessorCount - 1));
+        var key = $"{config.ModelPath}|{config.GpuLayers}|{config.ContextSize}|{config.Threads}|{config.Parallel}";
+        if (_engine is not null && _loadedKey == key) return _engine;
+        Unload();
         logger.LogInformation("Loading AI model {Model}", config.ModelPath);
-        _weights = await LLamaWeights.LoadFromFileAsync(p, ct);
-        _params = p;
+        _weights = await LLamaWeights.LoadFromFileAsync(new ModelParams(config.ModelPath) { GpuLayerCount = config.GpuLayers }, ct);
+        var cores = Math.Min(16, Environment.ProcessorCount);
+        _engine = new LlamaEngine(_weights, config.ModelPath, Math.Max(1024, config.ContextSize), config.GpuLayers,
+            config.Threads > 0 ? config.Threads : Math.Max(1, cores - 1), config.Parallel);
         _loadedKey = key;
-        return (_weights, p);
+        // Unless an admin fixed the number of threads, a two-second trial picks it.
+        if (config.Threads <= 0 && config.GpuLayers == 0)
+            logger.LogInformation("The AI model runs on {Threads} threads", await _engine.TuneAsync([cores, cores - 1, cores / 2], ct));
+        return _engine;
     }
 
-    public async Task<string> CompleteAsync(string system, string prompt, int maxTokens, CancellationToken ct)
+    public async Task<AiAnswer[]> AskAsync(string system, string shared, IReadOnlyList<AiAsk> asks, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
-        try
-        {
-            var (weights, p) = await LoadAsync(ct);
-            var template = new LLamaTemplate(weights) { AddAssistant = true };
-            template.Add("system", system);
-            template.Add("user", prompt);
-            var text = Encoding.UTF8.GetString(template.Apply());
-            // Prompt and answer must fit in the model's window, or llama.cpp fails part-way ("NoKvSlot").
-            var window = (int)(p.ContextSize ?? 4096);
-            var promptTokens = weights.Tokenize(text, true, true, Encoding.UTF8).Length;
-            if (promptTokens + 32 >= window)
-                throw new PromptTooLongException($"The prompt is {promptTokens} tokens; the model's window is {window}.");
-            maxTokens = Math.Min(maxTokens, window - promptTokens - 8);
-
-            var executor = new StatelessExecutor(weights, p);
-            var inference = new InferenceParams
-            {
-                MaxTokens = maxTokens,
-                SamplingPipeline = new DefaultSamplingPipeline { Temperature = 0.3f, TopP = 0.9f, RepeatPenalty = 1.1f },
-                AntiPrompts = ["<|im_end|>", "<|eot_id|>", "<end_of_turn>", "</s>"],
-            };
-            var output = new StringBuilder();
-            await foreach (var piece in executor.InferAsync(text, inference, ct)) output.Append(piece);
-            var result = output.ToString();
-            foreach (var stop in inference.AntiPrompts) result = result.Replace(stop, "");
-            return result.Trim();
-        }
+        try { return await (await LoadAsync(ct)).AskAsync(system, shared, asks, ct); }
         finally { _gate.Release(); }
     }
+
+    public async Task<string> CompleteAsync(string system, string prompt, int maxTokens, CancellationToken ct) =>
+        (await AskAsync(system, "", [new AiAsk(prompt, maxTokens)], ct))[0].Text;
+
+    public async Task<double[][]> ChooseAsync(string system, string shared, IReadOnlyList<ChoiceQuestion> questions, CancellationToken ct) =>
+        [.. (await AskAsync(system, shared, [.. questions.Select(q => new AiAsk(q.Text, Options: q.Options))], ct)).Select(a => a.Chances)];
 
     public int CountTokens(string text)
     {
@@ -140,11 +160,21 @@ public sealed class LlamaTextGenerator(IServiceScopeFactory scopes, ILogger<Llam
     public async Task UnloadAsync()
     {
         await _gate.WaitAsync();
-        try { _weights?.Dispose(); _weights = null; _loadedKey = null; }
+        try { Unload(); }
         finally { _gate.Release(); }
     }
 
-    public void Dispose() => _weights?.Dispose();
+    private void Unload()
+    {
+        if (_engine is not null) _earlier += _engine.Stats;
+        _engine?.Dispose();
+        _engine = null;
+        _weights?.Dispose();
+        _weights = null;
+        _loadedKey = null;
+    }
+
+    public void Dispose() { _engine?.Dispose(); _weights?.Dispose(); }
 }
 
 /// <summary>Downloads the model file, with progress, resuming a partial download when the server allows it.</summary>

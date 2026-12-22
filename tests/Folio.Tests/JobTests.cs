@@ -12,6 +12,8 @@ public class JobTests
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal const string ModelUrl = "https://models.example/tiny-model.gguf";
+    /// <summary>Named like a model whose picks of who is speaking were scored, so the speaker job asks it.</summary>
+    internal const string ScoredModelUrl = "https://models.example/Qwen3.5-2B-Q4_K_M.gguf";
 
     internal static async Task<HttpClient> SignedIn(FolioFactory factory, string email)
     {
@@ -51,7 +53,7 @@ public class JobTests
     }
 
     internal static HttpResponseMessage ModelServer(HttpRequestMessage req) =>
-        req.RequestUri!.ToString() == ModelUrl
+        req.RequestUri!.ToString() is ModelUrl or ScoredModelUrl
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Encoding.ASCII.GetBytes("GGUF" + new string('x', 5000))) }
             : new HttpResponseMessage(HttpStatusCode.NotFound);
 

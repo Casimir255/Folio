@@ -74,6 +74,7 @@
         if (document.activeElement !== $('ai-url')) $('ai-url').value = s.modelUrl;
         if (document.activeElement !== $('ai-gpu')) $('ai-gpu').value = s.gpuLayers;
         $('ai-onadd').checked = s.summarizeOnAdd;
+        $('ai-picks').checked = s.speakerPicks;
         const d = s.download;
         let text;
         if (s.downloaded) text = `✓ ${s.modelName} is downloaded (${size(s.modelBytes)}).`;
@@ -82,7 +83,11 @@
         else text = `${s.modelName} isn't downloaded yet.`;
         text += s.enabled ? ' AI is on.' : ' AI is off.';
         if (s.summaries) text += ` ${s.summaries} chapter summaries saved across ${s.summarizedBooks} book${s.summarizedBooks === 1 ? '' : 's'}.`;
+        // Only models that were scored on it are asked who is speaking; any other leaves that to the clues in the text.
+        if (s.speakerPicks && !s.speakerModel) text += ' This model writes recaps and summaries, but it isn\u2019t asked who is speaking: that needs Qwen3.5 2B.';
         $('ai-state').textContent = text;
+        $('ai-suggest').hidden = !s.speakerPicks || s.speakerModel || s.modelUrl === s.suggestedModelUrl;
+        $('ai-suggest').dataset.url = s.suggestedModelUrl;
         $('ai-download').hidden = s.downloaded;
         $('ai-test').disabled = !s.downloaded || !s.enabled;
         $('ai-summarize-all').disabled = !s.downloaded || !s.enabled;
@@ -95,7 +100,9 @@
     }
     $('ai-enabled').addEventListener('change', () => saveAi({ enabled: $('ai-enabled').checked }));
     $('ai-onadd').addEventListener('change', () => saveAi({ summarizeOnAdd: $('ai-onadd').checked }));
+    $('ai-picks').addEventListener('change', () => saveAi({ speakerPicks: $('ai-picks').checked }));
     $('ai-form').addEventListener('submit', e => { e.preventDefault(); saveAi({ modelUrl: $('ai-url').value.trim(), gpuLayers: Number($('ai-gpu').value || 0) }); });
+    $('ai-suggest').addEventListener('click', () => saveAi({ modelUrl: $('ai-suggest').dataset.url }));
     $('ai-download').addEventListener('click', async () => { await post('/api/admin/ai/download'); loadAi(); loadJobs(); });
     $('ai-summarize-all').addEventListener('click', async () => { await post('/api/admin/jobs/summarize-all'); loadJobs(); });
     $('ai-reset-speakers').addEventListener('click', () => { $('ai-reset-speakers-confirm').hidden = false; });
