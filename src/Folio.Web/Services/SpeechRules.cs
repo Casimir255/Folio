@@ -105,7 +105,16 @@ public static partial class SpeechRules
     // "Libby Rhodes", "Nico de Varona": a first name and the surname people call them by.
     private static readonly Regex FullName = new(@"(?<!\p{L}[.!?]\s)\b(\p{Lu}\p{Ll}+)\s+(?:(?:de|da|di|du|del|della|van|von|der|le|la|al|el|bin|ibn|ben)\s+)?(\p{Lu}\p{Ll}{2,})\b(?!\s+\p{Lu})", RegexOptions.Compiled);
     // "Libby broke off, tightening one fist.": a one-name paragraph about what someone does.
-    private static readonly Regex Acts = new(@"^\s*(\p{Lu}\p{Ll}+)\s+(?:\p{Ll}+ly\s+)?\p{Ll}", RegexOptions.Compiled);
+    private static readonly Regex Acts = new(@"^\s*(\p{Lu}\p{Ll}*(?:-\p{Lu}?\p{Ll}+)*)\s+(?:\p{Ll}+ly\s+)?\p{Ll}", RegexOptions.Compiled);
+    private static readonly Regex Sentences = new(@"(?<=[.!?…][""”’)]*)\s+", RegexOptions.Compiled);
+    // First-person books: "“Not sure,” I said." is the narrator speaking.
+    private static readonly Regex FirstTagAfter = new($@"^[\s,;:—–-]*(?:I\s+(?:\p{{L}}+ly\s+)?({VerbRe})|({VerbRe})\s+I)\b", RegexOptions.Compiled);
+    private static readonly Regex FirstTagBefore = new($@"(?:^|[.!?]\s+)I\s+(?:\p{{L}}+ly\s+)?({VerbRe})(?:\s+\p{{L}}+){{0,4}}[\s,:—–-]*$", RegexOptions.Compiled);
+    // "“A jungle?” he asked me.": said to the narrator.
+    private static readonly Regex ToMe = new($@"^[\s,;:—–-]*(?:(?:he|she|they)\s+(?:\p{{L}}+ly\s+)?(?:{VerbRe})|\p{{Lu}}[\p{{L}}'’-]+\s+(?:{VerbRe}))\s+(?:me|to\s+me)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>The speaker id for the book's narrator in a first-person book ("I said"): read in the narrator's own voice.</summary>
+    public const string Narrator = "";
 
     /// <summary>
     /// What the rules learn from the whole book before placing lines: which surnames belong to whom
@@ -128,7 +137,12 @@ public static partial class SpeechRules
                 if (Titles.Contains(w.TrimEnd('.'))) continue;
                 // With the name finder's list, that decides; the capital-letter guesses are the fallback.
                 // A name it saw only once still has to pass the lowercase test below ("Magic" once, "magic" often: no).
-                if (Persons is not null) { if (!Persons.Contains(w)) return false; if (SurePersons.GetValueOrDefault(w)) continue; }
+                // A name it missed (it doesn't know "M-Bot") still counts if the book uses it like a name, mid-sentence, a few times.
+                if (Persons is not null)
+                {
+                    if (!Persons.Contains(w) && Mid.GetValueOrDefault(w) < 2) return false;
+                    if (SurePersons.GetValueOrDefault(w)) continue;
+                }
                 var lower = Lower.GetValueOrDefault(w.ToLowerInvariant());
                 if (lower > 0 && lower >= 2 * Math.Max(1, Mid.GetValueOrDefault(w))) return false;
             }
@@ -167,7 +181,7 @@ public static partial class SpeechRules
                     (pairs.TryGetValue(last, out var set) ? set : pairs[last] = []).Add(first);
                 }
                 foreach (Match m in Regex.Matches(para, @"\b(\p{Lu}\p{Ll}+)\b(?!\s+\p{Lu})")) alone[m.Groups[1].Value] = alone.GetValueOrDefault(m.Groups[1].Value) + 1;
-                foreach (Match m in Regex.Matches(para, @"(?<=[\p{Ll},;”’""]\s+)(\p{Lu}\p{Ll}+)\b"))
+                foreach (Match m in Regex.Matches(para, @"(?<=[\p{Ll},;”’""]\s+)(\p{Lu}\p{Ll}*(?:-\p{Lu}?\p{Ll}+)+|\p{Lu}\p{Ll}+)\b"))
                 {
                     var w = m.Groups[1].Value;
                     if (NotNames.Contains(w) || Titles.Contains(w) || CommonWords.Contains(w)) continue;
@@ -204,7 +218,7 @@ public static partial class SpeechRules
     }
 
     /// <summary>Bumped when the rules change, so cached results are worked out again.</summary>
-    public const int Version = 5;
+    public const int Version = 6;
 
     /// <summary>Every placed line in a book (quote key → [speaker, tone]) and the people who speak them, busiest first.</summary>
     public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct)
@@ -232,8 +246,9 @@ public static partial class SpeechRules
             foreach (var q in Resolve(paras, known, ctx))
             {
                 if (q.Speaker is null) continue;
-                known.Add(q.Speaker);
                 lines[Dialogue.Key(q.Text)] = [q.Speaker, q.Tone, q.Via];
+                if (q.Speaker == Narrator) continue;   // "I said": the narrator, not a character
+                known.Add(q.Speaker);
                 count[q.Speaker] = count.GetValueOrDefault(q.Speaker) + 1;
                 // "…,” she said, placed by a name nearby or the turns: a vote for she.
                 if (q.Pronoun is not null && q.Via is "pronoun" or "nearby" or "turns" or "spoken to") Vote(q.Speaker, q.Pronoun);
@@ -299,7 +314,13 @@ public static partial class SpeechRules
             if (spans.Count == 0)
             {
                 if (text.Length > 200) { runs.Add(paraLines.Count); actor = null; }   // long narration ends a conversation
-                else actor = Acts.Match(text) is { Success: true } a && Person(a.Groups[1].Value) is { } who && Likely(who) ? who : null;
+                else
+                {
+                    // The last person doing something in the paragraph: "I pulled on my boots. M-Bot hovered up to eye level."
+                    actor = null;
+                    foreach (var sentence in Sentences.Split(text))
+                        if (Acts.Match(sentence) is { Success: true } a && Person(a.Groups[1].Value) is { } who && Likely(who)) actor = who;
+                }
                 continue;
             }
             var lines = new List<Line>();
@@ -314,17 +335,24 @@ public static partial class SpeechRules
                 if (TagAfter.Match(after) is { Success: true } m1) { who = Person(m1.Groups[1].Value); verb = Regex.Match(after, VerbRe).Value; }
                 else if (TagAfterName.Match(after) is { Success: true } m2) { who = Person(m2.Groups[1].Value); verb = m2.Groups[2].Value; }
                 else if (TagBefore.Match(before) is { Success: true } m3) { who = Person(m3.Groups[1].Value); verb = m3.Groups[2].Value; }
-                if (who is null && PronounTag.Match(after) is { Success: true } m5)
+                var first = false;
+                if (who is null && (FirstTagAfter.Match(after) is { Success: true } f1 ? f1 : FirstTagBefore.Match(before)) is { Success: true } f)
+                {
+                    verb = f.Groups[1].Success ? f.Groups[1].Value : f.Groups[2].Value;
+                    first = true;
+                }
+                else if (who is null && PronounTag.Match(after) is { Success: true } m5)
                 {
                     verb = m5.Groups[1].Success ? m5.Groups[1].Value : m5.Groups[2].Value;
                     pronoun = Regex.Match(m5.Value, @"\b(he|she)\b", RegexOptions.IgnoreCase).Value.ToLowerInvariant();
                 }
                 else if (who is null && VerbAfter.Match(after) is { Success: true } m4) verb = m4.Groups[1].Value;   // the tone, at least
-                who = Canon(who);
-                if (who is not null) { speakers.Add(who); paraSpeaker ??= who; via = "tag"; }
+                who = first ? Narrator : Canon(who);
+                if (who is not null) { if (!first) speakers.Add(who); paraSpeaker ??= who; via = "tag"; }
                 var quote = text[s..e];
                 var line = new Line(new RuleQuote(p, s, e, quote, who, who is null ? "" : "tag", ToneOf(verb), pronoun)) { Pronoun = pronoun };
                 if (Vocative.Match(quote) is { Success: true } v && Person(v.Groups[1].Success ? v.Groups[1].Value : v.Groups[2].Value) is { } to && Likely(to)) line.To = to;
+                if (ToMe.IsMatch(after)) line.To = Narrator;
                 lines.Add(line);
             }
             // A pronoun tag with someone named earlier in this same paragraph: "Hermione looked up. “Hi,” she said."
@@ -333,7 +361,8 @@ public static partial class SpeechRules
             // "Martha sighed. “…”"
             if (paraSpeaker is null && Beat.Match(text[..spans[0].Start]) is { Success: true } beat && Person(beat.Groups[1].Value) is { } b && !b.StartsWith("Old ")) { paraSpeaker = b; via = "beat"; }
             // "“No, from—” / Libby broke off, counting to three. / “He's a project manager now.”"
-            if (paraSpeaker is null && actor is not null && lines.All(l => l.Pronoun is null)) { paraSpeaker = actor; via = "beat"; }
+            // Also "M-Bot hovered up to eye level. / “A jungle?” he asked." (he or she: the one just named).
+            if (paraSpeaker is null && actor is not null) { paraSpeaker = actor; via = "beat"; }
             if (paraSpeaker == lines.Select(l => l.To).FirstOrDefault(t => t is not null) && via != "tag") { paraSpeaker = null; via = ""; }   // you don't talk to yourself
             actor = null;
             paraLines.Add((p, lines, paraSpeaker, via));

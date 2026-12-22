@@ -224,6 +224,7 @@ window.FolioSpeechText = (() => {
         // "Only when sure" (the default): a line nobody is sure about stays with the narrator instead of a guess.
         const sure = FolioVoices.sureOnly();
         const rule = item.key != null ? cast._rules?.[item.key] : null;
+        if (rule?.[0] === '') return '';   // "I said" in a first-person book: the narrator's own line
         if (rule?.[0] && (!sure || rule[2] !== 'nearby')) return rule[0];
         if (item.speaker && item.via === 'tag') return item.speaker;
         if (item.speaker && !cast._rules && (!sure || item.via === 'beat')) return item.speaker;
