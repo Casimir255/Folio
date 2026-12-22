@@ -30,7 +30,7 @@ public class Library(ApplicationDbContext db)
             b.Progress.Where(p => p.UserId == userId).Select(p => p.Percent).FirstOrDefault(),
             b.Progress.Where(p => p.UserId == userId).Select(p => (DateTimeOffset?)p.UpdatedAt).FirstOrDefault(),
             b.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
-            b.Shelves.Where(s => s.Shelf!.OwnerId == userId).Select(s => s.ShelfId).ToList(),
+            b.Shelves.Where(s => s.Shelf!.OwnerId == userId && !s.Excluded).Select(s => s.ShelfId).ToList(),
             b.Shared, b.OwnerId == userId,
             b.OwnerId == userId ? null : db.Users.Where(u => u.Id == b.OwnerId).Select(u => u.UserName).FirstOrDefault()));
 

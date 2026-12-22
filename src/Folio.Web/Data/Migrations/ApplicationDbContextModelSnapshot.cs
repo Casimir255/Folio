@@ -366,6 +366,21 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("DismissedDuplicates");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.DismissedTag", b =>
+                {
+                    b.Property<Guid>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.HasKey("BookId", "Name");
+
+                    b.ToTable("DismissedTags");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.Invite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -545,6 +560,9 @@ namespace Folio.Web.Data.Migrations
                     b.Property<int>("Position")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("RulesJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Sort")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -571,6 +589,9 @@ namespace Folio.Web.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<long>("AddedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Excluded")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("Position")
@@ -854,6 +875,17 @@ namespace Folio.Web.Data.Migrations
                 });
 
             modelBuilder.Entity("Folio.Web.Domain.ChapterSummary", b =>
+                {
+                    b.HasOne("Folio.Web.Domain.Book", "Book")
+                        .WithMany()
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Book");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.DismissedTag", b =>
                 {
                     b.HasOne("Folio.Web.Domain.Book", "Book")
                         .WithMany()

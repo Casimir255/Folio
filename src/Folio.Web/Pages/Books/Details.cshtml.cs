@@ -11,6 +11,8 @@ public class DetailsModel(Library library, ShelfQueries shelves, ApplicationDbCo
 {
     public BookDto Book { get; private set; } = null!;
     public List<ShelfDto> AllShelves { get; private set; } = [];
+    /// <summary>The smart shelves this book is on.</summary>
+    public List<ShelfDto> SmartShelves { get; private set; } = [];
     public List<AnnotationDto> Annotations { get; private set; } = [];
     public List<string> AllTags { get; private set; } = [];
     public List<string> AllSeries { get; private set; } = [];
@@ -21,7 +23,9 @@ public class DetailsModel(Library library, ShelfQueries shelves, ApplicationDbCo
         var book = await library.GetAsync(userId, id);
         if (book is null) return NotFound();
         Book = book;
-        AllShelves = await shelves.ListAsync(userId);
+        var everyShelf = await shelves.ListAsync(userId);
+        AllShelves = everyShelf.Where(s => s.Rules is null).ToList();
+        SmartShelves = everyShelf.Where(s => s.Rules is not null && s.BookIds.Contains(id)).ToList();
         Annotations = (await db.Annotations.Where(a => a.BookId == id && a.UserId == userId)
                 .Select(a => new AnnotationDto(a.Id, a.BookId, a.Kind, a.Location, a.Quote, a.Note, a.Color, a.Chapter, a.Percent, a.CreatedAt, a.UpdatedAt))
                 .ToListAsync())

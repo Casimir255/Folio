@@ -2,9 +2,9 @@ using Folio.Web.Services;
 
 namespace Folio.Web.Pages.Shared;
 
-/// <summary>What the _Bookcase partial draws: books standing on wooden shelves.</summary>
+/// <summary>What the _Bookcase partial draws: books standing on wooden shelves. Plate: words for a brass plate on the top board.</summary>
 public record BookcaseModel(IReadOnlyList<BookDto> Books, string Wood = "oak", Guid? ShelfId = null, bool Reorderable = false,
-    bool Covers = false, string EmptyText = "This shelf is empty.", string Decor = "auto")
+    bool Covers = false, string EmptyText = "This shelf is empty.", string Decor = "auto", string? Plate = null)
 {
     /// <summary>Decorations a shelf can have. "auto" follows the season.</summary>
     public static readonly string[] Decors = ["auto", "none", "lights", "snow", "flowers", "plants", "autumn", "candles"];

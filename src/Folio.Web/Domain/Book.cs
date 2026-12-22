@@ -50,6 +50,14 @@ public class Book
 
 public enum BookFormat { Epub, Pdf, Cbz }
 
+/// <summary>A suggested tag the owner said no to, so it isn't suggested for that book again.</summary>
+public class DismissedTag
+{
+    public Guid BookId { get; set; }
+    public Book? Book { get; set; }
+    public required string Name { get; set; }
+}
+
 public class BookTag
 {
     public Guid BookId { get; set; }

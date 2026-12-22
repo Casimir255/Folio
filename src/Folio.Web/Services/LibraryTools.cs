@@ -13,7 +13,7 @@ public record BulkResult(int Changed, int Skipped, string? Message = null);
 public record DuplicateGroup(string Key, string Reason, List<BookDto> Books);
 
 /// <summary>Bulk edits, duplicate finding and merging.</summary>
-public partial class LibraryTools(ApplicationDbContext db, Library library, BookStorage storage, SearchIndex search)
+public partial class LibraryTools(ApplicationDbContext db, Library library, ShelfQueries shelves, BookStorage storage, SearchIndex search)
 {
     public async Task<BulkResult> BulkAsync(string userId, BulkAction body)
     {
@@ -28,15 +28,8 @@ public partial class LibraryTools(ApplicationDbContext db, Library library, Book
             case "addToShelf":
             case "removeFromShelf":
             {
-                var shelf = await db.Shelves.Include(s => s.Books).FirstOrDefaultAsync(s => s.Id == body.ShelfId && s.OwnerId == userId);
-                if (shelf is null) return new(0, ids.Count, "Shelf not found.");
-                var position = shelf.Books.Count == 0 ? 0 : shelf.Books.Max(x => x.Position) + 1;
-                foreach (var b in books)
-                {
-                    var link = shelf.Books.FirstOrDefault(x => x.BookId == b.Id);
-                    if (body.Action == "addToShelf" && link is null) { shelf.Books.Add(new ShelfBook { ShelfId = shelf.Id, BookId = b.Id, Position = position++ }); changed++; }
-                    if (body.Action == "removeFromShelf" && link is not null) { shelf.Books.Remove(link); changed++; }
-                }
+                if (body.ShelfId is not { } shelfId || !await db.Shelves.AnyAsync(s => s.Id == shelfId && s.OwnerId == userId)) return new(0, ids.Count, "Shelf not found.");
+                changed = await shelves.PlaceAsync(userId, shelfId, books.Select(b => b.Id).ToList(), body.Action == "addToShelf") ?? 0;
                 break;
             }
             case "addTag":
@@ -183,7 +176,7 @@ public partial class LibraryTools(ApplicationDbContext db, Library library, Book
         {
             if (!links.Any(l => l.BookId == keepId && l.ShelfId == link.ShelfId))
             {
-                var moved = new ShelfBook { ShelfId = link.ShelfId, BookId = keepId, Position = link.Position, AddedAt = link.AddedAt };
+                var moved = new ShelfBook { ShelfId = link.ShelfId, BookId = keepId, Position = link.Position, Excluded = link.Excluded, AddedAt = link.AddedAt };
                 db.ShelfBooks.Add(moved);
                 links.Add(moved);
             }

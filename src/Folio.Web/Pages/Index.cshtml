@@ -42,6 +42,7 @@
             <ul class="dropdown-menu dropdown-menu-end">
                 <li><button class="dropdown-item" id="select-mode" @(Model.ShelfView ? "disabled" : "")>Select books to edit together</button></li>
                 <li><button class="dropdown-item" id="shuffle-library">Shelf shuffle: pick an unread book</button></li>
+                <li><a class="dropdown-item" href="/tags">Tag suggestions</a></li>
                 <li><a class="dropdown-item" href="/duplicates">Find duplicates</a></li>
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="/api/export.zip">Export my whole library</a></li>

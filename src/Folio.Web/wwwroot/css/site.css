@@ -621,3 +621,52 @@ a.shelf-name:hover { color: var(--accent); }
 .more-like-cover span { padding: .4rem; font-size: .72rem; }
 .more-like-title { display: block; margin-top: .3rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .more-like-author { display: block; color: var(--muted, #6b6b6b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- smart shelves ---------- */
+.shelf-plate { /* a brass plate on the top board, engraved with the shelf's rules */
+    position: absolute; top: -5px; left: 50%; transform: translateX(-50%); z-index: 2; max-width: min(78%, 640px);
+    padding: 3px 22px; border-radius: 3px; border: 1px solid #7a5a1e;
+    background:
+        radial-gradient(circle at 9px 50%, #6b4e18 1.6px, transparent 2.2px), radial-gradient(circle at calc(100% - 9px) 50%, #6b4e18 1.6px, transparent 2.2px),
+        linear-gradient(180deg, #f3dc9b, #d3ab55 45%, #b98d3a 60%, #dcbb6c);
+    color: #3b2a0c; font: 600 .74rem/1.35 Georgia, serif; letter-spacing: .02em; text-shadow: 0 1px 0 rgba(255,244,210,.65);
+    box-shadow: 0 2px 4px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.5);
+}
+.shelf-plate span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library-actions { flex-wrap: wrap; }
+.shelf-note { font-size: .85rem; color: var(--muted); margin: -1.6rem 0 2rem; }
+.kept-off { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+
+.shelf-rules { border: 1px solid #e2ddd2; border-radius: 8px; padding: .75rem .9rem; margin: .25rem 0 1rem; background: #fbfaf6; min-width: 0; }
+.rule-match { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .5rem; }
+.rule-match select { width: auto; }
+.rule-starters { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .6rem; }
+.rule-starters[hidden] { display: none; }
+.rule-row { display: flex; gap: .4rem; align-items: center; margin-bottom: .4rem; }
+.rule-field { flex: 0 0 9rem; }
+.rule-rest { flex: 1; display: flex; gap: .4rem; align-items: center; min-width: 0; }
+.rule-op { flex: 0 0 9.5rem; }
+.rule-value { flex: 1; min-width: 4rem; }
+.rule-rest > .text-muted { white-space: nowrap; }
+.rule-preview { margin-top: .7rem; display: grid; gap: .35rem; min-height: 1.3rem; }
+.mini-shelf { display: flex; align-items: flex-end; height: 92px; padding: 6px 8px 0; overflow: hidden; border-radius: 4px; background: linear-gradient(180deg, var(--back2), var(--back)); border-bottom: 9px solid var(--wood); box-shadow: inset 0 -1px 0 var(--wood-hi); }
+.mini-spine { flex: none; width: var(--w); height: var(--h); margin-right: 1px; padding: 5px 0; border-radius: 2px 2px 0 0; overflow: hidden; writing-mode: vertical-rl; text-align: center; font: .56rem/1.1 Georgia, serif; line-height: var(--w); white-space: nowrap; color: #f6efe2; background: linear-gradient(90deg, rgba(0,0,0,.35), rgba(255,255,255,.14) 35%, rgba(0,0,0,.3)), var(--c); }
+@media (max-width: 600px) {
+    .rule-row { flex-wrap: wrap; padding-bottom: .4rem; border-bottom: 1px solid #ece7dc; }
+    .rule-field { flex: 1 1 60%; }
+    .rule-rest { flex: 1 1 100%; order: 3; }
+    .rule-op { flex: 0 1 8rem; }
+}
+
+/* ---------- tag suggestions ---------- */
+.tag-ideas { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .6rem; }
+.tag-ideas[hidden] { display: none; }
+.tag-idea { display: inline-flex; align-items: center; border: 1px dashed #cfc8ba; border-radius: 14px; font-size: .85rem; overflow: hidden; }
+.tag-idea button { border: 0; background: none; padding: .1rem .35rem .1rem .7rem; color: var(--ink); }
+.tag-idea button + button { padding: .1rem .6rem .1rem .3rem; color: var(--muted); }
+.tag-idea button:hover { color: var(--accent); }
+.idea-group { background: var(--card); border-radius: 10px; padding: 1rem 1.1rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.idea-books { display: flex; flex-wrap: wrap; gap: .8rem; margin: .7rem 0; }
+.idea-book { position: relative; width: 96px; font-size: .78rem; cursor: pointer; }
+.idea-book input { position: absolute; top: 6px; left: 6px; z-index: 1; width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+.idea-book:has(input:not(:checked)) .more-like-cover { opacity: .35; filter: grayscale(.8); }

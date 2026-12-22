@@ -1,0 +1,55 @@
+@page
+@model TagsModel
+@{
+    ViewData["Title"] = "Tag suggestions";
+    ViewData["Nav"] = "library";
+}
+<nav class="crumbs"><a href="/">Library</a> /</nav>
+<div class="library-toolbar">
+    <div>
+        <h1 class="h3 m-0">Tag suggestions <span class="count" id="idea-count">@Model.Tags.Count</span></h1>
+        <p class="text-muted small m-0">Untick the books a tag doesn't suit, then add it to the rest. Folio won't suggest it again for the ones you untick. Nothing is tagged until you say so.</p>
+    </div>
+</div>
+
+@if (Model.Waiting > 0)
+{
+    <p class="notice">Folio is still reading @Model.Waiting @(Model.Waiting == 1 ? "book" : "books") to learn what @(Model.Waiting == 1 ? "it's" : "they're") about. More suggestions will show up here.</p>
+}
+@if (!Model.Ready)
+{
+    <div class="empty"><div class="empty-mark">❦</div><h2 class="h5">Suggestions need the local AI</h2><p class="text-muted">An admin can turn AI on in Server admin. It runs on this server, and your books stay here.</p></div>
+}
+else if (Model.Tags.Count == 0 && Model.Waiting == 0)
+{
+    <div class="empty"><div class="empty-mark">✓</div><h2 class="h5">Nothing to suggest</h2><p class="text-muted">Folio learns from the tags you use: give a tag to three or more books, and it looks for others like them.</p></div>
+}
+
+@foreach (var (name, yours, books) in Model.Tags)
+{
+    <section class="idea-group" data-tag="@name">
+        <div class="d-flex align-items-baseline gap-2">
+            <h2 class="h5 m-0">@name</h2>
+            <span class="small text-muted">@(yours ? "like the books you already gave this tag" : "a genre Folio thinks fits")</span>
+        </div>
+        <div class="idea-books">
+            @foreach (var b in books)
+            {
+                <label class="idea-book" title="@b.Title@(b.Authors is null ? "" : " by " + b.Authors)">
+                    <input type="checkbox" value="@b.Id" checked aria-label="@b.Title" />
+                    <span class="more-like-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover" alt="" /> } else { <span>@b.Title</span> }</span>
+                    <span class="more-like-title">@b.Title</span>
+                    <span class="more-like-author">@b.Authors</span>
+                </label>
+            }
+        </div>
+        <div class="d-flex gap-2">
+            <button class="btn btn-primary btn-sm" data-accept>Tag @books.Count @(books.Count == 1 ? "book" : "books")</button>
+            <button class="btn btn-light btn-sm" data-refuse>None of these</button>
+        </div>
+    </section>
+}
+
+@section Scripts {
+    <script src="~/js/tags.js" asp-append-version="true"></script>
+}
