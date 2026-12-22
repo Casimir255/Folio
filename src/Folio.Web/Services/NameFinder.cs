@@ -143,20 +143,22 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
             // Pack paragraphs into windows of up to MaxTokens word pieces; a word's label is its first piece's.
             var sentences = Candidates(paragraphs).ToList();
             // Sentences packed into windows of up to MaxTokens word pieces; a word's label is its first piece's.
-            var batches = new List<(List<long> Ids, List<(string Word, int First, int Times)> Words)>();
-            var words = new List<(string Word, int First, int Times)>();
+            var batches = new List<(List<long> Ids, List<(string Word, int First, int Times, bool Glued)> Words)>();
+            var words = new List<(string Word, int First, int Times, bool Glued)>();
             var ids = new List<long>();
             foreach (var (sentence, times) in sentences)
             {
+                var lastEnd = -1;
                 foreach (Match m in Words().Matches(sentence))
                 {
                     var pieces = Pieces(m.Value);
                     if (ids.Count + pieces.Count > MaxTokens - 2) { batches.Add((ids, words)); ids = []; words = []; }
-                    words.Add((m.Value, ids.Count + 1, times));
+                    words.Add((m.Value, ids.Count + 1, times, m.Index == lastEnd));
+                    lastEnd = m.Index + m.Length;
                     ids.AddRange(pieces.Select(x => (long)x));
                 }
                 // A sentence break ends any name in progress.
-                words.Add(("\n", -1, 0));
+                words.Add(("\n", -1, 0, false));
             }
             if (words.Count > 0) batches.Add((ids, words));
 
@@ -177,7 +179,7 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
 
     private static int Parallelism => Math.Max(1, Environment.ProcessorCount / 2);
 
-    private List<(string Name, int Times)> Run(List<long> pieceIds, List<(string Word, int First, int Times)> words)
+    private List<(string Name, int Times)> Run(List<long> pieceIds, List<(string Word, int First, int Times, bool Glued)> words)
     {
         var n = pieceIds.Count + 2;
         var input = new long[n];
@@ -196,22 +198,27 @@ public sealed partial class OnnxNameFinder(IOptions<FolioOptions> options, IHttp
         var logits = results.First().AsTensor<float>();
         var classes = logits.Dimensions[2];
 
-        var current = new List<string>();
+        var current = new System.Text.StringBuilder();
         var spans = new List<(string, int)>();
         var times = 1;
-        void End() { if (current.Count > 0) spans.Add((string.Join(' ', current), times)); current.Clear(); }
-        foreach (var (word, first, t) in words)
+        void End() { if (current.Length > 0) spans.Add((current.ToString().TrimEnd('-', '’', '\''), times)); current.Clear(); }
+        for (var i = 0; i < words.Count; i++)
         {
+            var (word, first, t, glued) = words[i];
             if (first < 0) { End(); continue; }
             var best = 0;
             for (var c = 1; c < classes; c++) if (logits[0, first, c] > logits[0, first, best]) best = c;
             var label = labels[best];
+            // "M-Bot", "O’Brien": the pieces of one name written together, whatever the model said about the hyphen.
+            var joins = glued && current.Length > 0 && (label.EndsWith("PER") || current[^1] is '-' or '’' or '\'' || (!char.IsLetter(word[0]) && i + 1 < words.Count && words[i + 1].Glued));
+            if (joins) { current.Append(word); times = t; continue; }
             if (label.EndsWith("PER") && char.IsLetter(word[0]))
             {
                 times = t;
-                // "B-PER" starts a new name unless it's a continuation the model split oddly.
-                if (label.StartsWith("B-") && current.Count > 0) End();
-                current.Add(word);
+                // "B-PER" starts a new name.
+                if (label.StartsWith("B-") && current.Length > 0) End();
+                if (current.Length > 0) current.Append(' ');
+                current.Append(word);
             }
             else End();
         }

@@ -301,6 +301,31 @@ public class ListenAiTests
         Assert.Equal(2, OnnxNameFinder.Candidates(["Nico ran.", "Nico ran."])["Nico ran."]);
     }
 
+    // From another real book, told in the first person: "I" is the narrator, M-Bot the one asking.
+    internal static readonly string[] Jungle =
+    [
+        "I pulled on a flight jacket and a pair of combat boots. M-Bot hovered up to eye level in his drone, his grabber arms twitching.",
+        "“A jungle?” he asked me. To him, the time I’d spent communing with the delver would have passed in an instant. “Um, Spensa, why are we in a jungle?”",
+        "“Not sure,” I said, looking up at the canopy.",
+        "“That’s not reassuring,” M-Bot said.",
+        "“It wasn’t meant to be.”",
+        "“Fine,” M-Bot said. “Then I’ll scout ahead.”",
+    ];
+
+    [Fact]
+    public void First_person_books_and_hyphenated_names()
+    {
+        var q = SpeechRules.Resolve([.. Jungle]);
+        // "I said" is the narrator (""), and every line is placed for sure: none left to guess.
+        Assert.Equal(["M-Bot", "M-Bot", "", "M-Bot", "", "M-Bot", "M-Bot"], q.Select(x => x.Speaker));
+        Assert.Equal(["beat", "beat", "tag", "tag", "turns", "tag", "tag"], q.Select(x => x.Via));
+        // With the name finder's list too, even though it doesn't know "M-Bot": the book uses it like a name.
+        var withNames = SpeechRules.Resolve([.. Jungle], null, SpeechRules.Context.Learn(Jungle, new Dictionary<string, int> { ["Spensa"] = 1 }));   // the real model misses "M-Bot"
+        Assert.Equal(["M-Bot", "M-Bot", "", "M-Bot", "", "M-Bot", "M-Bot"], withNames.Select(x => x.Speaker));
+        // The narrator isn't a character in the list.
+        Assert.Equal(["M-Bot"], SpeechRules.ResolveBook([[.. Jungle]]).People.Select(p => p.Name));
+    }
+
     [Fact]
     public void Surnames_shared_by_a_family_stay_unlinked()
     {
