@@ -20,7 +20,7 @@ public static class SpeechAsk
     /// weight would do harm (Qwen2.5 1.5B is right on fewer than half of these lines; Phi-4 mini is sure and often wrong).
     /// </summary>
     public static bool CanAsk(string modelName) => Measured.Any(m => modelName.Contains(m, StringComparison.OrdinalIgnoreCase));
-    private static readonly string[] Measured = ["qwen3.5-2b", "qwen3.5-4b"];
+    private static readonly string[] Measured = ["qwen3.5-2b"];
 
     public const int MaxNames = 5;         // names offered for a line
     private const int Before = 5, After = 2;   // paragraphs shown around the lines asked about

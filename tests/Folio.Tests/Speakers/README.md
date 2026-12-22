@@ -67,7 +67,7 @@ What that gave in December 2026, on a 4-core CPU with no GPU, all models as Q4_K
 | Qwen2.5 1.5B Instruct | Apache 2.0 | 1.0 GB | 1.3 GB | 2 s | under half | none worth having |
 | Qwen3.5 0.8B | Apache 2.0 | 0.5 GB | 0.8 GB | 2.1 s | 35 to 59% | about 1 in 15 |
 | **Qwen3.5 2B** | Apache 2.0 | 1.3 GB | 1.6 GB | 4.4 s | 44 to 67% | about 1 in 6, 95% of them right |
-| Qwen3.5 4B | Apache 2.0 | 2.7 GB | 3.1 GB | 8.9 s | 56 to 62% | about 1 in 5, 95% right |
+| Qwen3.5 4B | Apache 2.0 | 2.7 GB | 3.1 GB | 8.9 s | 56 to 62% | about 1 in 5 on a first 204 lines; not switched on until its own weight is fitted |
 | Phi-4 mini | MIT | 2.5 GB | 3.1 GB | 7.1 s | 53 to 57% | more, but only 72 to 84% right: too sure of itself |
 | Gemma 4 E2B | Apache 2.0 | 3.1 GB | | | | LLamaSharp 1.1.2 has no chat template for it |
 

@@ -83,7 +83,7 @@
         text += s.enabled ? ' AI is on.' : ' AI is off.';
         if (s.summaries) text += ` ${s.summaries} chapter summaries saved across ${s.summarizedBooks} book${s.summarizedBooks === 1 ? '' : 's'}.`;
         // Only models that were scored on it are asked who is speaking; any other leaves that to the clues in the text.
-        if (!s.speakerPicks) text += ' This model writes recaps and summaries, but it isn\u2019t asked who is speaking: that needs Qwen3.5 2B or 4B.';
+        if (!s.speakerPicks) text += ' This model writes recaps and summaries, but it isn\u2019t asked who is speaking: that needs Qwen3.5 2B.';
         $('ai-state').textContent = text;
         $('ai-suggest').hidden = s.speakerPicks || s.modelUrl === s.suggestedModelUrl;
         $('ai-suggest').dataset.url = s.suggestedModelUrl;
