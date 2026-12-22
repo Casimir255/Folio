@@ -684,10 +684,11 @@ window.FolioVoices = (() => {
             else if (running) note = job.status === 'queued' ? 'Waiting its turn on the server…' : `${job.message ?? 'Working…'} ${Math.round((job.progress ?? 0) * 100)}%`;
             else if (job?.status === 'failed') note = `It stopped: ${job.error ?? 'something went wrong'}.`;
             else if (res?.complete) note = `Done: ${n} line${n === 1 ? '' : 's'} labelled in ${res.chapters} chapter${res.chapters === 1 ? '' : 's'}${res.characters?.length ? `, ${res.characters.length} character voices described` : ''}.`;
-            else note = 'Let the server read the book to work out who says the lines the rules miss, how each line is said, and what the main characters sound like. It runs in the background (a novel can take an hour or more); you can keep reading.';
+            else if (st.ai.speakerPicks) note = 'Let the server read the book to work out who says the lines the rules miss, how each line is said, and what the main characters sound like. It runs in the background (a novel can take an hour or more); you can keep reading.';
+            else note = 'Let the server read the book to work out what the main characters sound like and which names need a respelling. It runs in the background; you can keep reading.';
             box.append(el('p', 'cast-note', note));
             if (st.ai.ready && !running) {
-                const b = el('button', 'cast-btn', res?.complete ? 'Run again on new chapters' : 'Find speakers and moods');
+                const b = el('button', 'cast-btn', res?.complete ? 'Run again on new chapters' : st.ai.speakerPicks ? 'Find speakers and moods' : 'Find character voices');
                 b.type = 'button'; b.id = 'cast-ai-run';
                 b.addEventListener('click', async () => {
                     b.disabled = true;

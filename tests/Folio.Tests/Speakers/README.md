@@ -66,16 +66,48 @@ What that gave in December 2026, on a 4-core CPU with no GPU, all models as Q4_K
 |---|---|--:|--:|--:|--:|---|
 | Qwen2.5 1.5B Instruct | Apache 2.0 | 1.0 GB | 1.3 GB | 2 s | under half | none worth having |
 | Qwen3.5 0.8B | Apache 2.0 | 0.5 GB | 0.8 GB | 2.1 s | 35 to 59% | about 1 in 15 |
-| **Qwen3.5 2B** | Apache 2.0 | 1.3 GB | 1.6 GB | 4.4 s | 44 to 67% | about 1 in 6, 95% of them right |
+| **Qwen3.5 2B** | Apache 2.0 | 1.3 GB | 1.6 GB | 4.4 s | 40 to 67% | about 1 in 7; 95% of them right on a first sample, 68% on a second (see below) |
 | Qwen3.5 4B | Apache 2.0 | 2.7 GB | 3.1 GB | 8.9 s | 56 to 62% | about 1 in 5 on a first 204 lines; not switched on until its own weight is fitted |
 | Phi-4 mini | MIT | 2.5 GB | 3.1 GB | 7.1 s | 53 to 57% | more, but only 72 to 84% right: too sure of itself |
 | Gemma 4 E2B | Apache 2.0 | 3.1 GB | | | | LLamaSharp 1.1.2 has no chat template for it |
 
 "Right on its own" is the model's first pick with no other clue, on the classics and on the present-day scenes.
-The last column is with the clues weighed in. Qwen3.5 2B's weight was fitted on 595 unsure lines; over a whole
-novel it takes the share of lines with a character's voice from about 50% to about 59%, still about 96% right.
-`SpeechAsk.CanAsk` lists the models that were scored: any other model is not asked, because the weight was
-fitted to these and a weaker or cockier model at that weight would put wrong voices on lines.
+The last column is with the clues weighed in. `SpeechAsk.CanAsk` lists the models that were scored: any other
+model is not asked, because the weight was fitted to these and a weaker or cockier model at that weight would put
+wrong voices on lines.
+
+### Why it is off unless an admin turns it on
+
+Qwen3.5 2B's weight was fitted on a first sample of 595 unsure lines (508 from the classics, 87 from the
+present-day scenes). On that sample its picks gave 85 of the classics' lines a voice and 81 were right (95%). A
+second sample, 560 different lines from the same novels, was asked with the same weight: 71 lines gained a
+voice and only 48 were right (68%). Asking the first sample again gave the first result again, so the samples
+differ, not the runs.
+
+| Sample | Unsure lines asked | Given a voice | Right |
+|---|--:|--:|--:|
+| Classics, first (`FOLIO_AI_LINES=600`) | 508 | 85 | 81 (95%) |
+| Classics, second (`FOLIO_AI_LINES=500`) | 560 | 71 | 48 (68%) |
+| Classics, both | 1,068 | 156 | 129 (83%) |
+| Present-day scenes (the same 87 lines both times) | 87 | 9 | 9 |
+
+The mistakes come in clusters. In one two-person exchange of *Howards End* the model heard the same sister in
+six lines out of eight; the turns then put the two of them the wrong way round for the whole exchange, at 95 to
+99% "sure". Four more were the right person under another name ("Lizzy" for Elizabeth, "James" for Jim), which
+in the app is still a different voice. The first sample had the opposite luck: 29 of its 85 lines came from one
+long exchange the model read correctly.
+
+No stricter rule fixed it without giving the gain away. A higher bar does not help (the wrong lines are the
+surest ones). Asking that the model's own pick agree, that the clues' own favourite agree, or both, leaves the
+second sample at 70 to 79%. Only "the model's picks agree with the final answer for at least two thirds of the
+lines asked about in that stretch of talk, and for this line with at least 0.7" kept the wrong voices out (37
+lines over both samples, 36 right), and that is 3 or 4 lines in 100 asked: not worth the questions.
+
+So the picks are a setting (`Folio:Ai:SpeakerPicks`, or the tick box on the AI settings page), off to begin
+with. With it off the clues in the text decide alone: about half of all lines get a character's voice and 96%
+of those are right. With it on, roughly 9 more lines in 100 get a voice and, going by the classics, about one
+in six of those is the wrong one. The present-day scenes did better, but they are few and were written for
+these tests.
 
 Things that were tried and made it worse: a "someone else" answer (the small models choose it three times out of
 four), listing the names once for the whole scene rather than under each question (67% right fell to 42%), and a

@@ -21,7 +21,8 @@ public record PronunciationTip(string Word, string Say);
 /// </summary>
 /// <param name="V">The <see cref="SpeechRules.Version"/> the questions were made with: other versions are asked again.</param>
 /// <param name="Done">False when the job was interrupted part-way through the chapter.</param>
-public record ChapterPicks(int V, Dictionary<int, Dictionary<string, double>> Lines, Dictionary<int, string> Tones, bool Done);
+/// <param name="Asked">False when the model wasn't asked who is speaking (the setting was off, or the model isn't one that was scored).</param>
+public record ChapterPicks(int V, Dictionary<int, Dictionary<string, double>> Lines, Dictionary<int, string> Tones, bool Done, bool Asked = true);
 
 /// <summary>
 /// Quotes in plain text, split the same way as the reader's speakers.js does, with the same stable key,
@@ -92,7 +93,10 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
     public async Task AnalyzeAsync(Book book, JobContext? context, CancellationToken ct)
     {
         if (book.Format != BookFormat.Epub) throw new InvalidOperationException("Speaker detection works with EPUB books.");
-        var model = (await settings.GetAsync()).ModelName;
+        var config = await settings.GetAsync();
+        var model = config.ModelName;
+        // Only when an admin has turned it on, and only a model whose picks were scored, is asked who is speaking.
+        var ask = config.SpeakerPicks && SpeechAsk.CanAsk(model);
         // What another model made of this book goes; the name finder's list and the glossary are not this job's to clear.
         await db.BookInsights.Where(i => i.BookId == book.Id && i.Model != model && Mine.Contains(i.Kind)).ExecuteDeleteAsync(ct);
 
@@ -100,11 +104,12 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book.Id, book.Format)).WithCancellation(ct)) chapters.Add(c);
         // A chapter is done when the model's answers for it were made with today's rules and it got to the end.
         var picked = new Dictionary<string, ChapterPicks>();
-        foreach (var row in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == PicksKind).ToListAsync(ct))
+        // (Read without tracking: a chapter that is gone over again gets new rows under the same keys.)
+        foreach (var row in await db.BookInsights.AsNoTracking().Where(i => i.BookId == book.Id && i.Kind == PicksKind).ToListAsync(ct))
             if (JsonSerializer.Deserialize<ChapterPicks>(row.Json, Json) is { V: SpeechRules.Version } p) picked[row.Key] = p;
         var names = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var row in await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).ToListAsync(ct))
-            if (picked.GetValueOrDefault(row.Key) is { Done: true }) Count(names, JsonSerializer.Deserialize<Dictionary<string, SpokenLine>>(row.Json, Json)!);
+        foreach (var row in await db.BookInsights.AsNoTracking().Where(i => i.BookId == book.Id && i.Kind == SpeakersKind).ToListAsync(ct))
+            if (picked.GetValueOrDefault(row.Key) is { Done: true } done && (done.Asked || !ask)) Count(names, JsonSerializer.Deserialize<Dictionary<string, SpokenLine>>(row.Json, Json)!);
 
         var (people, _) = await FindNamesJob.LoadAsync(db, book.Id, ct);
         // The same view of the book as the reader gets, so only lines that are unsure there are asked about.
@@ -114,13 +119,14 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         {
             var (href, title, paras) = chapters[c];
             var key = Truncate(href, 300);
-            if (picked.GetValueOrDefault(key) is { Done: true }) continue;
+            // Finished, unless the model may be asked now and wasn't then.
+            if (picked.GetValueOrDefault(key) is { Done: true } done && (done.Asked || !ask)) continue;
             if (context is not null)
             {
                 if (await context.UrgentWaitingAsync()) throw JobContext.Yield();
                 await context.ReportAsync((double)c / steps, $"Finding speakers in “{title}” ({c + 1} of {chapters.Count})");
             }
-            var (lines, picks) = await LabelChapterAsync(paras, speakers, ct, rules, picked.GetValueOrDefault(key), context is null ? null : context.UrgentWaitingAsync, SpeechAsk.CanAsk(model));
+            var (lines, picks) = await LabelChapterAsync(paras, speakers, ct, rules, picked.GetValueOrDefault(key), context is null ? null : context.UrgentWaitingAsync, ask);
             await db.BookInsights.Where(i => i.BookId == book.Id && i.Key == key && (i.Kind == SpeakersKind || i.Kind == PicksKind)).ExecuteDeleteAsync(ct);
             db.BookInsights.Add(new BookInsight { BookId = book.Id, Kind = SpeakersKind, Key = key, Json = JsonSerializer.Serialize(lines, Json), Model = model });
             db.BookInsights.Add(new BookInsight { BookId = book.Id, Kind = PicksKind, Key = key, Json = JsonSerializer.Serialize(picks, Json), Model = model });
@@ -165,10 +171,14 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
 
     private static string Truncate(string s, int max) => s.Length <= max ? s : s[..max];
 
-    /// <summary>What the model was told about each chapter's unsure lines, by chapter address, and a stamp that changes when they do.</summary>
-    public static async Task<(Dictionary<string, Dictionary<int, Dictionary<string, double>>> Picks, string Stamp)> LoadPicksAsync(ApplicationDbContext db, Guid bookId, CancellationToken ct)
+    /// <summary>
+    /// What the model was told about each chapter's unsure lines, by chapter address, and a stamp that changes when they
+    /// do. Nothing while the setting is off: picks made earlier wait, unused, until it is turned on again.
+    /// </summary>
+    public static async Task<(Dictionary<string, Dictionary<int, Dictionary<string, double>>> Picks, string Stamp)> LoadPicksAsync(ApplicationDbContext db, Guid bookId, AiConfig config, CancellationToken ct)
     {
         var picks = new Dictionary<string, Dictionary<int, Dictionary<string, double>>>();
+        if (!config.SpeakerPicks) return (picks, "");
         var rows = await db.BookInsights.AsNoTracking().Where(i => i.BookId == bookId && i.Kind == PicksKind).ToListAsync(ct);
         foreach (var row in rows)
             if (SpeechAsk.CanAsk(row.Model) && JsonSerializer.Deserialize<ChapterPicks>(row.Json, Json) is { V: SpeechRules.Version } p) picks[row.Key] = p.Lines;
@@ -184,12 +194,12 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
     /// </summary>
     /// <param name="resume">What an interrupted run already asked about this chapter.</param>
     /// <param name="pause">Asked between scenes: true stops here, to carry on later.</param>
-    /// <param name="ask">False for a model whose picks haven't been scored: the clues alone decide then.</param>
+    /// <param name="ask">False when the model isn't to be asked who is speaking: the clues alone decide then.</param>
     public async Task<(Dictionary<string, SpokenLine> Lines, ChapterPicks Picks)> LabelChapterAsync(List<string> paras, IReadOnlyCollection<string> known, CancellationToken ct,
         SpeechRules.Context? rules = null, ChapterPicks? resume = null, Func<Task<bool>>? pause = null, bool ask = true)
     {
         rules ??= SpeechRules.Context.Learn(paras);
-        var picks = resume is { V: SpeechRules.Version } ? resume with { Done = true } : new ChapterPicks(SpeechRules.Version, [], [], true);
+        var picks = resume is { V: SpeechRules.Version } ? resume with { Done = true, Asked = ask } : new ChapterPicks(SpeechRules.Version, [], [], true, ask);
         var runs = new List<SpeechModel.Run>();
         SpeechRules.Resolve(paras, known, rules, runs);
         foreach (var run in ask ? runs : [])

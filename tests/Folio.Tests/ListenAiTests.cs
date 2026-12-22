@@ -539,7 +539,7 @@ public class ListenAiTests
 
         // Needs AI on.
         Assert.Equal(HttpStatusCode.Conflict, (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).StatusCode);
-        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl })).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl, speakerPicks = true })).EnsureSuccessStatusCode();
         await factory.WaitForJobsAsync();
 
         factory.Ai.Reply = prompt =>
@@ -603,5 +603,52 @@ public class ListenAiTests
         // Other readers can't see books they have no access to.
         var other = await JobTests.SignedIn(factory, "other@example.com");
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/books/{id}/listen-ai")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_model_is_only_asked_who_is_speaking_when_an_admin_turns_that_on()
+    {
+        using var factory = new FolioFactory { Web = JobTests.ModelServer, AllowRegistration = true };
+        var admin = await JobTests.SignedIn(factory, "admin@example.com");
+        var id = await JobTests.Add(admin, Story(), "kitchen.epub");
+        await factory.WaitForJobsAsync();
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { enabled = true, modelUrl = JobTests.ScoredModelUrl })).EnsureSuccessStatusCode();
+        await factory.WaitForJobsAsync();
+        Assert.False((await admin.GetFromJsonAsync<JsonElement>("/api/admin/ai")).GetProperty("speakerPicks").GetBoolean());
+        factory.Ai.Reply = prompt => prompt.StartsWith("Character:") ? "female | old | gravelly" : "?";
+        factory.Ai.Pick = (_, q) => q.Text.StartsWith("How is") ? Favor(q, "angrily") : q.Text.Contains("Not more rain") ? Favor(q, "Martha") : Favor(q, "nobody");
+        factory.Names.Found = new() { ["Martha"] = 4, ["Tom"] = 2, ["Grizelda"] = 3 };
+        await admin.GetAsync($"/api/books/{id}/speakers");
+        await factory.WaitForJobsAsync();
+        async Task<(JsonElement Result, JsonElement Speakers)> RunAsync()
+        {
+            (await admin.PostAsync($"/api/books/{id}/listen-ai", null)).EnsureSuccessStatusCode();
+            await factory.WaitForJobsAsync();
+            var got = await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/listen-ai", Json);
+            Assert.Equal("done", got.GetProperty("job").GetProperty("status").GetString());
+            return (got.GetProperty("result"), (await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json)).GetProperty("lines"));
+        }
+        var rain = Dialogue.Key("“Not more rain!”");
+
+        // Off, which is how it starts: the clues in the text decide alone, and a line they leave unsure stays with the narrator.
+        var (result, speakers) = await RunAsync();
+        Assert.Empty(factory.Ai.Choices);
+        Assert.False(result.GetProperty("lines").TryGetProperty(rain, out _));
+        Assert.False(speakers.TryGetProperty(rain, out var unsure) && unsure[2].GetString() != "nearby");
+        Assert.Equal(["Tom", "neutral"], result.GetProperty("lines").GetProperty(Dialogue.Key("“Pouring,”")).EnumerateArray().Select(x => x.GetString()));
+        // The job itself finishes all the same (voices for the main characters, names that need a respelling).
+        Assert.True(result.GetProperty("complete").GetBoolean());
+
+        // Turned on, the chapters are gone over again, this time with the model's picks.
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { speakerPicks = true })).EnsureSuccessStatusCode();
+        (result, speakers) = await RunAsync();
+        Assert.NotEmpty(factory.Ai.Choices);
+        Assert.Equal("Martha", result.GetProperty("lines").GetProperty(rain)[0].GetString());
+        Assert.Equal("ai", speakers.GetProperty(rain)[2].GetString());
+
+        // And off again, the picks that were made are left out.
+        (await admin.PutAsJsonAsync("/api/admin/ai", new { speakerPicks = false })).EnsureSuccessStatusCode();
+        speakers = (await admin.GetFromJsonAsync<JsonElement>($"/api/books/{id}/speakers", Json)).GetProperty("lines");
+        Assert.False(speakers.TryGetProperty(rain, out unsure) && unsure[2].GetString() != "nearby");
     }
 }

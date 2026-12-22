@@ -46,6 +46,12 @@ public class AiOptions
     public string NameModelUrl { get; set; } = "https://huggingface.co/Xenova/bert-base-NER";
     /// <summary>Also summarize every new book right away, not just the books people are reading.</summary>
     public bool SummarizeOnAdd { get; set; } = false;
+    /// <summary>
+    /// Let the model's pick count as a clue for lines the text leaves unsure about who is speaking. Off unless an admin
+    /// turns it on: it gives more lines a character's voice, but on the marked-up novels about one in six of those was
+    /// the wrong voice (see tests/Folio.Tests/Speakers/README.md).
+    /// </summary>
+    public bool SpeakerPicks { get; set; } = false;
 }
 
 public class TtsOptions

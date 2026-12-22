@@ -117,6 +117,7 @@ public static class JobEndpoints
             if (body.ModelUrl is not null) await settings.SetAsync(AiSettings.ModelUrlKey, body.ModelUrl.Length == 0 ? null : body.ModelUrl.Trim());
             if (body.GpuLayers is { } g) await settings.SetAsync(AiSettings.GpuLayersKey, g.ToString());
             if (body.SummarizeOnAdd is { } a) await settings.SetAsync(AiSettings.SummarizeOnAddKey, a ? "true" : "false");
+            if (body.SpeakerPicks is { } p) await settings.SetAsync(AiSettings.SpeakerPicksKey, p ? "true" : "false");
             var after = await ai.GetAsync();
             if (generator is LlamaTextGenerator llama && (!after.Enabled || after.ModelPath != before.ModelPath || after.GpuLayers != before.GpuLayers))
                 await llama.UnloadAsync();
@@ -306,7 +307,7 @@ public static class JobEndpoints
             var job = await db.Jobs.Where(j => j.Kind == JobKinds.ListenAi && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
             return Results.Ok(new
             {
-                ai = new { enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath) },
+                ai = new { enabled = c.Enabled, ready = c.Enabled && File.Exists(c.ModelPath), speakerPicks = c.SpeakerPicks && SpeechAsk.CanAsk(c.ModelName) },
                 job = job is null ? null : new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error },
                 result = await listen.ResultsAsync(id, ct),
             });
@@ -323,9 +324,11 @@ public static class JobEndpoints
             var path = storage.BookPath(book.Id, book.Format);
             // With AI on, the name finder reads the book once in the background; until then the rules guess names.
             var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
-            if (names is null && (await ai.GetAsync()).Enabled) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
-            // Where the local model has been asked about the unsure lines, its picks are weighed in with the other clues.
-            var (picks, stamp) = await ListenAiService.LoadPicksAsync(db, id, ct);
+            var config = await ai.GetAsync();
+            if (names is null && config.Enabled) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Low);
+            // Where an admin lets the local model's picks count and it has been asked about the unsure lines, they are
+            // weighed in with the other clues.
+            var (picks, stamp) = await ListenAiService.LoadPicksAsync(db, id, config, ct);
             var found = await cache.GetOrCreateAsync($"speakers:{id}:{File.GetLastWriteTimeUtc(path).Ticks}:{at.Ticks}:{SpeechRules.Version}:{stamp}", async e =>
             {
                 e.SlidingExpiration = TimeSpan.FromMinutes(30);
@@ -367,7 +370,7 @@ public static class JobEndpoints
     private static readonly string[] SpeakerKinds =
         [ListenAiService.SpeakersKind, ListenAiService.PicksKind, ListenAiService.CharactersKind, ListenAiService.PronounceKind, FindNamesJob.Kind_];
 
-    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd);
+    public record AiSettingsDto(bool? Enabled, string? ModelUrl, int? GpuLayers, bool? SummarizeOnAdd, bool? SpeakerPicks = null);
 
     private static async Task<object> AiStatusAsync(AiSettings ai, ApplicationDbContext db)
     {
@@ -383,7 +386,7 @@ public static class JobEndpoints
             enabled = c.Enabled, modelUrl = c.ModelUrl, modelName = c.ModelName, gpuLayers = c.GpuLayers, summarizeOnAdd = c.SummarizeOnAdd,
             downloaded = file.Exists, modelBytes = file.Exists ? file.Length : 0,
             // Whether this model is one that was scored on picking speakers; if not, the admin page offers the one that was.
-            speakerPicks = SpeechAsk.CanAsk(c.ModelName), suggestedModelUrl = AiOptions.SuggestedModelUrl,
+            speakerPicks = c.SpeakerPicks, speakerModel = SpeechAsk.CanAsk(c.ModelName), suggestedModelUrl = AiOptions.SuggestedModelUrl,
             download = download is null ? null : ToDto(download, null),
             summaries, summarizedBooks = books,
             embedModelName = c.EmbedModelName, embedDownloaded = File.Exists(c.EmbedModelPath),

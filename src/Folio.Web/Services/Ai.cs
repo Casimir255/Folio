@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace Folio.Web.Services;
 
 public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int ContextSize, int GpuLayers, int Threads, bool SummarizeOnAdd,
-    string EmbedModelUrl = "", string EmbedModelPath = "")
+    string EmbedModelUrl = "", string EmbedModelPath = "", bool SpeakerPicks = false)
 {
     public string ModelName => Path.GetFileNameWithoutExtension(ModelPath);
     public string EmbedModelName => Path.GetFileNameWithoutExtension(EmbedModelPath);
@@ -21,7 +21,7 @@ public record AiConfig(bool Enabled, string ModelUrl, string ModelPath, int Cont
 public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
 {
     public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd",
-        EmbedModelUrlKey = "Ai.EmbedModelUrl";
+        EmbedModelUrlKey = "Ai.EmbedModelUrl", SpeakerPicksKey = "Ai.SpeakerPicks";
 
     public async Task<AiConfig> GetAsync()
     {
@@ -31,7 +31,8 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
         var gpu = int.TryParse(await settings.GetAsync(GpuLayersKey), out var g) ? g : o.GpuLayers;
         var onAdd = await settings.GetAsync(SummarizeOnAddKey) is { } a ? a == "true" : o.SummarizeOnAdd;
         var embed = await settings.GetAsync(EmbedModelUrlKey) ?? o.EmbedModelUrl;
-        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed));
+        var picks = await settings.GetAsync(SpeakerPicksKey) is { } p ? p == "true" : o.SpeakerPicks;
+        return new AiConfig(enabled, url, ModelPathFor(url), o.ContextSize, gpu, o.Threads, onAdd, embed, ModelPathFor(embed), picks);
     }
 
     public string ModelPathFor(string url)
