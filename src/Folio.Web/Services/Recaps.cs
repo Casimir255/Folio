@@ -242,8 +242,8 @@ public class RecapService(ApplicationDbContext db, ITextGenerator ai, AiSettings
     }
 }
 
-/// <summary>Summarizes the chapters of a book in the background so recaps are quick later.</summary>
-public class SummarizeJob(RecapService recaps) : IJobHandler
+/// <summary>Summarizes the chapters of a book in the background so recaps are quick later, then builds its glossary.</summary>
+public class SummarizeJob(RecapService recaps, StoryService story) : IJobHandler
 {
     public string Kind => JobKinds.Summarize;
     public JobLane Lane => JobLane.Ai;
@@ -252,6 +252,7 @@ public class SummarizeJob(RecapService recaps) : IJobHandler
     {
         int? upTo = job.Input is { } input && JsonDocument.Parse(input).RootElement.TryGetProperty("upTo", out var u) ? u.GetInt32() : null;
         await recaps.SummarizeAsync(job.BookId!.Value, upTo, context, yieldToReaders: true, ct);
+        await story.BuildGlossaryAsync(job.BookId!.Value, upTo, context, ct);
         return null;
     }
 }

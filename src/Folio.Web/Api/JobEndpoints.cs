@@ -127,7 +127,9 @@ public static class JobEndpoints
         {
             var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id && j.UserId == user.UserId());
             if (job is null) return Results.NotFound();
-            object? result = job.Kind == JobKinds.Recap && job.Result is { } r ? JsonSerializer.Deserialize<RecapResult>(r, Json) : null;
+            object? result = job.Result is not { } r ? null
+                : job.Kind == JobKinds.Recap ? JsonSerializer.Deserialize<RecapResult>(r, Json)
+                : job.Kind == JobKinds.WhoIs ? JsonSerializer.Deserialize<WhoIsResult>(r, Json) : null;
             return Results.Ok(new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress, message = job.Message, error = job.Error, result });
         });
 
@@ -165,6 +167,64 @@ public static class JobEndpoints
             var full = JsonSerializer.Serialize(new { spot.Href, spot.Offset, Model = config.ModelName, spot.Quote }, Json);
             var job = await queue.EnqueueAsync(JobKinds.Recap, id, userId, full, JobQueue.Urgent);
             return Results.Accepted($"/api/jobs/{job.Id}", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant(), progress = job.Progress });
+        });
+    }
+
+    public record WhoIsRequest(string Name, string Href, int Offset, string? Quote);
+
+    // ---- reading AI: the story so far, the glossary and "Who's this?", never past the reader's spot ----
+    public static void MapStoryApi(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapApi("/api/books/{id:guid}");
+        api.MapGet("/story", async (Guid id, string? href, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, StoryService story, RecapService recaps, JobQueue queue, CancellationToken ct) =>
+        {
+            var userId = user.UserId();
+            var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
+            if (book is null) return Results.NotFound();
+            if (string.IsNullOrWhiteSpace(href) || href.Length > 500) return Results.BadRequest(new { error = "Say where you are in the book." });
+            var c = await ai.GetAsync();
+            var ready = c.Enabled && File.Exists(c.ModelPath);
+            var (parts, current, missing) = await story.StoryAsync(id, href, ct);
+            var glossary = await story.GlossaryAsync(id, href, ct);
+            var glossaryDone = await db.BookInsights.CountAsync(i => i.BookId == id && i.Kind == StoryService.GlossaryKind, ct);
+            // Anything missing before the reader's spot gets made in the background.
+            var working = false;
+            if (ready && parts.Count > 0 && (missing > 0 || glossaryDone < parts.Count))
+            {
+                var job = await queue.EnqueueAsync(JobKinds.Summarize, id, input: JsonSerializer.Serialize(new { upTo = parts.Count - 1 }, Json), priority: JobQueue.Normal);
+                working = job.Status is JobStatus.Queued or JobStatus.Running;
+            }
+            var progress = await db.Jobs.Where(j => j.Kind == JobKinds.Summarize && j.BookId == id && (j.Status == JobStatus.Queued || j.Status == JobStatus.Running))
+                .Select(j => new { j.Progress, j.Message }).FirstOrDefaultAsync(ct);
+            return Results.Ok(new
+            {
+                ai = new { enabled = c.Enabled, ready },
+                current,
+                parts = parts.Select(p => new { ordinal = p.Ordinal, title = p.Title, summary = p.Summary }),
+                missing,
+                working = working || progress is not null,
+                progress = progress?.Progress, message = progress?.Message,
+                glossary,
+            });
+        });
+        api.MapPost("/whois", async (Guid id, WhoIsRequest body, ClaimsPrincipal user, ApplicationDbContext db, AiSettings ai, JobQueue queue) =>
+        {
+            var userId = user.UserId();
+            var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared));
+            if (book is null) return Results.NotFound();
+            var name = System.Text.RegularExpressions.Regex.Replace(body.Name ?? "", @"\s+", " ").Trim().Trim('“', '”', '"', '‘', '’', '\'', ',', '.', '!', '?', ':', ';');
+            if (name.Length is < 2 or > 60) return Results.BadRequest(new { error = "Pick a name first." });
+            if (string.IsNullOrWhiteSpace(body.Href) || body.Href.Length > 500 || body.Quote is { Length: > 500 }) return Results.BadRequest(new { error = "Say where you are in the book." });
+            var config = await ai.GetAsync();
+            if (!config.Enabled) return Results.Conflict(new { error = "AI features are off on this server. An admin can turn them on in Server admin.", setup = true });
+            if (!File.Exists(config.ModelPath)) return Results.Conflict(new { error = "The AI model is still downloading, or hasn't been downloaded.", setup = true });
+            var input = JsonSerializer.Serialize(new WhoIsJob.Input(name, body.Href.Split('#')[0], body.Offset / 500 * 500, body.Quote), Json);
+            var key = JsonSerializer.Serialize(new { name, href = body.Href.Split('#')[0], offset = body.Offset / 500 * 500 }, Json)[..^1];
+            var recent = await db.Jobs.Where(j => j.Kind == JobKinds.WhoIs && j.BookId == id && j.UserId == userId && j.Status == JobStatus.Done && j.Input!.StartsWith(key))
+                .OrderByDescending(j => j.Id).FirstOrDefaultAsync();
+            if (recent?.Result is { } cached) return Results.Ok(new { id = recent.Id, status = "done", result = JsonSerializer.Deserialize<WhoIsResult>(cached, Json) });
+            var job = await queue.EnqueueAsync(JobKinds.WhoIs, id, userId, input, JobQueue.Urgent, dedupe: false);
+            return Results.Accepted($"/api/jobs/{job.Id}", new { id = job.Id, status = job.Status.ToString().ToLowerInvariant() });
         });
     }
 

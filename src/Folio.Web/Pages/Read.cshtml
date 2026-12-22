@@ -25,6 +25,7 @@
             <div class="a" id="chapter-label">@Model.Authors</div>
         </div>
         <button class="icon-btn" id="recap-btn" data-panel="recap-panel" title="Previously on… (a recap up to here)" aria-label="Previously on…" hidden>↺</button>
+        <button class="icon-btn" id="story-btn" data-panel="story-panel" title="Story so far and glossary (up to here)" aria-label="Story so far and glossary" hidden>📜</button>
         <button class="icon-btn" id="listen-btn" title="Listen (read aloud)" aria-label="Listen" aria-pressed="false" hidden>🎧</button>
         <button class="icon-btn" id="bookmark-btn" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false">🔖</button>
         <button class="icon-btn" data-panel="notes-panel" title="Highlights and notes" aria-label="Highlights and notes">✎</button>
@@ -34,6 +35,14 @@
     <aside class="panel right wide recap-panel" id="recap-panel" hidden aria-label="Previously on">
         <div class="panel-head d-flex">Previously on… <a href="#" id="recap-refresh" hidden>Write a new one</a></div>
         <div id="recap-body" class="recap-body" aria-live="polite"></div>
+    </aside>
+    <aside class="panel right wide story-panel" id="story-panel" hidden aria-label="Story so far and glossary">
+        <div class="panel-head">Up to where you are</div>
+        <div class="story-tabs" role="tablist">
+            <button type="button" role="tab" id="story-tab-story" aria-selected="true">Story so far</button>
+            <button type="button" role="tab" id="story-tab-glossary" aria-selected="false">Glossary</button>
+        </div>
+        <div id="story-body" class="story-body" aria-live="polite"></div>
     </aside>
     <div class="recap-offer" id="recap-offer" hidden role="dialog" aria-label="Recap">
         <span>It's been a while. Want a quick recap?</span>
@@ -210,6 +219,7 @@
     <script src="~/js/voices.js" asp-append-version="true"></script>
     <script src="~/js/listen.js" asp-append-version="true"></script>
     <script src="~/js/recap.js" asp-append-version="true"></script>
+    <script src="~/js/story.js" asp-append-version="true"></script>
     @if (Model.Format == Folio.Web.Domain.BookFormat.Epub)
     {
         <script src="~/lib/jszip/jszip.min.js"></script>

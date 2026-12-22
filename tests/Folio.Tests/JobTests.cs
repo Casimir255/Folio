@@ -31,7 +31,7 @@ public class JobTests
     }
 
     /// <summary>An EPUB with one file per chapter; each chapter's text is long enough to count as a part.</summary>
-    private static byte[] Novel(params string[] chapters)
+    internal static byte[] Novel(params string[] chapters)
     {
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
