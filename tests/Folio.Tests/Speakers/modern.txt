@@ -1,0 +1,234 @@
+# Scenes in the style of present-day novels, written for these tests, with the speaker of every line marked.
+# A line is "speakers|paragraph": one name for the whole paragraph, or one per quote, split by commas ("-" for quoted
+# words that nobody says aloud). "= Book | narrator | people" starts a book; "==" starts a chapter.
+
+= Ember Flight | Kes | Kes (f); Tally (m); Brin (m); Captain Oduya (f) = Oduya, Captain; Commander Voss (m) = Voss, Commander
+==
+|The hangar smelled of coolant and burnt dust. I dropped my bag beside the ladder and looked up at the ship that was supposed to be mine.
+Tally|“You’re late,” Tally said through the hull speaker.
+Kes|“I’m four minutes early,” I said.
+Tally|“By your clock. Mine has been waiting since yesterday.”
+Kes|“That isn’t how clocks work.”
+Tally|“It is how waiting works.” He ran the landing lights in a slow ripple, which I had learned was his version of a sigh. “Climb in. Your seat still has the dent.”
+|I climbed. The cockpit lit itself around me, one panel at a time.
+Brin|Brin leaned in over the canopy rail. “Tell me the rumor isn’t true.”
+Kes|“Which rumor?”
+Brin|“That Voss put you on point for the Kepler run.”
+Kes|“He did.”
+Brin|“Then I’m flying behind someone who argues with her own ship.” He grinned. “Wonderful.”
+Tally|“She loses most of those arguments,” Tally said.
+Brin|“I like him.”
+Kes|“You would,” I said.
+|Boots rang on the deck below us. Brin straightened so fast he nearly cracked his head on the canopy.
+Captain Oduya|“Pilots.” Captain Oduya didn’t raise her voice; she never had to. “Briefing in ten. Kes, a word first.”
+Kes|“Yes, Captain.”
+|She waited until Brin had gone, then rested one hand on the ladder.
+Captain Oduya|“You’ve flown point twice,” she said. “Both times in a simulator.”
+Kes|“Both times I brought everyone home.”
+Captain Oduya|“In a simulator.” She studied me. “I’m not asking whether you can do it. I’m asking whether you know what it costs when you can’t.”
+|I thought about that longer than I meant to.
+Kes|“No,” I said. “Not yet.”
+Captain Oduya|“Good. Keep not knowing for as long as you can.” She turned to go. “And Kes? Listen to your ship. He’s older than both of us.”
+Tally|“I heard that,” Tally said.
+Captain Oduya|“You were meant to.”
+==
+|We came out of the fold into a sky full of wreckage.
+Kes|“Tally.”
+Tally|“I see it.”
+Kes|“How much of it is ours?”
+Tally|“None. It’s old. Decades old.” A pause. “Kes, some of it is moving against the drift.”
+|My hands tightened on the yoke.
+Brin|“Point, this is Two,” Brin said over the channel. “Are you seeing what I’m seeing?”
+Kes|“I’m seeing it.”
+Brin|“Tell me it’s rocks.”
+Kes|“It isn’t rocks.”
+Commander Voss|“Cut the chatter.” Commander Voss sounded as if he were standing right behind my seat. “Point, report.”
+Kes|“Debris field, sir. Something inside it is under power.”
+Commander Voss|“Something.”
+Kes|“I can’t do better than that yet, sir.”
+Commander Voss|“Then get closer,” Voss said, “and do better.”
+|I closed the channel and breathed out.
+Tally|“He’s afraid,” Tally said quietly.
+Kes|“Voss isn’t afraid of anything.”
+Tally|“He asked you three questions in ten seconds. He does that when he is afraid.” The engines shifted pitch under me. “So do you.”
+Kes|“I didn’t ask anything.”
+Tally|“You said my name like a question.”
+|I didn’t have an answer for that, so I flew.
+|The thing in the debris turned out to be a lifeboat, scorched black, its beacon long dead. A voice crackled out of it anyway.
+-|“Is someone there?” a woman asked. “Please. Is someone there?”
+Kes|“This is the survey ship Ember,” I said. “We hear you.”
+-|“Oh, thank the stars,” the woman said, and started to cry.
+Brin|“Point,” Brin said, very softly, “that boat has been out here forty years.”
+Kes|“I know.”
+Brin|“Nobody lives forty years in a boat that size.”
+Kes|“I know, Brin.”
+==
+|They kept us in quarantine for two days. On the third, Oduya came to the glass.
+Captain Oduya|“You disobeyed a direct order,” she said.
+Kes|“I did.”
+Captain Oduya|“Voss told you to hold position.”
+Kes|“Voss wasn’t the one she was talking to.”
+|Her mouth twitched, almost a smile, and then it was gone.
+Captain Oduya|“He wants you grounded.”
+Kes|“And you?”
+Captain Oduya|“I want to know what you heard.” She pulled a chair up to the glass and sat. “All of it. Start from when the channel opened.”
+|So I told her. It took an hour. She didn’t interrupt once.
+Captain Oduya|“And the ship?” she asked at the end. “What did Tally make of it?”
+Kes|“He thinks she wasn’t a person.”
+Captain Oduya|“A recording?”
+Kes|“Something that had learned to sound like one.” I rubbed my eyes. “He said it reminded him of himself, a long time ago.”
+|Oduya was quiet for a while.
+Captain Oduya|“Then we have a bigger problem than your flying.” She stood. “Get some sleep, Kes.”
+Kes|“Captain?”
+Captain Oduya|“Yes?”
+Kes|“Am I grounded?”
+Captain Oduya|“Ask me tomorrow.”
+|When she had gone, the speaker above my bunk clicked.
+Tally|“She isn’t going to ground you,” Tally said.
+Kes|“You don’t know that.”
+Tally|“I know she moved my docking slot next to the launch rail this morning.”
+Kes|I laughed for the first time in three days. “You’re impossible.”
+Tally|“I am well maintained,” he said. “It’s different.”
+
+= The Lantern Court | | Mira (f) = Mira Castellan, Castellan; Jonah (m) = Jonah Reyes, Reyes; Professor Whitlock (m) = Whitlock, Professor; Tess (f) = Miss Arden; Dean Marrow (f) = Marrow, Dean
+==
+|The library closed at midnight, which meant Mira Castellan had eleven minutes to find a book that did not want to be found.
+Jonah|“Third shelf,” someone said behind her. “Behind the atlas.”
+|She did not turn around. She knew the voice.
+Mira|“I didn’t ask, Reyes.”
+Jonah|“You were about to.” Jonah Reyes dropped into the chair across the table and put his boots on it. “You’ve walked past it twice.”
+Mira|“I was being thorough.”
+Jonah|“You were being lost.”
+|Mira pulled the atlas out. The book behind it was small and gray and very smug.
+Mira|“How did you know?”
+Jonah|“I hid it there last week.”
+Mira|“You hid the only copy of Verrin’s Proofs.”
+Jonah|“I was going to give it back.” He shrugged. “After the exam.”
+|She stared at him.
+Mira|“That is cheating.”
+Jonah|“That is strategy, Castellan. Cheating is when you get caught.”
+Tess|“You’re both about to get caught,” Tess said from the doorway. She had a lantern in one hand and a ring of keys in the other. “Whitlock is doing the rounds himself tonight.”
+Jonah|“He never does the rounds.”
+Tess|“He does when someone sets off the ward on the east stair.”
+|Jonah took his boots off the table.
+Mira|“That wasn’t me,” Mira said.
+Jonah|“It wasn’t me either.”
+Tess|Tess looked from one of them to the other. “Then who is on the east stair?”
+|Nobody answered. Somewhere below them, a door closed.
+==
+|Professor Whitlock’s office had no chairs for visitors. He believed that people told the truth faster standing up.
+Professor Whitlock|“Miss Castellan. Mr. Reyes.” He did not look up from his papers. “Which of you would like to begin?”
+Jonah|“She would,” Jonah said.
+Mira|“He would,” said Mira at the same moment.
+Professor Whitlock|“Remarkable.” Whitlock set down his pen. “Two years of trying to make you work together, and all it took was a locked room.”
+Mira|“Professor, we were only in the library.”
+Professor Whitlock|“After hours.”
+Mira|“Before midnight.”
+Professor Whitlock|“With a restricted text.”
+|Mira opened her mouth and closed it again.
+Jonah|“That part was me,” Jonah said. “She didn’t know it was restricted. She thought I’d just misfiled it.”
+|Mira looked at him. He kept his eyes on the professor.
+Professor Whitlock|“Did she.”
+Jonah|“Yes, sir.”
+Professor Whitlock|“Miss Castellan, is that true?”
+|It would have been easy to say yes.
+Mira|“No,” she said. “I knew.”
+Jonah|“Castellan—”
+Mira|“I knew, and I took it anyway.”
+|Whitlock leaned back. For a long moment the only sound was the clock.
+Professor Whitlock|“I was going to give you each a week of ward duty,” he said at last. “Now I find I have to give you something worse.”
+Jonah|“Worse than ward duty?”
+Professor Whitlock|“A partner, Mr. Reyes.” He slid a sealed folder across the desk. “Dean Marrow wants the east stair looked into, quietly, by people who are already in trouble. Congratulations.”
+==
+|The east stair was colder than it had any right to be.
+Mira|“Hold the light higher,” Mira said.
+Jonah|“It’s as high as my arm goes.”
+Mira|“Then stand on something.”
+Jonah|“On what? The dark?”
+|She took the lantern from him and held it up herself. The ward mark on the wall had been scratched through, three clean lines, like a claw.
+Jonah|“That’s not a student,” he said.
+Mira|“No.”
+Jonah|“Students can’t even see that mark without the lens.”
+Mira|“I said no, Jonah.”
+|He glanced at her. She had never used his first name before, and from the look on her face she had not meant to.
+Dean Marrow|“Well?” Dean Marrow’s voice floated down from the landing. “Are you two admiring it or reading it?”
+Mira|“Reading it, Dean,” Mira called back.
+Dean Marrow|“And?”
+Jonah|“It was opened from the inside,” Jonah said.
+|The dean came down three steps and stopped.
+Dean Marrow|“Say that again.”
+Jonah|“The scratches go outward. Whoever broke it was already in here.” He pointed. “They weren’t breaking in. They were letting something out.”
+|Nobody spoke.
+Tess|“I hate this school,” Tess said from somewhere behind the dean.
+Dean Marrow|“Miss Arden, I told you to wait upstairs.”
+Tess|“You did. I didn’t.”
+Dean Marrow|Marrow closed her eyes briefly. “Castellan. Reyes. My office, now. Miss Arden, since you’re here, you can carry the lantern.”
+
+= Salt Road | | Okafor (f) = Detective Okafor, Nadia, Detective; Mr. Hale (m); Mrs. Hale (f); Sam (m); Pruitt (m) = Officer Pruitt
+==
+|The Hale house sits at the end of Salt Road, where the pavement gives up and the marsh begins.
+Okafor|“Detective Okafor,” she says, holding up her badge. “I called ahead.”
+Mr. Hale|“You did.” Mr. Hale does not open the screen door. “I said there was nothing to talk about.”
+Okafor|“You said that last time, too.”
+Mr. Hale|“It was true last time.”
+Mrs. Hale|“Arthur, let her in.” Mrs. Hale appears behind him, drying her hands on a dish towel. “She’s driven an hour.”
+Mr. Hale|“She can drive an hour back.”
+Mrs. Hale|“Arthur.”
+|He opens the door.
+|The kitchen is warm and too clean. Okafor counts three cups on the drying rack.
+Okafor|“Is Sam home?” she asks.
+Mrs. Hale|“He’s at work,” Mrs. Hale says.
+Mr. Hale|“He’s asleep,” says Mr. Hale.
+|They look at each other.
+Okafor|“Which is it?”
+Mrs. Hale|“He works nights,” Mrs. Hale says carefully. “So he’s asleep. Upstairs.”
+Okafor|“Then I’ll keep my voice down.” Okafor sits without being asked. “Tell me about the boat.”
+Mr. Hale|“We sold the boat.”
+Okafor|“When?”
+Mr. Hale|“March.”
+Okafor|“To whom?”
+Mr. Hale|“A man from up the coast. Cash. I don’t have his name.”
+Okafor|“That’s a lot of boat to sell without a name.”
+Mr. Hale|“It was a lot of cash.”
+|Upstairs, a floorboard creaks. Mrs. Hale’s hands go still on the towel.
+==
+|Pruitt is waiting by the car with two coffees and a look she has learned to dread.
+Pruitt|“You’re not going to like this,” he says.
+Okafor|“I never do.”
+Pruitt|“The harbor office has no record of a sale. Not in March, not ever.” He hands her a cup. “The boat is still registered to Arthur Hale.”
+Okafor|“So where is it?”
+Pruitt|“That’s the part you’re not going to like.”
+|She waits.
+Pruitt|“It’s in slip nine. It has been the whole time. Somebody just painted over the name.”
+Okafor|“Painted it what?”
+Pruitt|“The sign on the stern says ‘Second Chance.’” He shrugs. “Not very original.”
+|Okafor looks back at the house. A curtain moves on the second floor.
+Okafor|“He’s watching us.”
+Pruitt|“The old man?”
+Okafor|“The son.”
+Pruitt|“You want me to bring him in?”
+Okafor|“On what? Looking out a window?” She takes a sip of the coffee and makes a face. “This is terrible.”
+Pruitt|“It’s from the marina.”
+Okafor|“Then we’re going to the marina.”
+==
+|Sam Hale comes down to the dock a little after six, hands in his jacket, not hurrying.
+Sam|“You found it,” he says.
+Okafor|“We found it.”
+Sam|“Dad said you wouldn’t.”
+Okafor|“Your dad says a lot of things.” Okafor nods at the boat. “Whose idea was the paint?”
+Sam|“Mine.”
+Okafor|“And the story about the man from up the coast?”
+Sam|“His.” Sam almost smiles. “He’s not good at stories. He never gives anybody a name.”
+Okafor|“I noticed.”
+|Gulls wheel over the slip. Pruitt, at the end of the dock, pretends to study his phone.
+Sam|“Are you going to arrest him?”
+Okafor|“For lying about a boat? No.”
+Sam|“For the other thing.”
+|Okafor is careful not to move.
+Okafor|“Tell me about the other thing, Sam.”
+|He is quiet for so long that she thinks he has changed his mind.
+Sam|“He didn’t do it,” he says finally. “That’s what you need to understand first. He’s been lying to you since the spring because he thinks I did.”
+Okafor|“Did you?”
+Sam|“No.”
+Okafor|“Then who was on the boat that night?”
+Sam|Sam looks back toward Salt Road, toward the house with its three cups on the rack. “Ask my mother,” he says.
