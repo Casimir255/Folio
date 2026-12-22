@@ -65,6 +65,7 @@
         if (!res.ok) return;
         const book = await res.json();
         tagsBox.querySelectorAll('.tag').forEach(t => t.remove());
+        loadIdeas();
         for (const t of book.tags) {
             const span = document.createElement('span');
             span.className = 'tag';
@@ -95,6 +96,28 @@
         const name = btn.closest('.tag').dataset.tag;
         saveTags(currentTags().filter(t => t !== name));
     });
+
+    // ---- suggested tags (from the local AI search model): click to add, × to say no ----
+    const ideas = document.getElementById('tag-ideas');
+    async function loadIdeas() {
+        const res = await folio.api(`/api/books/${id}/tag-suggestions`).catch(() => null);
+        if (!res?.ok) return;
+        const { suggestions } = await res.json();
+        ideas.querySelectorAll('.tag-idea').forEach(t => t.remove());
+        ideas.hidden = !suggestions.length;
+        for (const s of suggestions) {
+            const chip = document.createElement('span');
+            chip.className = 'tag-idea';
+            chip.innerHTML = `<button data-add title="${s.yours ? 'Like the other books you gave this tag' : 'Folio thinks this fits'}">+ ${esc(s.name)}</button><button data-no aria-label="Don't suggest ${esc(s.name)} for this book" title="Not for this book">×</button>`;
+            chip.querySelector('[data-add]').addEventListener('click', () => saveTags([...currentTags(), s.name]));
+            chip.querySelector('[data-no]').addEventListener('click', async () => {
+                const no = await folio.api('/api/tags/suggestions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: s.name, dismiss: [id] }) });
+                if (no.ok) loadIdeas();
+            });
+            ideas.append(chip);
+        }
+    }
+    loadIdeas();
 
     // ---- cover upload ----
     document.getElementById('cover-input').addEventListener('change', async e => {

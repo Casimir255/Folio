@@ -104,11 +104,17 @@
                 <input id="tag-input" list="tag-list" placeholder="Add a tag…" maxlength="60" />
                 <datalist id="tag-list">@foreach (var t in Model.AllTags) { <option value="@t"></option> }</datalist>
             </div>
+            @if (b.Mine)
+            {
+                <div class="tag-ideas" id="tag-ideas" hidden>
+                    <span class="small text-muted" id="tag-ideas-label">Suggested:</span>
+                </div>
+            }
         </section>
 
         <section class="mt-4">
             <h2 class="h6 section-label">Shelves</h2>
-            @if (Model.AllShelves.Count == 0)
+            @if (Model.AllShelves.Count == 0 && Model.SmartShelves.Count == 0)
             {
                 <p class="text-muted small">No shelves yet. <a href="/shelves">Make one</a>.</p>
             }
@@ -118,6 +124,10 @@
                     <label class="shelf-chip wood-@s.Wood"><input type="checkbox" data-shelf-toggle="@s.Id" data-book="@b.Id" checked="@b.ShelfIds.Contains(s.Id)" /><span>@s.Name</span></label>
                 }
             </div>
+            @if (Model.SmartShelves.Count > 0)
+            {
+                <p class="small text-muted mt-2 mb-0">On smart shelves: @foreach (var (s, i) in Model.SmartShelves.Select((s, i) => (s, i))) { <text>@(i > 0 ? ", " : "")</text><a href="/shelves/@s.Id" title="@s.RulesText">@s.Name</a> }</p>
+            }
         </section>
 
         <section class="mt-4">

@@ -20,6 +20,10 @@ public class Shelf
     public int Position { get; set; }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>For a smart shelf, the rules that fill it, as JSON (<see cref="Services.ShelfRules"/>). Null for a shelf filled by hand.</summary>
+    public string? RulesJson { get; set; }
+
+    /// <summary>The books put here by hand. On a smart shelf: books added to, or kept off, what the rules find.</summary>
     public List<ShelfBook> Books { get; set; } = [];
 }
 
@@ -32,5 +36,7 @@ public class ShelfBook
     public Guid BookId { get; set; }
     public Book? Book { get; set; }
     public int Position { get; set; }
+    /// <summary>On a smart shelf: the reader took this book off, so the rules don't bring it back.</summary>
+    public bool Excluded { get; set; }
     public DateTimeOffset AddedAt { get; set; } = DateTimeOffset.UtcNow;
 }

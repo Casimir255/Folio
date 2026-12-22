@@ -7,6 +7,8 @@ Upload your EPUBs, browse them as a cover grid, and read them in the browser. Yo
 ## What works today
 
 - **Bookshelves.** Make your own shelves (Favorites, Sci-fi, Book club…) and see them as real wooden bookcases with book spines. Spine colours come from each cover, thickness from the page count. Pick the wood (oak, walnut, cherry, maple, white, black), switch between spines and face-out covers, drag books between shelves to add them, drag within a shelf to arrange them, and drag shelves to reorder them. Automatic shelves show what you're reading, what you've finished, and what isn't shelved yet.
+- **Smart shelves.** A shelf can fill itself from rules: tag, author, series, title, reading status, rating, when it was added, year, length, format, owner, or a subject in your own words ("life at sea"), matching all or any of them. The editor shows the books that fit while you type, and a brass plate on the bookcase says what the shelf holds. Take a book off and it stays off; drag one on and it stays on. Subjects are matched by meaning with the small local search model, so they need AI turned on; every other rule works without it.
+- **Tag suggestions (local AI).** On a book's page and at Library → ⋯ → Tag suggestions, Folio suggests tags from what your books are about: your own tags, learned from the books you gave them (three or more), and common genres. Nothing is tagged until you accept it, and a no is remembered for that book.
 - **Library.** Cover grid or bookcase view, sort by recently added, recently read, title, author (by last name), series, progress or rating, and filter by reading status, tag or text.
 - **Book details.** Edit title, authors, series and number, year, publisher, ISBN, language and description. Star ratings, tags, shelf membership, custom cover upload, and **Find details online** (Open Library) to fill in missing info and covers.
 - **Formats.** EPUB, PDF and CBZ comics. PDFs get a cover drawn from page 1; comics read their ComicInfo.xml (title, series, number, writer).
@@ -58,7 +60,7 @@ Needs the [.NET 10 SDK](https://dotnet.microsoft.com/download).
 ```bash
 dotnet run --project src/Folio.Web
 # then open the URL it prints, e.g. http://localhost:5203
-dotnet test   # 45 tests
+dotnet test   # 129 tests
 ```
 
 ## Settings
@@ -94,7 +96,7 @@ All endpoints need a signed-in user: either the website cookie (writes also need
 |---|---|
 | Auth | `POST /api/auth/register`, `/login`, `/refresh` (ASP.NET Core Identity) |
 | Books | `GET /api/books?q=&tag=&status=&sort=&desc=`, `POST /api/books` (multipart `files`), `GET/PATCH/DELETE /api/books/{id}`, `GET /file`, `GET/PUT /cover`, `GET/PUT /progress`, `GET /pages`, `GET /pages/{n}` (comics), `GET /search?q=`, `POST /metadata` |
-| Shelves | `GET/POST /api/shelves`, `GET/PATCH/DELETE /api/shelves/{id}`, `PUT/DELETE /api/shelves/{id}/books/{bookId}`, `PUT /api/shelves/{id}/books` (order), `PUT /api/shelves/order` |
+| Shelves | `GET/POST /api/shelves`, `GET/PATCH/DELETE /api/shelves/{id}`, `PUT/DELETE /api/shelves/{id}/books/{bookId}`, `PUT /api/shelves/{id}/books` (order), `PUT /api/shelves/order`. Smart shelves: send `rules` (`{any, rules: [{field, op, value}]}`) when creating or changing one, `POST /api/shelves/preview` (rules → the books that fit), `GET /api/shelves/choices` |
 | Notes | `GET/POST /api/books/{id}/annotations`, `PATCH/DELETE /api/annotations/{id}`, `GET /api/books/{id}/annotations.md`, `GET /api/annotations.md` |
 | Stats | `POST /api/books/{id}/activity` (`{seconds, pages, date}`), `GET /api/stats?year=&tz=`, `PUT /api/stats/goal` |
 | Tools | `POST /api/books/bulk`, `GET /api/duplicates`, `POST /api/duplicates/merge`, `POST /api/duplicates/dismiss`, `GET /api/export.zip` |
@@ -105,7 +107,7 @@ All endpoints need a signed-in user: either the website cookie (writes also need
 | Recaps | `POST /api/books/{id}/recap` (`{href, offset, quote}` → a finished recap, or a job to watch), `GET /api/jobs/{id}`, `GET /api/ai` |
 | Narration | `GET /api/tts` (Kokoro status and voices), `POST /api/tts/speech` (`{text, voice}` → MP3), admin: `GET/PUT /api/admin/tts`, `POST /api/admin/tts/test`, `DELETE /api/admin/tts/cache` |
 | Admin | `GET/POST /api/admin/users`, `POST /users/{id}/reset-password`, `PUT /users/{id}/admin`, `PUT /users/{id}/lock`, `DELETE /users/{id}`, `GET/PUT /api/admin/settings`, `GET/POST /api/admin/backups`, `GET /api/admin/backup.zip` |
-| Other | `GET /api/search?q=`, `GET /api/tags`, `GET /api/metadata/search?title=&author=&isbn=`, `GET /api/dictionary/{word}` |
+| Other | `GET /api/search?q=`, `GET /api/tags`, `GET/POST /api/tags/suggestions` (`{name, add, dismiss}`), `GET /api/books/{id}/tag-suggestions`, `GET /api/metadata/search?title=&author=&isbn=`, `GET /api/dictionary/{word}` |
 
 ## Project layout
 

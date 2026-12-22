@@ -1,12 +1,24 @@
 <dialog id="shelf-dialog" class="folio-dialog">
     <form method="dialog" id="shelf-form">
         <h2 class="h5" id="shelf-dialog-title">New shelf</h2>
+        <p class="small text-muted mb-0" id="shelf-smart-hint" hidden>This shelf fills itself. Books come and go as they start or stop fitting its rules.</p>
         <label class="form-label mt-2">Name
             <input class="form-control" name="name" required maxlength="100" placeholder="e.g. Favorites" />
         </label>
         <label class="form-label">Description <span class="text-muted">(optional)</span>
             <input class="form-control" name="description" maxlength="1000" />
         </label>
+        <fieldset id="shelf-rules" class="shelf-rules" hidden>
+            <legend class="visually-hidden">Rules</legend>
+            <div class="rule-match">Books that fit
+                <select class="form-select form-select-sm" name="any" aria-label="All or any of the rules"><option value="false">all</option><option value="true">any</option></select>
+                of these rules</div>
+            <div class="rule-starters" id="rule-starters"></div>
+            <div id="rule-rows"></div>
+            <button type="button" class="btn btn-light btn-sm" id="rule-add">+ Rule</button>
+            <datalist id="rule-tags"></datalist><datalist id="rule-authors"></datalist><datalist id="rule-series"></datalist>
+            <div class="rule-preview" id="rule-preview" aria-live="polite"></div>
+        </fieldset>
         <div class="form-label">Wood</div>
         <div class="wood-picker">
             @foreach (var w in ShelfEndpoints.Woods)
