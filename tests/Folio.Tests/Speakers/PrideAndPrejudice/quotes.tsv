@@ -1,0 +1,279 @@
+395	414	Mrs. Bennet	Anaphoric
+447	499	Mrs. Bennet	Anaphoric
+540	550	Mrs. Bennet	Anaphoric
+567	630	Mrs. Bennet	Anaphoric
+662	703	Mrs. Bennet	Anaphoric
+735	796	Mr. Bennet	Implicit
+829	1224	Mrs. Bennet	Implicit
+1228	1245	Mr. Bennet	Implicit
+1249	1257	Mrs. Bennet	Implicit
+1261	1285	Mr. Bennet	Implicit
+1289	1415	Mrs. Bennet	Implicit
+1419	1450	Mr. Bennet	Implicit
+1454	1473	Mrs. Bennet	Anaphoric
+1494	1583	Mrs. Bennet	Anaphoric
+1587	1623	Mr. Bennet	Implicit
+1627	1786	Mrs. Bennet	Implicit
+1790	2008	Mr. Bennet	Implicit
+2012	2228	Mrs. Bennet	Implicit
+2232	2293	Mr. Bennet	Implicit
+2297	2387	Mrs. Bennet	Implicit
+2391	2434	Mr. Bennet	Implicit
+2438	2735	Mrs. Bennet	Implicit
+2739	3000	Mr. Bennet	Implicit
+3004	3217	Mrs. Bennet	Implicit
+3221	3267	Mr. Bennet	Anaphoric
+3282	3391	Mr. Bennet	Anaphoric
+3395	3530	Mrs. Bennet	Implicit
+3534	3700	Mr. Bennet	Implicit
+3704	3738	Mrs. Bennet	Implicit
+3742	3858	Mr. Bennet	Implicit
+3862	3944	Mrs. Bennet	Implicit
+3948	4023	Mr. Bennet	Implicit
+4903	4941	Mr. Bennet	Anaphoric
+4945	4998	Mrs. Bennet	Anaphoric
+5030	5056	Mrs. Bennet	Anaphoric
+5060	5081	Elizabeth	Explicit
+5100	5191	Elizabeth	Explicit
+5195	5344	Mrs. Bennet	Implicit
+5348	5363	Mr. Bennet	Explicit
+5383	5447	Mr. Bennet	Explicit
+5563	5676	Mrs. Bennet	Explicit
+5680	5718	Mr. Bennet	Anaphoric
+5738	5757	Mr. Bennet	Anaphoric
+5761	5797	Kitty	Explicit
+5866	5886	Elizabeth	Implicit
+5890	5904	Mrs. Bennet	Anaphoric
+5925	6065	Mrs. Bennet	Anaphoric
+6069	6162	Mr. Bennet	Implicit
+6166	6270	Mrs. Bennet	Implicit
+6274	6642	Mr. Bennet	Implicit
+6703	6722	Mrs. Bennet	Explicit
+6726	6779	Mr. Bennet	Anaphoric
+6792	7036	Mr. Bennet	Anaphoric
+7103	7137	Mr. Bennet	Anaphoric
+7154	7183	Mr. Bennet	Anaphoric
+7187	7212	Mrs. Bennet	Anaphoric
+7232	7474	Mr. Bennet	Implicit
+7700	7997	Mrs. Bennet	Implicit
+8001	8048	Mr. Bennet	Explicit
+8145	8186	Mrs. Bennet	Anaphoric
+8223	8570	Mrs. Bennet	Anaphoric
+8574	8577	Lydia	Explicit
+8600	8665	Lydia	Explicit
+9649	9717	Mrs. Bennet	Explicit
+9753	9827	Mrs. Bennet	Explicit
+13607	13619	Mr. Bingley	Anaphoric
+13631	13748	Mr. Bingley	Anaphoric
+13752	14037	Mr. Darcy	Implicit
+14041	14081	Mr. Bingley	Explicit
+14099	14262	Mr. Bingley	Explicit
+14266	14324	Mr. Darcy	Explicit
+14379	14589	Mr. Bingley	Implicit
+14593	14611	Mr. Darcy	Anaphoric
+14730	14985	Mr. Darcy	Anaphoric
+16339	16362	Mrs. Bennet	Implicit
+16390	17245	Mrs. Bennet	Implicit
+17249	17287	Mr. Bennet	Anaphoric
+17321	17459	Mr. Bennet	Anaphoric
+17463	17475	Mrs. Bennet	Explicit
+17501	17711	Mrs. Bennet	Explicit
+17972	17993	Mrs. Bennet	Anaphoric
+18007	18396	Mrs. Bennet	Anaphoric
+18580	18620	Jane	Anaphoric
+18633	18749	Jane	Anaphoric
+18753	18773	Elizabeth	Explicit
+18795	18889	Elizabeth	Explicit
+18893	18995	Jane	Implicit
+18999	19434	Elizabeth	Implicit
+19438	19449	Jane	Implicit
+19453	19665	Elizabeth	Implicit
+19669	19752	Jane	Implicit
+19756	20218	Elizabeth	Implicit
+20222	20447	Jane	Implicit
+25710	25750	Mrs. Bennet	Explicit
+25809	25847	Mrs. Bennet	Explicit
+25851	25897	Charlotte Lucas	Implicit
+25901	26130	Mrs. Bennet	Implicit
+26134	26545	Charlotte Lucas	Implicit
+26549	26673	Mrs. Bennet	Implicit
+26677	26740	Charlotte Lucas	Explicit
+26759	26867	Charlotte Lucas	Explicit
+26871	27141	Mrs. Bennet	Implicit
+27145	27203	Jane	Explicit
+27218	27260	Jane	Explicit
+27264	27415	Mrs. Bennet	Implicit
+27419	27440	Jane	Explicit
+27454	27559	Jane	Explicit
+27563	27864	Mrs. Bennet	Implicit
+27868	27911	Charlotte Lucas	Explicit
+27931	27967	Charlotte Lucas	Explicit
+27971	27991	Mrs. Bennet	Anaphoric
+28011	28055	Mrs. Bennet	Anaphoric
+28059	28128	Elizabeth	Implicit
+28132	28142	Charlotte Lucas	Explicit
+28162	28430	Charlotte Lucas	Explicit
+28434	28452	Elizabeth	Explicit
+28474	28545	Elizabeth	Explicit
+28549	28555	Mary	Explicit
+28630	29153	Mary	Explicit
+29157	29188	A Young Lucas	Explicit
+29238	29344	A Young Lucas	Explicit
+29348	29402	Mrs. Bennet	Explicit
+29423	29494	Mrs. Bennet	Explicit
+30903	30930	Charlotte Lucas	Explicit
+30952	31728	Charlotte Lucas	Explicit
+31732	31885	Elizabeth	Implicit
+31889	31957	Charlotte Lucas	Implicit
+31961	32055	Elizabeth	Implicit
+32059	32511	Charlotte Lucas	Implicit
+32515	32539	Elizabeth	Explicit
+32561	33117	Elizabeth	Explicit
+33121	33352	Charlotte Lucas	Implicit
+33356	33562	Elizabeth	Implicit
+33566	33571	Charlotte Lucas	Explicit
+33590	34201	Charlotte Lucas	Explicit
+34205	34332	Elizabeth	Implicit
+35646	35671	Elizabeth	Anaphoric
+35697	35750	Elizabeth	Anaphoric
+35754	35805	Charlotte Lucas	Implicit
+35809	36008	Elizabeth	Implicit
+36251	36395	Elizabeth	Anaphoric
+36399	36475	Mr. Darcy	Implicit
+36479	36500	Elizabeth	Implicit
+36504	36544	Charlotte Lucas	Explicit
+36564	36632	Charlotte Lucas	Explicit
+36636	36951	Elizabeth	Anaphoric
+37003	37040	Elizabeth	Anaphoric
+37078	37238	Elizabeth	Anaphoric
+38461	38635	Sir William Lucas	Explicit
+38639	38778	Mr. Darcy	Implicit
+38807	38841	Sir William Lucas	Anaphoric
+38907	38980	Sir William Lucas	Anaphoric
+38984	39028	Mr. Darcy	Implicit
+39032	39135	Sir William Lucas	Implicit
+39139	39150	Mr. Darcy	Implicit
+39154	39216	Sir William Lucas	Implicit
+39220	39288	Mr. Darcy	Implicit
+39292	39329	Sir William Lucas	Implicit
+39351	39521	Sir William Lucas	Implicit
+39742	39954	Sir William Lucas	Anaphoric
+40160	40298	Elizabeth	Anaphoric
+40496	40726	Sir William Lucas	Implicit
+40730	40758	Elizabeth	Explicit
+40787	40930	Sir William Lucas	Implicit
+41118	41158	Miss Bingley	Explicit
+41162	41183	Mr. Darcy	Implicit
+41187	41507	Miss Bingley	Implicit
+41511	41712	Mr. Darcy	Implicit
+41898	41920	Mr. Darcy	Explicit
+41924	41946	Miss Bingley	Explicit
+41972	42071	Miss Bingley	Explicit
+42075	42274	Mr. Darcy	Implicit
+42278	42469	Miss Bingley	Implicit
+44739	44902	Mr. Bennet	Explicit
+45145	45170	Mrs. Bennet	Explicit
+45191	45345	Mrs. Bennet	Explicit
+45349	45414	Mr. Bennet	Implicit
+45418	45475	Mrs. Bennet	Implicit
+45479	45702	Mr. Bennet	Implicit
+45706	46220	Mrs. Bennet	Implicit
+46224	46229	Lydia	Explicit
+46245	46426	Lydia	Explicit
+46691	46811	Mrs. Bennet	Anaphoric
+46815	46839	Jane	Explicit
+47300	47318	Lydia	Explicit
+47334	47377	Lydia	Explicit
+47381	47392	Mrs. Bennet	Explicit
+47413	47434	Mrs. Bennet	Explicit
+47438	47462	Jane	Explicit
+47477	47588	Mrs. Bennet	Implicit
+47592	47620	Elizabeth	Explicit
+47639	47699	Elizabeth	Explicit
+47703	47814	Mrs. Bennet	Implicit
+47818	47852	Jane	Implicit
+47856	47972	Mrs. Bennet	Implicit
+47976	48037	Mr. Bennet	Implicit
+48041	48073	Elizabeth	Explicit
+48092	48129	Elizabeth	Explicit
+48587	48625	Mrs. Bennet	Explicit
+49361	49375	Mr. Bennet	Explicit
+49435	49606	Mr. Bennet	Explicit
+49610	49829	Mrs. Bennet	Implicit
+50031	50055	Mrs. Bennet	Anaphoric
+50076	50173	Mrs. Bennet	Anaphoric
+50177	50230	Elizabeth	Implicit
+50234	50262	Mr. Bennet	Anaphoric
+50282	50305	Mr. Bennet	Anaphoric
+50309	50446	Elizabeth	Implicit
+50450	50492	Mary	Explicit
+50510	50647	Mary	Explicit
+50799	50816	Lydia	Explicit
+50853	50915	Lydia	Explicit
+55523	55679	Mrs. Hurst	Explicit
+55683	55885	Miss Bingley	Implicit
+55889	56062	Mrs. Hurst	Implicit
+56066	56105	Mr. Bingley	Explicit
+56122	56295	Mr. Bingley	Explicit
+56299	56339	Miss Bingley	Explicit
+56361	56457	Miss Bingley	Explicit
+56461	56475	Mr. Darcy	Implicit
+56479	56739	Miss Bingley	Implicit
+56743	56802	Mr. Bingley	Explicit
+56820	56843	Miss Bingley	Explicit
+56888	56961	Miss Bingley	Explicit
+56965	56976	Mr. Darcy	Anaphoric
+56991	57028	Mr. Darcy	Anaphoric
+57097	57324	Mrs. Hurst	Explicit
+57328	57401	Miss Bingley	Implicit
+57405	57468	Mrs. Hurst	Implicit
+57472	57488	Miss Bingley	Anaphoric
+57542	57592	Mr. Bingley	Explicit
+57610	57656	Mr. Bingley	Explicit
+57660	57758	Mr. Darcy	Explicit
+58652	58683	Mr. Hurst	Anaphoric
+58695	58719	Mr. Hurst	Anaphoric
+58723	58741	Miss Bingley	Explicit
+58763	58838	Miss Bingley	Explicit
+58842	58889	Elizabeth	Explicit
+58909	58971	Elizabeth	Explicit
+58975	59026	Mr. Bingley	Explicit
+59043	59105	Mr. Bingley	Explicit
+59285	59445	Mr. Bingley	Implicit
+59534	59550	Miss Bingley	Explicit
+59572	59696	Miss Bingley	Explicit
+59700	59720	Mr. Darcy	Anaphoric
+59735	59776	Mr. Darcy	Anaphoric
+59780	59856	Miss Bingley	Implicit
+59860	59934	Mr. Darcy	Implicit
+59938	60114	Miss Bingley	Implicit
+60118	60132	Mr. Bingley	Implicit
+60136	60306	Miss Bingley	Implicit
+60310	60379	Mr. Bingley	Implicit
+60383	60422	Miss Bingley	Implicit
+60426	60529	Mr. Bingley	Implicit
+60780	60822	Miss Bingley	Explicit
+60844	60872	Miss Bingley	Explicit
+60876	60960	Mr. Darcy	Implicit
+60964	61169	Miss Bingley	Implicit
+61173	61193	Mr. Bingley	Explicit
+61210	61289	Mr. Bingley	Explicit
+61293	61358	Miss Bingley	Implicit
+61362	61615	Mr. Bingley	Implicit
+61619	61669	Mr. Darcy	Explicit
+61684	62016	Mr. Darcy	Explicit
+62020	62037	Miss Bingley	Explicit
+62060	62065	Elizabeth	Explicit
+62088	62159	Elizabeth	Explicit
+62163	62203	Mr. Darcy	Implicit
+62207	62221	Miss Bingley	Anaphoric
+62254	62659	Miss Bingley	Anaphoric
+62663	62689	Mr. Darcy	Explicit
+62705	62818	Mr. Darcy	Explicit
+62822	62936	Elizabeth	Implicit
+62940	63017	Mr. Darcy	Implicit
+63021	63144	Elizabeth	Implicit
+63510	63523	Miss Bingley	Explicit
+63578	63788	Miss Bingley	Explicit
+63792	63804	Mr. Darcy	Explicit
+63865	64011	Mr. Darcy	Explicit

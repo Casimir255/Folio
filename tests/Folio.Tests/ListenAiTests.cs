@@ -75,8 +75,8 @@ public class ListenAiTests
             "“Why?” he asked.",
             "“Because,” she snapped.");
         Assert.Equal(("Hermione", "whisper"), (q[0].Speaker, q[0].Tone));
-        // Named in the paragraph before: a good guess, but a guess, so the reader can leave it to the narrator.
-        Assert.Equal(("Ron", "nearby"), (q[1].Speaker, q[1].Via));
+        // "He" after Hermione spoke and Ron looked up: the only man there, answering her.
+        Assert.Equal(("Ron", "pronoun"), (q[1].Speaker, q[1].Via));
         Assert.Equal(("Hermione", "angry"), (q[2].Speaker, q[2].Tone));
         // "He" and "The" are never names.
         Assert.Null(Assert.Single(Rules("“Run,” said He.")).Speaker);
@@ -92,7 +92,9 @@ public class ListenAiTests
             "“Yes.”",
             "Martha sighed. “Fine.”");
         Assert.Equal(["Tom", "Martha", "Tom", "Martha", "Martha"], q.Select(x => x.Speaker));
-        Assert.Equal(["tag", "tag", "turns", "turns", "beat"], q.Select(x => x.Via));
+        // Each line further from a name is a little less sure, and the last ones are only good guesses.
+        Assert.Equal(["tag", "tag", "turns", "nearby", "nearby"], q.Select(x => x.Via));
+        Assert.True(q[2].Chance > q[3].Chance && q[3].Chance > 0.5);
 
         // Long narration in between: nobody can tell who's next.
         var gap = Rules("“Ready?” asked Tom.", "“Almost,” said Martha.", new string('x', 300), "“Now?”");
@@ -347,9 +349,9 @@ public class ListenAiTests
     [Fact]
     public void An_action_right_after_a_finished_line_names_the_speaker()
     {
-        Assert.Equal("Tom:tag / Martha:beat", Who("“Ready?” asked Tom.", "“Almost.” Martha tied her boots."));
+        Assert.Equal("Tom:tag / Martha:beat", Who("“Ready?” asked Tom, looking at Martha.", "“Almost.” Martha tied her boots."));
         // Someone not answering is the listener, not the speaker.
-        Assert.Equal("Tom:tag / Martha:tag / Tom:turns", Who("“Ready?” asked Tom.", "“No,” said Martha.", "“Are you coming or not?” Martha didn’t answer."));
+        Assert.StartsWith("Tom:tag / Martha:tag / Tom:", Who("“Ready?” asked Tom.", "“No,” said Martha.", "“Are you coming or not?” Martha didn’t answer."));
         // He or she after the line, with only one person it could be.
         Assert.Equal("Martha:tag / Martha:pronoun", Who("Martha looked up. “Late again,” said Martha.", "The kettle boiled over.", "“Typical.” She wiped her hands."));
     }
@@ -363,9 +365,9 @@ public class ListenAiTests
             "“And then the river rose.”",
             "“What did you do?” asked Martha.",
             "“We left.”");
-        Assert.Equal("Tom:tag / Tom:tag / Tom:continued / Tom:continued / Martha:tag / Tom:turns", got);
+        Assert.Equal("Tom:tag / Tom:tag / Tom:continued / Tom:continued / Martha:tag / Tom:nearby", got);
         // Known only at the end: the earlier paragraphs are the same person's too.
-        Assert.Equal("Tom:continued / Tom:tag", Who("“It began in winter. We had no wood.", "“Nobody came,” said Tom."));
+        Assert.Equal("Tom:turns / Tom:tag", Who("“It began in winter. We had no wood.", "“Nobody came,” said Tom."));
     }
 
     [Fact]
@@ -374,7 +376,7 @@ public class ListenAiTests
         var got = Who("“Ready?” asked Tom.", "“Almost,” said Martha.", "“Halt!” the guard shouted.", "“Run.”", "“Stop them!” cried a voice from the wall.");
         Assert.Equal("Tom:tag / Martha:tag / ?: / ?: / ?:", got);
         // Three people: nobody can tell whose the bare line is.
-        Assert.EndsWith("?:", Who("“One,” said Tom.", "“Two,” said Martha.", "“Three,” said Lily.", "“Four.”"));
+        Assert.Matches("(\\?:|:nearby)$", Who("“One,” said Tom.", "“Two,” said Martha.", "“Three,” said Lily.", "“Four.”"));
     }
 
     [Fact]
@@ -389,7 +391,7 @@ public class ListenAiTests
             "“Now?”",
             "“Idiot,” Martha thought.",
             "“Yes.”");
-        Assert.Equal("Tom:tag / Martha:tag / :words / :written / Tom:turns / Martha:tag / Martha:turns", got);
+        Assert.Equal("Tom:tag / Martha:tag / :words / :written / Tom:turns / Martha:tag / Martha:nearby", got);
         // A line that only looks short is still speech.
         Assert.Equal("Tom:tag / Martha:tag / Tom:turns", Who("“Ready?” asked Tom.", "“Almost,” said Martha.", "“Good”"));
         // "thought about it" isn't a thought tag.

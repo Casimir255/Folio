@@ -1,0 +1,268 @@
+1475	1494	Dr. Watson	Anaphoric
+1506	1526	Dr. Watson	Anaphoric
+1613	1627	Mr. Sherlock Holmes	Anaphoric
+1639	1692	Mr. Sherlock Holmes	Anaphoric
+1696	1707	Dr. Watson	Anaphoric
+1733	1841	Dr. Watson	Anaphoric
+1872	1902	Mr. Sherlock Holmes	Anaphoric
+1914	2099	Mr. Sherlock Holmes	Anaphoric
+2103	2116	Dr. Watson	Anaphoric
+2138	2686	Dr. Watson	Anaphoric
+2858	2866	Mr. Sherlock Holmes	Anaphoric
+2878	3274	Mr. Sherlock Holmes	Anaphoric
+3278	3308	Dr. Watson	Anaphoric
+3341	3382	Mr. Sherlock Holmes	Anaphoric
+3398	3916	Mr. Sherlock Holmes	Anaphoric
+3920	3932	Dr. Watson	Anaphoric
+3954	4097	Dr. Watson	Anaphoric
+4126	4144	Mr. Sherlock Holmes	Anaphoric
+4156	4480	Mr. Sherlock Holmes	Anaphoric
+4484	4510	Dr. Watson	Anaphoric
+4529	4563	Dr. Watson	Anaphoric
+4567	4824	Mr. Sherlock Holmes	Implicit
+5438	5489	Mr. Sherlock Holmes	Explicit
+5556	6169	Mr. Sherlock Holmes	Explicit
+6438	6473	Dr. Watson	Anaphoric
+6485	6523	Mr. Sherlock Holmes	Explicit
+6557	6835	Mr. Sherlock Holmes	Explicit
+6839	6850	Dr. Watson	Implicit
+6854	6874	Mr. Sherlock Holmes	Anaphoric
+6897	7664	Mr. Sherlock Holmes	Anaphoric
+7668	7713	Dr. Watson	Anaphoric
+7729	8287	Mr. Sherlock Holmes	Implicit
+8291	8302	Dr. Watson	Anaphoric
+8328	8558	Dr. Watson	Anaphoric
+8562	8574	Mr. Sherlock Holmes	Anaphoric
+8682	8852	Mr. Sherlock Holmes	Anaphoric
+8856	8862	Dr. Watson	Anaphoric
+8873	9021	Dr. Watson	Anaphoric
+9025	9049	Mr. Sherlock Holmes	Anaphoric
+9091	9642	Mr. Sherlock Holmes	Anaphoric
+9646	9685	Dr. Watson	Implicit
+9689	10031	Mr. Sherlock Holmes	Implicit
+10035	10067	Dr. Watson	Anaphoric
+10105	10242	Dr. Watson	Anaphoric
+10246	10262	Mr. Sherlock Holmes	Anaphoric
+10278	10412	Mr. Sherlock Holmes	Anaphoric
+10416	10780	Dr. Watson	Implicit
+11288	11314	Mr. Sherlock Holmes	Anaphoric
+11330	11409	Mr. Sherlock Holmes	Anaphoric
+11413	11427	Dr. Watson	Anaphoric
+11442	11481	Dr. Watson	Anaphoric
+11644	11708	Mr. Sherlock Holmes	Anaphoric
+11781	11905	Mr. Sherlock Holmes	Anaphoric
+11909	11965	Dr. Watson	Implicit
+11969	12365	Mr. Sherlock Holmes	Implicit
+12369	12383	Dr. Watson	Anaphoric
+12394	12408	Dr. Watson	Anaphoric
+12412	12675	Mr. Sherlock Holmes	Implicit
+12783	12815	Dr. Watson	Anaphoric
+12826	13172	Dr. Watson	Anaphoric
+13176	13191	Mr. Sherlock Holmes	Anaphoric
+13211	13448	Mr. Sherlock Holmes	Anaphoric
+13452	13571	Dr. Watson	Implicit
+13575	13694	Mr. Sherlock Holmes	Implicit
+13698	13729	Dr. Watson	Implicit
+13733	14514	Mr. Sherlock Holmes	Implicit
+14568	15441	Mr. Sherlock Holmes	Implicit
+15445	15472	Dr. Watson	Anaphoric
+15487	15655	Dr. Watson	Anaphoric
+15659	16186	Mr. Sherlock Holmes	Implicit
+16322	16348	Mrs. Hudson	Anaphoric
+16387	16405	Mr. Sherlock Holmes	Anaphoric
+16417	16552	Mr. Sherlock Holmes	Anaphoric
+17606	17637	Miss Morstan	Anaphoric
+17650	17803	Miss Morstan	Anaphoric
+17807	17828	Mr. Sherlock Holmes	Anaphoric
+17857	17968	Mr. Sherlock Holmes	Anaphoric
+17972	18153	Miss Morstan	Implicit
+18326	18342	Mr. Sherlock Holmes	Anaphoric
+18430	18461	Dr. Watson	Anaphoric
+18564	18579	Miss Morstan	Anaphoric
+18592	18663	Miss Morstan	Anaphoric
+18694	18702	Miss Morstan	Anaphoric
+18720	19876	Miss Morstan	Anaphoric
+19954	19963	Mr. Sherlock Holmes	Explicit
+20004	20072	Miss Morstan	Implicit
+20076	20088	Mr. Sherlock Holmes	Implicit
+20092	20320	Miss Morstan	Implicit
+20324	20351	Mr. Sherlock Holmes	Implicit
+20355	20619	Miss Morstan	Implicit
+20623	20639	Mr. Sherlock Holmes	Explicit
+20660	21590	Miss Morstan	Implicit
+21691	21726	Mr. Sherlock Holmes	Explicit
+21751	21785	Mr. Sherlock Holmes	Explicit
+21789	21930	Miss Morstan	Implicit
+21934	21944	Mr. Sherlock Holmes	Explicit
+21960	22171	Mr. Sherlock Holmes	Explicit
+22431	22522	Mr. Sherlock Holmes	Explicit
+22526	22565	Miss Morstan	Implicit
+22569	22728	Mr. Sherlock Holmes	Implicit
+22732	22750	Miss Morstan	Anaphoric
+22819	22847	Dr. Watson	Anaphoric
+22869	22896	Dr. Watson	Anaphoric
+22900	22923	Miss Morstan	Anaphoric
+22940	23053	Miss Morstan	Anaphoric
+23057	23079	Mr. Sherlock Holmes	Explicit
+23095	23196	Mr. Sherlock Holmes	Explicit
+23200	23217	Miss Morstan	Anaphoric
+23275	23357	Mr. Sherlock Holmes	Anaphoric
+23456	23500	Mr. Sherlock Holmes	Anaphoric
+23523	23830	Mr. Sherlock Holmes	Anaphoric
+23834	23863	Miss Morstan	Implicit
+23867	24059	Mr. Sherlock Holmes	Implicit
+24063	24075	Miss Morstan	Anaphoric
+24367	24396	Dr. Watson	Anaphoric
+24509	24516	Mr. Sherlock Holmes	Anaphoric
+24539	24557	Mr. Sherlock Holmes	Anaphoric
+24561	24612	Dr. Watson	Anaphoric
+24624	24678	Dr. Watson	Anaphoric
+24700	24730	Mr. Sherlock Holmes	Anaphoric
+24742	25178	Mr. Sherlock Holmes	Anaphoric
+25182	25204	Dr. Watson	Implicit
+25208	25371	Mr. Sherlock Holmes	Implicit
+25375	25401	Dr. Watson	Anaphoric
+25416	25469	Dr. Watson	Anaphoric
+25496	25521	Mr. Sherlock Holmes	Anaphoric
+25533	25972	Mr. Sherlock Holmes	Anaphoric
+27089	27130	Mr. Sherlock Holmes	Anaphoric
+27196	27246	Mr. Sherlock Holmes	Anaphoric
+27250	27283	Dr. Watson	Implicit
+27287	27613	Mr. Sherlock Holmes	Implicit
+27617	27684	Dr. Watson	Implicit
+27688	28405	Mr. Sherlock Holmes	Implicit
+28409	28723	Dr. Watson	Implicit
+28727	28784	Mr. Sherlock Holmes	Explicit
+28820	29008	Mr. Sherlock Holmes	Explicit
+29562	29614	Miss Morstan	Anaphoric
+29627	30001	Miss Morstan	Anaphoric
+30146	30187	Mr. Sherlock Holmes	Anaphoric
+30203	30630	Mr. Sherlock Holmes	Anaphoric
+30712	30910	Mr. Sherlock Holmes	Anaphoric
+30914	30957	Miss Morstan	Implicit
+30961	31177	Mr. Sherlock Holmes	Implicit
+33047	33094	A Small, Dark, Brisk Man	Anaphoric
+33108	33166	Miss Morstan	Anaphoric
+33252	33277	A Small, Dark, Brisk Man	Anaphoric
+33318	33412	A Small, Dark, Brisk Man	Anaphoric
+33416	33443	Miss Morstan	Anaphoric
+34880	34894	Mr. Sherlock Holmes	Anaphoric
+34906	35099	Mr. Sherlock Holmes	Anaphoric
+35310	35326	Mr. Sherlock Holmes	Anaphoric
+35348	35492	Mr. Sherlock Holmes	Anaphoric
+36420	36441	A Hindoo Servant	Anaphoric
+36527	36558	A High Piping Voice	Anaphoric
+36571	36599	A High Piping Voice	Anaphoric
+37528	37555	A High Piping Voice	Anaphoric
+37600	37766	A High Piping Voice	Anaphoric
+38549	38569	A High Piping Voice	Anaphoric
+38620	38690	A High Piping Voice	Anaphoric
+38694	38746	Miss Morstan	Implicit
+38750	38763	A High Piping Voice	Anaphoric
+38790	39011	A High Piping Voice	Anaphoric
+39175	39199	Dr. Watson	Anaphoric
+39210	39243	Dr. Watson	Anaphoric
+39247	39288	A High Piping Voice	Anaphoric
+39312	39543	A High Piping Voice	Anaphoric
+39729	39765	Miss Morstan	Anaphoric
+39779	39812	A High Piping Voice	Anaphoric
+39824	40309	A High Piping Voice	Anaphoric
+40406	40418	Mr. Sherlock Holmes	Explicit
+40434	40484	Mr. Sherlock Holmes	Explicit
+40520	40547	A High Piping Voice	Anaphoric
+40559	40854	A High Piping Voice	Anaphoric
+41140	41198	A High Piping Voice	Anaphoric
+41210	42199	A High Piping Voice	Anaphoric
+42203	42234	Miss Morstan	Explicit
+42256	42412	Miss Morstan	Explicit
+42416	42451	A High Piping Voice	Anaphoric
+42467	42800	A High Piping Voice	Anaphoric
+42804	42876	Dr. Watson	Anaphoric
+42944	42965	A High Piping Voice	Anaphoric
+42978	43291	A High Piping Voice	Anaphoric
+43294	43759	A High Piping Voice	Anaphoric
+43762	44210	A High Piping Voice	Anaphoric
+44211	44921	A High Piping Voice	Anaphoric
+44924	45457	A High Piping Voice	Anaphoric
+45458	45786	A High Piping Voice	Anaphoric
+45814	45822	A High Piping Voice	Anaphoric
+46635	46648	A High Piping Voice	Anaphoric
+49200	49352	A High Piping Voice	Anaphoric
+49401	49853	A High Piping Voice	Anaphoric
+49857	50395	A High Piping Voice	Anaphoric
+50419	50793	A High Piping Voice	Anaphoric
+51713	51730	A High Piping Voice	Anaphoric
+51742	52665	A High Piping Voice	Anaphoric
+52669	52693	Miss Morstan	Anaphoric
+52727	52756	Miss Morstan	Anaphoric
+52805	52827	A High Piping Voice	Anaphoric
+52839	53095	A High Piping Voice	Anaphoric
+53129	53703	A High Piping Voice	Anaphoric
+53931	53975	Mr. Sherlock Holmes	Anaphoric
+53987	54218	Mr. Sherlock Holmes	Anaphoric
+54638	54668	A High Piping Voice	Anaphoric
+54720	54758	A High Piping Voice	Anaphoric
+54988	55019	A High Piping Voice	Anaphoric
+55031	56046	A High Piping Voice	Anaphoric
+57239	57280	A High Piping Voice	Explicit
+58099	58112	Mcmurdo	Anaphoric
+58149	58205	A High Piping Voice	Implicit
+58456	58547	Mcmurdo	Implicit
+58551	58643	A High Piping Voice	Implicit
+58647	58839	Mcmurdo	Implicit
+58945	58977	A High Piping Voice	Anaphoric
+58989	59112	A High Piping Voice	Anaphoric
+59116	59141	Mcmurdo	Anaphoric
+59173	59325	Mcmurdo	Anaphoric
+59329	59353	Mr. Sherlock Holmes	Explicit
+59389	59557	Mr. Sherlock Holmes	Explicit
+59561	59585	Mcmurdo	Anaphoric
+59614	59917	Mcmurdo	Anaphoric
+59921	60017	Mr. Sherlock Holmes	Explicit
+60043	60099	Mr. Sherlock Holmes	Explicit
+60103	60155	Mcmurdo	Anaphoric
+60171	60280	Mcmurdo	Anaphoric
+60673	60696	A High Piping Voice	Anaphoric
+60708	60864	A High Piping Voice	Anaphoric
+60868	60914	Mr. Sherlock Holmes	Explicit
+60932	61221	A High Piping Voice	Implicit
+61225	61230	Mr. Sherlock Holmes	Explicit
+61246	61315	Mr. Sherlock Holmes	Explicit
+61319	61595	A High Piping Voice	Implicit
+61954	61975	A High Piping Voice	Explicit
+61991	62066	A High Piping Voice	Explicit
+62218	62315	Mrs. Bernstone	Implicit
+63235	63256	Miss Morstan	Anaphoric
+63285	63465	Dr. Watson	Implicit
+63469	63493	Mr. Sherlock Holmes	Explicit
+63509	63664	Mr. Sherlock Holmes	Explicit
+63810	63852	A High Piping Voice	Anaphoric
+63865	63908	A High Piping Voice	Anaphoric
+64089	64109	Mr. Sherlock Holmes	Explicit
+64150	64158	A High Piping Voice	Explicit
+64186	64234	A High Piping Voice	Explicit
+64501	64532	Mrs. Bernstone	Anaphoric
+64570	64640	Mrs. Bernstone	Anaphoric
+64811	64863	Mrs. Bernstone	Anaphoric
+64881	65246	Mrs. Bernstone	Anaphoric
+66609	66653	Mr. Sherlock Holmes	Anaphoric
+66709	66732	Mr. Sherlock Holmes	Anaphoric
+67524	67541	Dr. Watson	Anaphoric
+67562	67581	Dr. Watson	Anaphoric
+67585	67609	Mr. Sherlock Holmes	Anaphoric
+69252	69260	Mr. Sherlock Holmes	Anaphoric
+69403	69440	Dr. Watson	Anaphoric
+69453	69469	Mr. Sherlock Holmes	Anaphoric
+69509	69538	Mr. Sherlock Holmes	Anaphoric
+69630	69652	Dr. Watson	Anaphoric
+69664	69735	Mr. Sherlock Holmes	Implicit
+69918	69957	Dr. Watson	Anaphoric
+69968	70003	Dr. Watson	Anaphoric
+70007	70023	Mr. Sherlock Holmes	Anaphoric
+70039	70134	Mr. Sherlock Holmes	Anaphoric
+70388	70409	A High Piping Voice	Anaphoric
+70421	70643	A High Piping Voice	Anaphoric
+70647	70666	Mr. Sherlock Holmes	Implicit
+70670	71007	A High Piping Voice	Implicit
+71083	71123	Mr. Sherlock Holmes	Explicit
+71183	71338	Mr. Sherlock Holmes	Explicit
