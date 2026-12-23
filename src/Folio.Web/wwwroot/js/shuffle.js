@@ -1,7 +1,7 @@
 // Shelf shuffle: picks a random unread book. When the books are on screen as spines, a light
 // hops along the shelf and slows down before it settles on the pick, then a card offers to start reading.
 (() => {
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const { esc } = folio;
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     let running = false;

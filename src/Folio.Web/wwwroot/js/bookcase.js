@@ -1,7 +1,7 @@
 // Bookcase behaviour: spine colours from covers, a details card on click, and drag and drop
 // (reorder within a shelf, or drop onto another shelf to add the book there).
 (() => {
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const { esc } = folio;
 
     // ---- spine colours from cover images ----
     const colorKey = 'folio.spineColors.v1';

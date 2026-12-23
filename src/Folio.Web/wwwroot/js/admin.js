@@ -1,6 +1,5 @@
 (() => {
-    const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const err = async res => (await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`;
+    const { json, err } = folio;
 
     document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => document.getElementById(b.dataset.open).showModal()));
 

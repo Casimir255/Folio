@@ -2,7 +2,7 @@
 (() => {
     const bookId = document.querySelector('.details')?.dataset.book;
     if (!bookId) return;
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
 
     async function moreLikeThis() {
         const section = document.getElementById('more-like'), row = document.getElementById('more-like-row');

@@ -2,7 +2,7 @@
 // the voice list, your account's listening defaults, each book's cast, automatic character voices,
 // and the "Character voices" editor.
 window.FolioVoices = (() => {
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
     const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
     // ---------- the voice list ----------

@@ -5,7 +5,7 @@
     const btn = $('story-btn'), panel = $('story-panel'), body = $('story-body');
     if (!btn || !panel) return;
     const bookId = document.body.dataset.bookId;
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
     let adapter = null, ai = null, tab = 'story', data = null, timer = null, filter = '';
 
     // ---- the panel ----

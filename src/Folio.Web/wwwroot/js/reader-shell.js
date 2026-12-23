@@ -6,8 +6,7 @@ window.FolioReader = (() => {
     const body = document.body;
     const bookId = body.dataset.bookId;
     const format = body.dataset.format;
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const json = (method, data) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const { esc, json } = folio;
     const colors = ['yellow', 'green', 'blue', 'pink', 'purple'];
 
     const settingsKey = 'folio.reader.settings';

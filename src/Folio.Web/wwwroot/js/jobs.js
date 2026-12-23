@@ -11,7 +11,7 @@
         const s = (Date.now() - new Date(iso)) / 1000;
         return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : new Date(iso).toLocaleDateString();
     };
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
     async function post(url, opts = {}) {
         const res = await folio.api(url, { method: 'POST', ...opts });
         if (!res.ok) { const e = await res.json().catch(() => ({})); folio.toast?.(e.error ?? e.detail ?? `Failed (${res.status})`) ?? alertless(e.error); }

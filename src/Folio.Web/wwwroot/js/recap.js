@@ -8,7 +8,7 @@
     const OFFER_AFTER_DAYS = 3;
     let adapter = null, run = 0;
 
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
     function show(...nodes) { out.replaceChildren(...nodes); }
     function waiting(message, progress) {
         const bar = el('div', 'recap-bar'); const fill = el('div'); fill.style.width = `${Math.round((progress ?? 0) * 100)}%`; bar.append(fill);

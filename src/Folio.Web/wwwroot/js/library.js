@@ -3,7 +3,7 @@
     const status = document.getElementById('upload-status');
     const dropzone = document.getElementById('dropzone');
     const accepted = ['.epub', '.pdf', '.cbz'];
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const { esc } = folio;
     const size = b => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`;
 
     // ---- uploads with a progress bar per file ----
