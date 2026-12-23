@@ -81,7 +81,10 @@ public static partial class JobEndpoints
             if (AiSettings.StoppedKinds((await ai.GetAsync()).Off).Contains(job.Kind)) return Results.Conflict(new { error = "That AI feature is switched off." });
             if (job.Kind == JobKinds.Summarize && job.BookId is { } bookId)
                 await db.ChapterSummaries.Where(c => c.BookId == bookId).ExecuteDeleteAsync(); // start the summaries afresh
-            var again = await queue.EnqueueAsync(job.Kind, job.BookId, job.UserId, job.Input, JobQueue.Normal);
+            // An old speakers job runs again as what replaced it.
+            var again = job.Kind == JobKinds.RetiredListenAi
+                ? await queue.EnqueueAsync(JobKinds.Prepare, job.BookId, priority: JobQueue.Normal)
+                : await queue.EnqueueAsync(job.Kind, job.BookId, job.UserId, job.Input, JobQueue.Normal);
             return Results.Ok(new { id = again.Id });
         });
         admin.MapDelete("/jobs/finished", async (ApplicationDbContext db) =>

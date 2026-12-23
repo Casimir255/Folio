@@ -15,8 +15,11 @@ public static class JobKinds
     public const string Recap = "recap";
     /// <summary>Fetch the local AI model file.</summary>
     public const string DownloadModel = "download-model";
-    /// <summary>Speakers, moods, character voices and pronunciations for listen mode, from the local model.</summary>
-    public const string ListenAi = "listen-ai";
+    /// <summary>
+    /// The job that found speakers and moods before "Prepare a book" took that over. Nothing queues it any more;
+    /// the name is kept so that old rows in the job history still read well and a waiting one becomes a Prepare job.
+    /// </summary>
+    public const string RetiredListenAi = "listen-ai";
     /// <summary>"Who's this?" for one reader at one spot.</summary>
     public const string WhoIs = "whois";
     /// <summary>Vectors for search by meaning and "More like this", from the small embedding model.</summary>
@@ -31,7 +34,7 @@ public static class JobKinds
         Summarize => "Summarize chapters",
         Recap => "Previously on…",
         DownloadModel => "Download AI model",
-        ListenAi => "Find speakers and moods",
+        RetiredListenAi => "Find speakers and moods",
         WhoIs => "Who's this?",
         Embed => "Index for search by meaning",
         FindNames => "Find the people in a book",
@@ -144,6 +147,9 @@ public class JobRunner(IServiceScopeFactory scopes, ILogger<JobRunner> logger) :
         var db = services.GetRequiredService<ApplicationDbContext>();
         // Anything that was running when the server stopped starts again.
         await db.Jobs.Where(j => j.Status == JobStatus.Running).ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, JobStatus.Queued), ct);
+        // A speakers job left waiting by an older version of Folio: preparing the book does that work now.
+        await db.Jobs.Where(j => j.Status == JobStatus.Queued && j.Kind == JobKinds.RetiredListenAi)
+            .ExecuteUpdateAsync(s => s.SetProperty(j => j.Kind, JobKinds.Prepare).SetProperty(j => j.Input, (string?)null), ct);
         _paused = await services.GetRequiredService<ServerSettings>().GetAsync(PausedKey) == "true";
         await BackfillAsync(services, ct);
     }

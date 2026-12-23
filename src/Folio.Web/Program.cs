@@ -57,7 +57,6 @@ builder.Services.AddScoped<IJobHandler, IndexJob>();
 builder.Services.AddScoped<IJobHandler, SummarizeJob>();
 builder.Services.AddScoped<IJobHandler, RecapJob>();
 builder.Services.AddScoped<IJobHandler, DownloadModelJob>();
-builder.Services.AddScoped<IJobHandler, ListenAiJob>();
 builder.Services.AddScoped<IJobHandler, PrepareJob>();
 builder.Services.AddScoped<ListenAiService>();
 builder.Services.AddScoped<StoryService>();

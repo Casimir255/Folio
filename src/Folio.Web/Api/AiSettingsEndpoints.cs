@@ -83,7 +83,7 @@ public static partial class JobEndpoints
             var dropped = AiSettings.StoppedKinds(after.Off).Except(AiSettings.StoppedKinds(before.Off)).ToList();
             if (dropped.Count > 0) await runner.DropAsync(db, dropped);
             // Preparing a book is several features in one job: one that is running starts again without what was switched off.
-            if (after.Off.Except(before.Off).Any() || before.UsePicks && !after.UsePicks) await runner.RestartAsync(db, [JobKinds.Prepare, JobKinds.ListenAi]);
+            if (after.Off.Except(before.Off).Any() || before.UsePicks && !after.UsePicks) await runner.RestartAsync(db, [JobKinds.Prepare]);
             runner.Wake();
             if (generator is LlamaTextGenerator llama && (!after.Enabled || after.ModelPath != before.ModelPath || after.GpuLayers != before.GpuLayers))
                 await llama.UnloadAsync();

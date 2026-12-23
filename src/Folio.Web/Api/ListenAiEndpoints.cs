@@ -19,7 +19,7 @@ public static partial class JobEndpoints
             var userId = user.UserId();
             if (!await db.Books.AnyAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct)) return Results.NotFound();
             var c = await ai.GetAsync();
-            var job = await db.Jobs.Where(j => (j.Kind == JobKinds.Prepare || j.Kind == JobKinds.ListenAi) && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
+            var job = await db.Jobs.Where(j => j.Kind == JobKinds.Prepare && j.BookId == id).OrderByDescending(j => j.Id).FirstOrDefaultAsync(ct);
             return Results.Ok(new
             {
                 // Preparing a book needs speakers switched on, so that is what readers are told about.
@@ -83,7 +83,7 @@ public static partial class JobEndpoints
             if (book.OwnerId == userId || user.IsInRole(Roles.Admin))
             {
                 await db.BookInsights.Where(i => i.BookId == id && SpeakerKinds.Contains(i.Kind)).ExecuteDeleteAsync();
-                await db.Jobs.Where(j => j.BookId == id && (j.Kind == JobKinds.FindNames || j.Kind == JobKinds.ListenAi || j.Kind == JobKinds.Prepare) && j.Status == JobStatus.Done).ExecuteDeleteAsync();
+                await db.Jobs.Where(j => j.BookId == id && (j.Kind == JobKinds.FindNames || j.Kind == JobKinds.Prepare) && j.Status == JobStatus.Done).ExecuteDeleteAsync();
                 if ((await ai.GetAsync()).Has(AiFeature.Names) && book.Format == BookFormat.Epub) await queue.EnqueueAsync(JobKinds.FindNames, id, priority: JobQueue.Normal);
             }
             var cast = await db.BookCasts.FirstOrDefaultAsync(c => c.UserId == userId && c.BookId == id);

@@ -34,10 +34,10 @@ public class AiSettings(ServerSettings settings, IOptions<FolioOptions> options)
     public const string EnabledKey = "Ai.Enabled", ModelUrlKey = "Ai.ModelUrl", GpuLayersKey = "Ai.GpuLayers", SummarizeOnAddKey = "Ai.SummarizeOnAdd",
         EmbedModelUrlKey = "Ai.EmbedModelUrl", OffKey = "Ai.Off", SpeakerPicksKey = "Ai.SpeakerPicks";
 
-    /// <summary>The background work behind each feature, so switching one off also clears its queue. Moods come with speakers.</summary>
+    /// <summary>The background work behind each feature, so switching one off also clears its queue. Speakers and moods are part of preparing a book (see StoppedKinds).</summary>
     public static readonly IReadOnlyDictionary<AiFeature, string> JobKindOf = new Dictionary<AiFeature, string>
     {
-        [AiFeature.Speakers] = JobKinds.ListenAi, [AiFeature.Summaries] = JobKinds.Summarize, [AiFeature.Recaps] = JobKinds.Recap,
+        [AiFeature.Summaries] = JobKinds.Summarize, [AiFeature.Recaps] = JobKinds.Recap,
         [AiFeature.WhoIs] = JobKinds.WhoIs, [AiFeature.Names] = JobKinds.FindNames, [AiFeature.Meaning] = JobKinds.Embed,
     };
 

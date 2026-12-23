@@ -428,17 +428,3 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         };
     }
 }
-
-/// <summary>Runs the listening AI over one book.</summary>
-public class ListenAiJob(ListenAiService listen, ApplicationDbContext db) : IJobHandler
-{
-    public string Kind => JobKinds.ListenAi;
-    public JobLane Lane => JobLane.Ai;
-
-    public async Task<string?> RunAsync(Job job, JobContext context, CancellationToken ct)
-    {
-        var book = await db.Books.FindAsync([job.BookId!.Value], ct) ?? throw new InvalidOperationException("The book is gone.");
-        await listen.AnalyzeAsync(book, context, ct);
-        return null;
-    }
-}
