@@ -33,6 +33,8 @@ services:
     depends_on:
       - kokoro
     restart: unless-stopped
+    # Keep the container's log small: three files of 10 MB at most.
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 
   # Self-hosted text-to-speech (https://github.com/remsky/Kokoro-FastAPI).
   # Runs on the CPU; for an NVIDIA GPU use ghcr.io/remsky/kokoro-fastapi-gpu and add:
@@ -42,6 +44,7 @@ services:
     image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
     container_name: folio-kokoro
     restart: unless-stopped
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
     # Not published to the network: only Folio talks to it. Uncomment to try its own web player on port 8880.
     # ports:
     #   - "8880:8880"
