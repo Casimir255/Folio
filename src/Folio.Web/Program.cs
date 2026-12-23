@@ -96,6 +96,7 @@ builder.Services.AddScoped<BookImportService>();
 builder.Services.AddScoped<Library>();
 builder.Services.AddScoped<ShelfQueries>();
 builder.Services.AddScoped<ReaderFonts>();
+builder.Services.AddScoped<SeriesService>();
 builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<NarrationService>();
 builder.Services.AddHttpClient<KokoroClient>(c => c.Timeout = TimeSpan.FromMinutes(3));

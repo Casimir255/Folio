@@ -29,6 +29,7 @@
     </section>
 }
 
+<partial name="_LibraryTabs" model='"books"' />
 <div class="library-toolbar">
     <h1 class="h3 m-0">Library <span class="count">@(Model.Books.Count == Model.Total ? Model.Total : $"{Model.Books.Count} of {Model.Total}")</span></h1>
     <div class="library-actions">

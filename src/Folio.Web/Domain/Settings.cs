@@ -21,6 +21,15 @@ public class UserPreference
     public int? StorageLimitMb { get; set; }
 }
 
+/// <summary>Which books Open Library says a series has. Asked for by a reader, kept so the page doesn't ask again.</summary>
+public class SeriesInfo
+{
+    /// <summary>The series' name in lower case.</summary>
+    public required string Key { get; set; }
+    public required string Json { get; set; }
+    public DateTimeOffset CheckedAt { get; set; }
+}
+
 /// <summary>A font someone uploaded for their own reading. The file is in the data folder under "fonts".</summary>
 public class ReaderFont
 {

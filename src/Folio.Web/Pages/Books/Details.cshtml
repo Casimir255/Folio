@@ -31,8 +31,11 @@
     <div class="details-body">
         <div class="view-mode">
             <h1 class="details-title">@b.Title</h1>
-            <div class="details-author">@(b.Authors ?? "Unknown author")</div>
-            @if (b.Series is not null) { <div class="details-series"><a href="/?q=@Uri.EscapeDataString(b.Series)&sort=Series">@b.SeriesLabel</a></div> }
+            <div class="details-author">
+                @if (b.Authors is null) { <text>Unknown author</text> }
+                @foreach (var (a, i) in SeriesService.AuthorsOf(b).Select((a, i) => (a, i))) { <text>@(i > 0 ? ", " : "")</text><a class="quiet-link" href="@AuthorsModel.Link(a)">@a</a> }
+            </div>
+            @if (b.Series is not null) { <div class="details-series"><a href="@SeriesModel.Link(b.Series)">@b.SeriesLabel</a></div> }
             <div class="stars @(b.Mine ? "" : "readonly")" data-rating="@(b.Rating ?? 0)" role="radiogroup" aria-label="Rating">
                 @for (var i = 1; i <= 5; i++) { <button type="button" data-star="@i" aria-label="@i star@(i > 1 ? "s" : "")" class="@(i <= (b.Rating ?? 0) ? "on" : "")">★</button> }
             </div>

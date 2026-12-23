@@ -671,3 +671,37 @@ a.shelf-name:hover { color: var(--accent); }
 .idea-book { position: relative; width: 96px; font-size: .78rem; cursor: pointer; }
 .idea-book input { position: absolute; top: 6px; left: 6px; z-index: 1; width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
 .idea-book:has(input:not(:checked)) .more-like-cover { opacity: .35; filter: grayscale(.8); }
+
+/* series and authors */
+.library-tabs { display: flex; gap: 1.25rem; margin-bottom: 1rem; border-bottom: 1px solid #e2ddd2; }
+.library-tabs a { color: var(--muted); text-decoration: none; padding: .35rem 0 .5rem; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.library-tabs a:hover { color: var(--ink); }
+.library-tabs a.active { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+.quiet-link { color: inherit; text-decoration: none; }
+.quiet-link:hover { color: var(--accent); text-decoration: underline; }
+.done-badge { position: absolute; right: 6px; bottom: 6px; width: 22px; height: 22px; border-radius: 50%; background: #3f7d4e; color: #fff; font-size: .75rem; display: flex; align-items: center; justify-content: center; }
+.series-head { display: flex; flex-wrap: wrap; gap: 1rem 2rem; justify-content: space-between; align-items: flex-start; margin-bottom: .75rem; }
+.series-progress { display: flex; align-items: center; gap: .75rem; }
+.series-progress .progress-line { width: 180px; }
+.series-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.series-number { position: absolute; top: -8px; left: -6px; z-index: 2; background: var(--ink); color: #fff; font-size: .72rem; font-weight: 700; border-radius: 999px; padding: .12rem .5rem; }
+.missing-cover { background: transparent; border: 2px dashed #cbc4b4; box-shadow: none; }
+.missing-cover:hover { transform: none; box-shadow: none; }
+.missing-cover img { opacity: .4; filter: grayscale(.6); }
+.missing-mark { height: 100%; display: flex; align-items: center; justify-content: center; text-align: center; padding: .75rem; font-family: Georgia, serif; color: var(--muted); }
+.missing-label { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: .7rem; padding: .2rem; background: rgba(247,245,240,.9); color: var(--muted); }
+.series-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 1rem; }
+.series-card, .author-card { display: flex; gap: 1rem; align-items: center; background: var(--card); border-radius: 10px; padding: .9rem; color: inherit; text-decoration: none; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.series-card:hover, .author-card:hover { color: inherit; box-shadow: 0 4px 14px rgba(0,0,0,.1); }
+.author-card[hidden] { display: none; }
+.series-card-body { min-width: 0; flex: 1; }
+.series-fan { position: relative; width: 116px; height: 108px; flex-shrink: 0; }
+.fan-cover { position: absolute; bottom: 0; width: 70px; aspect-ratio: 2/3; border-radius: 3px; overflow: hidden; box-shadow: 0 1px 5px rgba(0,0,0,.3); }
+.fan-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fan-cover:nth-last-child(1) { left: 0; } .fan-cover:nth-last-child(2) { left: 16px; bottom: 3px; }
+.fan-cover:nth-last-child(3) { left: 31px; bottom: 5px; } .fan-cover:nth-last-child(4) { left: 45px; bottom: 6px; }
+.author-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: .75rem; }
+.author-covers { display: flex; flex-shrink: 0; }
+.author-covers img { width: 38px; height: 57px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.author-covers img + img { margin-left: -20px; }
+.author-filter { max-width: 240px; }

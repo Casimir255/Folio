@@ -560,6 +560,24 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("ReadingProgress");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.SeriesInfo", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(300)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CheckedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("SeriesInfos");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.Shelf", b =>
                 {
                     b.Property<Guid>("Id")
