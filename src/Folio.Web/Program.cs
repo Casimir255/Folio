@@ -30,6 +30,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddDataProtection().PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(dataPath, "keys")));
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
+builder.Services.AddSingleton<SettingsCache>();
 builder.Services.AddScoped<ServerSettings>();
 builder.Services.AddSingleton<ActivityLog>();
 builder.Services.AddScoped<InviteService>();

@@ -16,7 +16,7 @@ public record RestoreResult(string SafetyBackup, int Files, int MissingBooks);
 /// Puts a backup back while the server runs. The current database is backed up first, and comes back by itself if
 /// anything goes wrong. Book files are only ever added, never removed.
 /// </summary>
-public partial class RestoreService(IOptions<FolioOptions> options, IServiceScopeFactory scopes, BackupService backups, JobRunner jobs, VectorIndex vectors, ILogger<RestoreService> logger)
+public partial class RestoreService(IOptions<FolioOptions> options, IServiceScopeFactory scopes, BackupService backups, JobRunner jobs, VectorIndex vectors, SettingsCache settings, ILogger<RestoreService> logger)
 {
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
@@ -57,7 +57,8 @@ public partial class RestoreService(IOptions<FolioOptions> options, IServiceScop
                 logger.LogInformation("Restored a backup; the database from before is in {Name}", safety.Name);
                 return new RestoreResult(safety.Name, files, await MissingBooksAsync());
             }
-            finally { await jobs.ContinueAsync(); }
+            // The settings in memory belong to the database from before (or it was put back): read them again.
+            finally { settings.Clear(); await jobs.ContinueAsync(); }
         }
         catch (Exception e) when (e is InvalidDataException or SqliteException) { throw new RestoreException("That file is damaged or isn't a Folio backup.", e); }
         finally
