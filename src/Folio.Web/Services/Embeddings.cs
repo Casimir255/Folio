@@ -202,7 +202,7 @@ public partial class EmbedJob(ApplicationDbContext db, ITextEmbedder embedder, A
         try
         {
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT Chapter, Href, Content FROM BookText WHERE BookId = $id ORDER BY rowid";
+            cmd.CommandText = $"SELECT Chapter, Href, Content FROM BookText WHERE {SearchIndex.RowsOfBook} ORDER BY rowid";
             var p = cmd.CreateParameter(); p.ParameterName = "$id"; p.Value = book.Id.ToString(); cmd.Parameters.Add(p);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) sections.Add((r.GetString(0), r.GetString(1), r.GetString(2)));
