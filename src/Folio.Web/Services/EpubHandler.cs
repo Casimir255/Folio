@@ -102,19 +102,7 @@ public class EpubHandler : IFormatHandler
     public async IAsyncEnumerable<TextSection> ReadTextAsync(string path)
     {
         using var book = await OpenAsync(path);
-        var titles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var nav in Flatten(book.GetNavigation() ?? []))
-            {
-                var file = nav.Link?.ContentFilePath;
-                if (file is not null && !titles.ContainsKey(file)) titles[file] = nav.Title;
-            }
-        }
-        catch
-        {
-            // No usable table of contents.
-        }
+        var titles = ChapterTitles(book);
 
         var n = 0;
         foreach (var item in book.GetReadingOrder())
@@ -137,13 +125,7 @@ public class EpubHandler : IFormatHandler
     public static async IAsyncEnumerable<(string Href, string Chapter, List<string> Paragraphs)> ReadParagraphsAsync(string path)
     {
         using var book = await OpenAsync(path);
-        var titles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var nav in Flatten(book.GetNavigation() ?? []))
-                if (nav.Link?.ContentFilePath is { } file && !titles.ContainsKey(file)) titles[file] = nav.Title;
-        }
-        catch { }
+        var titles = ChapterTitles(book);
         var n = 0;
         foreach (var item in book.GetReadingOrder())
         {
@@ -155,6 +137,22 @@ public class EpubHandler : IFormatHandler
             if (paras.Count == 0) continue;
             yield return (item.Key, titles.GetValueOrDefault(item.FilePath) ?? $"Section {n}", paras);
         }
+    }
+
+    /// <summary>The name the table of contents gives each chapter file (empty when the book has no usable one).</summary>
+    private static Dictionary<string, string> ChapterTitles(EpubBookRef book)
+    {
+        var titles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var nav in Flatten(book.GetNavigation() ?? []))
+                if (nav.Link?.ContentFilePath is { } file && !titles.ContainsKey(file)) titles[file] = nav.Title;
+        }
+        catch
+        {
+            // No usable table of contents.
+        }
+        return titles;
     }
 
     private static IEnumerable<EpubNavigationItemRef> Flatten(IEnumerable<EpubNavigationItemRef> items) =>

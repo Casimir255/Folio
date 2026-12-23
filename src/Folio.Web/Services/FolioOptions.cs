@@ -13,6 +13,12 @@ public class FolioOptions
     /// <summary>Largest accepted upload, in megabytes.</summary>
     public int MaxUploadMb { get; set; } = 200;
 
+    /// <summary>
+    /// The most one upload request may carry, in bytes: several books can come at once, so it is
+    /// twenty times the limit for one file (each file is still checked on its own).
+    /// </summary>
+    public static long RequestLimit(int maxUploadMb) => maxUploadMb * 1024L * 1024L * 20;
+
     /// <summary>Mail server for password reset emails. Optional.</summary>
     public SmtpOptions Smtp { get; set; } = new();
 

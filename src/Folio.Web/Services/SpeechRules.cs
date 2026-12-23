@@ -142,19 +142,21 @@ public static partial class SpeechRules
     public static async Task<BookSpeakers> ResolveBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct,
         IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null, double? sureEnough = null)
     {
-        var chapters = new List<List<string>>();
-        var asked = new List<Dictionary<int, Dictionary<string, double>>?>();
-        await foreach (var c in EpubHandler.ReadParagraphsAsync(epubPath).WithCancellation(ct))
-        {
-            chapters.Add(c.Paragraphs);
-            asked.Add(picks?.GetValueOrDefault(c.Href.Length <= 300 ? c.Href : c.Href[..300]));
-        }
+        var (chapters, asked) = await ChaptersAsync(epubPath, picks, ct);
         return ResolveBook(chapters, people, picks: asked, sureEnough: sureEnough);
     }
 
     /// <summary>The same, kept in a form that can take a reader's corrections (see <see cref="BookStudy.With"/>).</summary>
     public static async Task<BookStudy> StudyBookAsync(string epubPath, IReadOnlyDictionary<string, int>? people, CancellationToken ct,
         IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks = null, double? sureEnough = null)
+    {
+        var (chapters, asked) = await ChaptersAsync(epubPath, picks, ct);
+        return StudyBook(chapters, people, asked, sureEnough);
+    }
+
+    /// <summary>A book's chapters as paragraphs, each with what a local model made of its unsure lines.</summary>
+    private static async Task<(List<List<string>> Chapters, List<Dictionary<int, Dictionary<string, double>>?> Asked)> ChaptersAsync(
+        string epubPath, IReadOnlyDictionary<string, Dictionary<int, Dictionary<string, double>>>? picks, CancellationToken ct)
     {
         var chapters = new List<List<string>>();
         var asked = new List<Dictionary<int, Dictionary<string, double>>?>();
@@ -163,7 +165,7 @@ public static partial class SpeechRules
             chapters.Add(c.Paragraphs);
             asked.Add(picks?.GetValueOrDefault(c.Href.Length <= 300 ? c.Href : c.Href[..300]));
         }
-        return StudyBook(chapters, people, asked, sureEnough);
+        return (chapters, asked);
     }
 
     public static BookStudy StudyBook(List<List<string>> chapters, IReadOnlyDictionary<string, int>? people = null, IReadOnlyList<Dictionary<int, Dictionary<string, double>>?>? picks = null,
@@ -349,7 +351,7 @@ public static partial class SpeechRules
             {
                 var text = Narration(paras[q]);
                 var hits = NameActing.Matches(text[..Math.Min(end, text.Length)]).Select(m => Person(m.Groups[m.Groups[1].Success ? 1 : 2].Value))
-                    .Where(n => n is not null).ToList();
+                    .OfType<string>().ToList();
                 if (hits.LastOrDefault(speakers.Contains) is { } known) return (known, q == p);
                 if (hits.Count > 0) return (hits[^1], q == p);
             }

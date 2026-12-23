@@ -100,8 +100,8 @@ builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<NarrationService>();
 builder.Services.AddHttpClient<KokoroClient>(c => c.Timeout = TimeSpan.FromMinutes(3));
 
-builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
-builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
+builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = FolioOptions.RequestLimit(folio.MaxUploadMb));
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = FolioOptions.RequestLimit(folio.MaxUploadMb));
 
 // Pages and API answers are mostly text and shrink a lot (the library page about twenty times).
 // Fine over HTTPS here: the one secret in a page, the antiforgery token, is encrypted afresh for every response.

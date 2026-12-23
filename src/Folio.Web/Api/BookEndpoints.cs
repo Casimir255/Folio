@@ -68,7 +68,7 @@ public static class BookEndpoints
             return Results.BadRequest(new { error = "Send the files as multipart/form-data." });
 
         // Several books can come in one request; each file is checked against the limit on its own as it is imported.
-        var limit = await settings.NumberAsync(NumberSetting.MaxUploadMb) * 1024L * 1024L * 20;
+        var limit = FolioOptions.RequestLimit(await settings.NumberAsync(NumberSetting.MaxUploadMb));
         if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body) body.MaxRequestBodySize = limit;
         var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = limit }, ct);
         if (form.Files.Count == 0)
