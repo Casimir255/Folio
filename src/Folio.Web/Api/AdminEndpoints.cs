@@ -169,7 +169,7 @@ public class AdminService(ApplicationDbContext db, UserManager<IdentityUser> use
     {
         var all = await users.Users.OrderBy(u => u.Email).ToListAsync();
         var admins = (await users.GetUsersInRoleAsync(Roles.Admin)).Select(u => u.Id).ToHashSet();
-        var books = await db.Books.GroupBy(b => b.OwnerId).Select(g => new { g.Key, Count = g.Count(), Bytes = g.Sum(b => b.FileSize) }).ToDictionaryAsync(x => x.Key);
+        var books = await db.Books.GroupBy(b => b.OwnerId).Select(g => new { g.Key, Count = g.Count(), Bytes = g.Sum(b => b.LinkedPath == null ? b.FileSize : 0) }).ToDictionaryAsync(x => x.Key);
         var active = (await db.ReadingProgress.Select(p => new { p.UserId, p.UpdatedAt }).ToListAsync())
             .GroupBy(p => p.UserId).ToDictionary(g => g.Key, g => g.Max(p => p.UpdatedAt));
         var limits = await db.UserPreferences.Where(p => p.StorageLimitMb != null).ToDictionaryAsync(p => p.UserId, p => p.StorageLimitMb);

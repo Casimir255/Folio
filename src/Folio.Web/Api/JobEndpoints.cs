@@ -377,7 +377,7 @@ public static class JobEndpoints
             var book = await db.Books.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id && (b.OwnerId == userId || b.Shared), ct);
             if (book is null) return Results.NotFound();
             if (book.Format != BookFormat.Epub) return Results.Ok(new { lines = new Dictionary<string, string[]>(), context = new Dictionary<string, string[]>(), people = Array.Empty<object>() });
-            var path = storage.BookPath(book.Id, book.Format);
+            var path = storage.BookPath(book);
             // With AI on, the name finder reads the book once in the background; until then the rules guess names.
             var (names, at) = await FindNamesJob.LoadAsync(db, id, ct);
             var config = await ai.GetAsync();

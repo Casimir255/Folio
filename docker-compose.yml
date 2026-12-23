@@ -6,6 +6,8 @@ services:
       - "8080:8080"
     volumes:
       - ./data:/data
+      # Books you already have on this server. Then add /books under Server admin → Library folders.
+      # - /path/to/your/books:/books:ro
     environment:
       # The first account becomes the admin. After that, the admin page opens or closes sign-up.
       Folio__AllowRegistration: "false"

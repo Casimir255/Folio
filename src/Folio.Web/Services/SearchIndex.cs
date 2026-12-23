@@ -17,7 +17,7 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
     public async Task IndexAsync(Book book, CancellationToken ct = default)
     {
         var handler = formats.For(book.Format);
-        var path = storage.BookPath(book.Id, book.Format);
+        var path = storage.BookPath(book);
 
         var conn = db.Database.GetDbConnection();
         await db.Database.OpenConnectionAsync(ct);
