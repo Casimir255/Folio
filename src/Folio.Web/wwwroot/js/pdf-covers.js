@@ -20,7 +20,7 @@ for (const el of targets) {
         const put = await folio.api(`/api/books/${id}/cover`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
         if (put.ok) {
             const img = document.createElement('img');
-            img.src = `/api/books/${id}/cover?v=${Date.now()}`;
+            img.src = `/api/books/${id}/cover?size=small&v=${Date.now()}`;
             img.alt = '';
             el.replaceWith(img);
         }

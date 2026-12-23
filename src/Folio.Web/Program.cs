@@ -43,6 +43,7 @@ builder.Services.AddScoped<LibraryExporter>();
 builder.Services.AddScoped<LibraryTools>();
 builder.Services.AddHostedService<AutomaticBackupService>();
 builder.Services.AddSingleton<BookStorage>();
+builder.Services.AddSingleton<CoverThumbs>();
 builder.Services.AddSingleton<IFormatHandler, EpubHandler>();
 builder.Services.AddSingleton<IFormatHandler, PdfHandler>();
 builder.Services.AddSingleton<IFormatHandler, CbzHandler>();

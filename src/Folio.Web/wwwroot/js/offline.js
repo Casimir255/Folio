@@ -15,7 +15,7 @@ window.folioOffline = (() => {
         const book = await res.json();
         const books = await caches.open(BOOKS), statics = await caches.open(STATIC);
         const urls = [`/api/books/${id}/file`, `/api/books/${id}/progress`, `/api/books/${id}/annotations`, `/read/${id}`, `/books/${id}`];
-        if (book.hasCover) urls.push(`/api/books/${id}/cover`);
+        if (book.hasCover) urls.push(`/api/books/${id}/cover`, `/api/books/${id}/cover?size=small`);
         if (book.format === 'Cbz') {
             const count = (await (await folio.api(`/api/books/${id}/pages`)).json()).count;
             urls.push(`/api/books/${id}/pages`);

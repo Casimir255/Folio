@@ -67,7 +67,7 @@
     function show(book, again) {
         const d = dialog();
         const cover = book.hasCover
-            ? `<img src="/api/books/${esc(book.id)}/cover" alt="" />`
+            ? `<img src="/api/books/${esc(book.id)}/cover?size=small" alt="" />`
             : `<div class="shuffle-blank">${esc(book.title)}</div>`;
         d.innerHTML = `
             <div class="shuffle-card">

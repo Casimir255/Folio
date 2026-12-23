@@ -22,7 +22,7 @@
 {
     <section class="notes-book">
         <a class="notes-cover" href="/books/@g.BookId">
-            @if (g.HasCover) { <img loading="lazy" src="/api/books/@g.BookId/cover" alt="" /> }
+            @if (g.HasCover) { <img loading="lazy" src="/api/books/@g.BookId/cover?size=small" alt="" /> }
             else { <div class="cover-placeholder small">@g.Title</div> }
         </a>
         <div class="flex-grow-1 min-w-0">

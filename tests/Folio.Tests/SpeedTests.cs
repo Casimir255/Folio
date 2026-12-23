@@ -139,4 +139,72 @@ public class SpeedTests
         Assert.Same(before.Values.First(), after[before.Keys.First()]);
         await CheckAsync();
     }
+
+    private static byte[] Picture(int width, int height, SkiaSharp.SKColor color)
+    {
+        using var bitmap = new SkiaSharp.SKBitmap(width, height);
+        // Speckled like a photo, so the file is as heavy as a real cover.
+        var random = new Random(3);
+        var pixels = new SkiaSharp.SKColor[width * height];
+        for (var i = 0; i < pixels.Length; i++)
+            pixels[i] = new SkiaSharp.SKColor((byte)Math.Clamp(color.Red + random.Next(-40, 40), 0, 255), (byte)Math.Clamp(color.Green + random.Next(-40, 40), 0, 255), (byte)Math.Clamp(color.Blue + random.Next(-40, 40), 0, 255));
+        bitmap.Pixels = pixels;
+        using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    [Fact]
+    public async Task Shelves_and_grids_get_a_small_cover()
+    {
+        using var factory = new FolioFactory();
+        var client = await JobTests.SignedIn(factory, "reader@example.com");
+        var book = await JobTests.Add(client, JobTests.Novel("One.", "Two."), "one.epub");
+
+        async Task<(string? Type, byte[] Bytes)> CoverAsync(string query = "")
+        {
+            var res = await client.GetAsync($"/api/books/{book}/cover{query}");
+            res.EnsureSuccessStatusCode();
+            return (res.Content.Headers.ContentType?.MediaType, await res.Content.ReadAsByteArrayAsync());
+        }
+        async Task PutAsync(byte[] bytes)
+        {
+            var content = new ByteArrayContent(bytes);
+            content.Headers.ContentType = new("image/png");
+            (await client.PutAsync($"/api/books/{book}/cover", content)).EnsureSuccessStatusCode();
+        }
+
+        var big = Picture(1200, 1800, SkiaSharp.SKColors.DarkRed);
+        await PutAsync(big);
+        var full = await CoverAsync();
+        Assert.Equal("image/png", full.Type);
+        Assert.Equal(big, full.Bytes);
+
+        var small = await CoverAsync("?size=small");
+        Assert.Equal("image/jpeg", small.Type);
+        Assert.True(small.Bytes.Length < big.Length / 4, $"{small.Bytes.Length} of {big.Length}");
+        using (var decoded = SkiaSharp.SKBitmap.Decode(small.Bytes))
+        {
+            Assert.Equal(400, decoded.Width);
+            Assert.Equal(600, decoded.Height);
+        }
+        // Made once and kept.
+        Assert.Equal(small.Bytes, (await CoverAsync("?size=small")).Bytes);
+
+        // A new cover gets a new small one.
+        await PutAsync(Picture(300, 300, SkiaSharp.SKColors.DarkBlue));
+        var again = await CoverAsync("?size=small");
+        Assert.NotEqual(small.Bytes, again.Bytes);
+        using (var decoded = SkiaSharp.SKBitmap.Decode(again.Bytes)) Assert.Equal(300, decoded.Width);
+
+        // A picture that can't be read is sent as it is, small or not.
+        await PutAsync([1, 2, 3, 4, 5]);
+        var broken = await CoverAsync("?size=small");
+        Assert.Equal("image/png", broken.Type);
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5 }, broken.Bytes);
+        Assert.Equal(broken.Bytes, (await CoverAsync("?size=small")).Bytes);
+
+        // Removing the book removes both.
+        (await client.DeleteAsync($"/api/books/{book}")).EnsureSuccessStatusCode();
+        Assert.Empty(Directory.GetFiles(Path.Combine(factory.DataPath, "covers"), "*", SearchOption.AllDirectories));
+    }
 }

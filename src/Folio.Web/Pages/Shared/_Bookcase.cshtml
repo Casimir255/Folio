@@ -19,7 +19,7 @@
                    title="@b.Title@(b.Authors is null ? "" : " · " + b.Authors)">
                     @if (Model.Covers && b.HasCover)
                     {
-                        <img class="face" loading="lazy" src="/api/books/@b.Id/cover" alt="" />
+                        <img class="face" loading="lazy" src="/api/books/@b.Id/cover?size=small" alt="" />
                     }
                     else if (Model.Covers)
                     {

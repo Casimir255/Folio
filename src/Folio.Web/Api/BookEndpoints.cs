@@ -140,12 +140,15 @@ public static class BookEndpoints
         return Results.File(path, formats.For(book.Format).ContentType, book.FileName, enableRangeProcessing: true);
     }
 
-    private static async Task<IResult> CoverAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
+    /// <summary>The book's cover. size=small gives a JPEG at most 400 px wide, for shelves, grids and lists.</summary>
+    private static async Task<IResult> CoverAsync(Guid id, string? size, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, CoverThumbs thumbs, HttpContext http, CancellationToken ct)
     {
         var userId = user.UserId();
-        var type = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared)).Select(b => b.CoverContentType).FirstOrDefaultAsync();
+        var type = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared)).Select(b => b.CoverContentType).FirstOrDefaultAsync(ct);
         var path = storage.CoverPath(id);
         if (type is null || !File.Exists(path)) return Results.NotFound();
+        // A picture that can't be made smaller is sent as it is.
+        if (size == "small" && await thumbs.SmallAsync(id, ct) is { } small) (path, type) = (small, "image/jpeg");
         http.Response.Headers.CacheControl = "private, max-age=300";
         return Results.File(path, type, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: false);
     }

@@ -22,7 +22,7 @@
         row.replaceChildren(...hits.map(r => {
             const a = el('a', 'more-like-book'); a.href = `/books/${r.book.id}`; a.title = `${r.book.title}${r.book.authors ? ` by ${r.book.authors}` : ''}`;
             const cover = el('span', 'more-like-cover');
-            if (r.book.hasCover) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = `/api/books/${r.book.id}/cover`; cover.append(img); }
+            if (r.book.hasCover) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = `/api/books/${r.book.id}/cover?size=small`; cover.append(img); }
             else cover.append(el('span', null, r.book.title));
             a.append(cover, el('span', 'more-like-title', r.book.title), el('span', 'more-like-author', r.book.authors ?? ''));
             return a;

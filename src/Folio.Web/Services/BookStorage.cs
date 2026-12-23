@@ -16,6 +16,7 @@ public class BookStorage
         _covers = Path.Combine(root, "covers");
         Directory.CreateDirectory(_books);
         Directory.CreateDirectory(_covers);
+        Directory.CreateDirectory(Path.Combine(_covers, "thumbs"));
     }
 
     public string BookPath(Guid id, BookFormat format) =>
@@ -23,16 +24,23 @@ public class BookStorage
 
     public string CoverPath(Guid id) => Path.Combine(_covers, $"{id:N}");
 
+    /// <summary>Where the small cover made from the cover is kept (see <see cref="CoverThumbs"/>).</summary>
+    public string ThumbPath(Guid id) => Path.Combine(_covers, "thumbs", $"{id:N}.jpg");
+
     public Task SaveBookAsync(Guid id, BookFormat format, string tempFile, CancellationToken ct) =>
         Task.Run(() => File.Move(tempFile, BookPath(id, format), overwrite: true), ct);
 
-    public Task SaveCoverAsync(Guid id, byte[] bytes, CancellationToken ct) =>
-        File.WriteAllBytesAsync(CoverPath(id), bytes, ct);
+    public async Task SaveCoverAsync(Guid id, byte[] bytes, CancellationToken ct)
+    {
+        await File.WriteAllBytesAsync(CoverPath(id), bytes, ct);
+        File.Delete(ThumbPath(id)); // made again from the new cover when next asked for
+    }
 
     public void Delete(Guid id)
     {
         foreach (var format in Enum.GetValues<BookFormat>())
             File.Delete(BookPath(id, format));
         File.Delete(CoverPath(id));
+        File.Delete(ThumbPath(id));
     }
 }
