@@ -1,4 +1,4 @@
-@page
+@page "/library"
 @model IndexModel
 @using Folio.Web.Pages.Shared
 @{
@@ -10,7 +10,7 @@
     // One book in the grid.
     void Card(BookDto book)
     {
-            <article class="book" data-id="@book.Id" data-mine="@(book.Mine ? "1" : "0")" data-status="@book.Status" data-title="@book.Title" data-shelves="@string.Join(' ', book.ShelfIds)">
+            <article class="book" data-id="@book.Id" data-mine="@(book.Mine ? "1" : "0")" data-status="@book.Status" data-title="@book.Title" data-shelves="@string.Join(' ', book.ShelfIds)" data-in-folder="@(book.InFolder ? "true" : null)">
                 <span class="select-tick" aria-hidden="true"></span>
                 <a class="book-cover" href="/read/@book.Id" title="Read @book.Title">
                     @if (book.HasCover) { <img loading="lazy" src="/api/books/@book.Id/cover?size=small" alt="Cover of @book.Title" /> }
@@ -39,25 +39,7 @@
 
 <div id="dropzone" class="dropzone-overlay" hidden><div>Drop books to add them</div></div>
 
-@if (Model.ContinueReading is { } current && Model.Q is null && Model.Status is null && Model.Tag is null)
-{
-    <section class="mb-4">
-        <a class="continue-card" href="/read/@current.Id">
-            <div class="continue-cover">
-                @if (current.HasCover) { <img src="/api/books/@current.Id/cover?size=small" alt="" /> }
-                else { <div class="cover-placeholder small">@current.Title</div> }
-            </div>
-            <div class="continue-body">
-                <div class="eyebrow">Continue reading</div>
-                <div class="continue-title">@current.Title</div>
-                <div class="text-muted">@current.Authors</div>
-                <div class="progress-line mt-2"><span style="width:@Pct(current.Percent)"></span></div>
-                <div class="small text-muted mt-1">@((int)Math.Round(current.Percent * 100))% read</div>
-            </div>
-        </a>
-    </section>
-}
-
+<partial name="_LibraryTabs" model='"books"' />
 <div class="library-toolbar">
     <h1 class="h3 m-0">Library <span class="count">@(Model.Books.Count == Model.Total ? Model.Total : $"{Model.Books.Count} of {Model.Total}")</span></h1>
     <div class="library-actions">

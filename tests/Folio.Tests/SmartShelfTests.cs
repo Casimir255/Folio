@@ -280,7 +280,7 @@ public class SmartShelfTests
         Assert.Contains("about space", await web.GetStringAsync("/shelves"));
         Assert.Contains("Fills itself", await web.GetStringAsync($"/shelves/{shelf.Id}"));
         Assert.Contains("Up there", await web.GetStringAsync($"/books/{a}"));
-        Assert.DoesNotContain("Up there", await web.GetStringAsync("/")); // menus only offer shelves filled by hand
+        Assert.DoesNotContain("Up there", await web.GetStringAsync("/library")); // menus only offer shelves filled by hand
         Assert.Contains("Science fiction", await web.GetStringAsync("/tags"));
         await client.DeleteAsync($"/api/shelves/{shelf.Id}/books/{a}");
         Assert.Contains("data-put-back", await web.GetStringAsync($"/shelves/{shelf.Id}"));

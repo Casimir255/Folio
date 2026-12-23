@@ -1,0 +1,6 @@
+@model string
+<nav class="library-tabs" aria-label="Ways to browse">
+    <a href="/library" class="@(Model == "books" ? "active" : "")" aria-current="@(Model == "books" ? "page" : null)">Books</a>
+    <a href="/series" class="@(Model == "series" ? "active" : "")" aria-current="@(Model == "series" ? "page" : null)">Series</a>
+    <a href="/authors" class="@(Model == "authors" ? "active" : "")" aria-current="@(Model == "authors" ? "page" : null)">Authors</a>
+</nav>

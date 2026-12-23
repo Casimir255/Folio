@@ -1,0 +1,91 @@
+@page "/series"
+@model SeriesModel
+@{
+    ViewData["Title"] = Model.One?.Name ?? "Series";
+    ViewData["Nav"] = "library";
+    var inv = System.Globalization.CultureInfo.InvariantCulture;
+    string Num(double? n) => n is { } d ? "#" + d.ToString("0.##", inv) : "";
+    string Width(double p) => (p * 100).ToString("0.#", inv) + "%";
+}
+
+@if (Model.One is { } s)
+{
+    <nav class="crumbs"><a href="/series">Series</a> /</nav>
+    <header class="series-head" data-series="@s.Name">
+        <div>
+            <h1 class="h3 m-0">@s.Name</h1>
+            <div class="text-muted">@foreach (var (a, i) in s.Authors.Select((a, i) => (a, i))) { <text>@(i > 0 ? ", " : "")</text><a class="quiet-link" href="@AuthorsModel.Link(a)">@a</a> }</div>
+            <div class="series-progress mt-2">
+                <div class="progress-line"><span style="width:@Width(s.Percent)"></span></div>
+                <span class="small text-muted">@s.Finished of @s.Books.Count read@(s.Missing > 0 ? $", {s.Missing} missing" : "")</span>
+            </div>
+        </div>
+        <div class="series-actions">
+            @if (s.Next is { } next)
+            {
+                <a class="btn btn-primary" href="/read/@next.Id">@(next.Status == ReadStatus.Reading ? "Continue" : s.Finished > 0 ? "Read next" : "Start"): @next.Title</a>
+            }
+            <button class="btn btn-light" id="series-check" title="Asks Open Library, a free public catalogue, which books this series has">@(s.CheckedAt is null ? "Look for missing books" : "Look again")</button>
+        </div>
+    </header>
+    <p class="small text-muted" id="series-state" role="status">
+        @if (s.Missing > 0 && s.MissingText.Length > 0) { <text>Not in your library: @(s.Missing == 1 ? "book" : "books") @s.MissingText. </text> }
+        @if (s.CheckedAt is { } at) { <text>@(s.Listed ? "Checked with" : "Not listed as a series on") Open Library on @at.ToString("MMM d, yyyy", inv)@(s.Listed ? "." : ", so only gaps in your own numbers show.")</text> }
+    </p>
+    <div class="book-grid series-grid">
+        @foreach (var e in s.Entries)
+        {
+            <article class="book @(e.Book is null ? "missing" : "")" data-id="@e.Book?.Id">
+                @if (e.Number is not null) { <span class="series-number">@Num(e.Number)</span> }
+                @if (e.Book is { } b) { <partial name="_BookTile" model="b" /> }
+                else
+                {
+                    <div class="book-cover missing-cover">
+                        @if (e.CoverUrl is not null) { <img loading="lazy" src="@e.CoverUrl" alt="" referrerpolicy="no-referrer" /> }
+                        else { <div class="missing-mark">@(e.Title ?? $"Book {Num(e.Number)}")</div> }
+                        <span class="missing-label">Missing</span>
+                    </div>
+                    <div class="book-meta">
+                        <div class="book-title">@(e.Title ?? $"Book {Num(e.Number)}")</div>
+                        <div class="book-author">@(e.Year?.ToString(inv) ?? "Not in your library")</div>
+                        @if (e.Key is not null) { <a class="small quiet-link" href="https://openlibrary.org@(e.Key)" target="_blank" rel="noopener noreferrer">About this book</a> }
+                    </div>
+                }
+            </article>
+        }
+    </div>
+}
+else
+{
+    <partial name="_LibraryTabs" model='"series"' />
+    <div class="library-toolbar"><h1 class="h3 m-0">Series <span class="count">@Model.All.Count</span></h1></div>
+    @if (Model.All.Count == 0)
+    {
+        <div class="empty"><div class="empty-mark">▤</div><h2 class="h5">No series yet</h2>
+            <p class="text-muted">Folio reads the series from a book's file when it has one. You can also type it in yourself: open a book, then Edit details.</p></div>
+    }
+    <div class="series-list">
+        @foreach (var item in Model.All)
+        {
+            <a class="series-card" href="@SeriesModel.Link(item.Name)">
+                <div class="series-fan">
+                    @foreach (var b in item.Books.Take(4).Reverse())
+                    {
+                        <div class="fan-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover?size=small" alt="" /> } else { <div class="cover-placeholder small"><span>@b.Title</span></div> }</div>
+                    }
+                </div>
+                <div class="series-card-body">
+                    <div class="book-title">@item.Name</div>
+                    <div class="book-author">@string.Join(", ", item.Authors)</div>
+                    <div class="progress-line mt-2"><span style="width:@Width(item.Percent)"></span></div>
+                    <div class="small text-muted mt-1">@item.Finished of @item.Books.Count read@(item.Missing > 0 ? $" · {item.Missing} missing" : "")</div>
+                </div>
+            </a>
+        }
+    </div>
+}
+
+@section Scripts {
+    <script src="~/js/series.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
+}

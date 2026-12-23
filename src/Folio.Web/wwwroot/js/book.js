@@ -70,7 +70,7 @@
             const span = document.createElement('span');
             span.className = 'tag';
             span.dataset.tag = t;
-            span.innerHTML = `<a href="/?tag=${encodeURIComponent(t)}">${esc(t)}</a><button aria-label="Remove tag ${esc(t)}">×</button>`;
+            span.innerHTML = `<a href="/library?tag=${encodeURIComponent(t)}">${esc(t)}</a><button aria-label="Remove tag ${esc(t)}">×</button>`;
             tagsBox.insertBefore(span, tagInput);
         }
     }

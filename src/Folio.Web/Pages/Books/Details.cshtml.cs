@@ -7,9 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Pages.Books;
 
-public class DetailsModel(Library library, ShelfQueries shelves, ApplicationDbContext db) : PageModel
+public class DetailsModel(Library library, ShelfQueries shelves, ApplicationDbContext db, BookStorage storage) : PageModel
 {
     public BookDto Book { get; private set; } = null!;
+    /// <summary>The file isn't where it should be: moved, deleted, or on a disk that isn't connected.</summary>
+    public bool FileGone { get; private set; }
     public List<ShelfDto> AllShelves { get; private set; } = [];
     /// <summary>The smart shelves this book is on.</summary>
     public List<ShelfDto> SmartShelves { get; private set; } = [];
@@ -23,6 +25,7 @@ public class DetailsModel(Library library, ShelfQueries shelves, ApplicationDbCo
         var book = await library.GetAsync(userId, id);
         if (book is null) return NotFound();
         Book = book;
+        FileGone = !System.IO.File.Exists(storage.BookPath(await db.Books.AsNoTracking().FirstAsync(b => b.Id == id)));
         // Smart shelves are checked against this book alone; the rest of the library isn't needed here.
         var everyShelf = await shelves.ListAsync(userId, [book]);
         AllShelves = everyShelf.Where(s => s.Rules is null).ToList();

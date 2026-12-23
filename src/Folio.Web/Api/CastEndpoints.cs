@@ -62,7 +62,7 @@ public static class CastEndpoints
     }
 
     /// <summary>Reads a JSON object from the body, refusing anything else or anything too big.</summary>
-    private static async Task<(string? Body, IResult? Problem)> ReadObjectAsync(HttpRequest request, int maxBytes)
+    internal static async Task<(string? Body, IResult? Problem)> ReadObjectAsync(HttpRequest request, int maxBytes)
     {
         var tooBig = Results.BadRequest(new { error = "Too many settings." });
         if (request.ContentLength > maxBytes) return (null, tooBig);

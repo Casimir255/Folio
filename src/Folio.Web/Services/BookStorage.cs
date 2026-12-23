@@ -19,7 +19,10 @@ public class BookStorage
         Directory.CreateDirectory(Path.Combine(_covers, "thumbs"));
     }
 
-    public string BookPath(Guid id, BookFormat format) =>
+    /// <summary>Where a book's file is: in Folio's own storage, or in the library folder it was found in.</summary>
+    public string BookPath(Book book) => book.LinkedPath ?? OwnPath(book.Id, book.Format);
+
+    private string OwnPath(Guid id, BookFormat format) =>
         Path.Combine(_books, $"{id:N}.{format.ToString().ToLowerInvariant()}");
 
     public string CoverPath(Guid id) => Path.Combine(_covers, $"{id:N}");
@@ -28,7 +31,7 @@ public class BookStorage
     public string ThumbPath(Guid id) => Path.Combine(_covers, "thumbs", $"{id:N}.jpg");
 
     public Task SaveBookAsync(Guid id, BookFormat format, string tempFile, CancellationToken ct) =>
-        Task.Run(() => File.Move(tempFile, BookPath(id, format), overwrite: true), ct);
+        Task.Run(() => File.Move(tempFile, OwnPath(id, format), overwrite: true), ct);
 
     public async Task SaveCoverAsync(Guid id, byte[] bytes, CancellationToken ct)
     {
@@ -36,10 +39,11 @@ public class BookStorage
         File.Delete(ThumbPath(id)); // made again from the new cover when next asked for
     }
 
+    /// <summary>Removes what Folio stored for a book. A file in a library folder is never touched.</summary>
     public void Delete(Guid id)
     {
         foreach (var format in Enum.GetValues<BookFormat>())
-            File.Delete(BookPath(id, format));
+            File.Delete(OwnPath(id, format));
         File.Delete(CoverPath(id));
         File.Delete(ThumbPath(id));
     }

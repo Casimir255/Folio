@@ -107,7 +107,7 @@ public partial class ListenAiService(ApplicationDbContext db, ITextGenerator ai,
         await db.BookInsights.Where(i => i.BookId == book.Id && i.Model != model && Mine.Contains(i.Kind)).ExecuteDeleteAsync(ct);
 
         var chapters = new List<(string Href, string Chapter, List<string> Paragraphs)>();
-        await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book.Id, book.Format)).WithCancellation(ct)) chapters.Add(c);
+        await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book)).WithCancellation(ct)) chapters.Add(c);
         // A chapter is done when the model's answers for it were made with today's rules and it got to the end.
         var picked = new Dictionary<string, ChapterPicks>();
         // (Read without tracking: a chapter that is gone over again gets new rows under the same keys.)

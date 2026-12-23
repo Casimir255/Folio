@@ -74,6 +74,14 @@
     <div class="speaker-menu" id="speaker-menu" hidden role="menu"></div>
 
     <aside class="panel right" id="settings-panel" hidden>
+        <div class="panel-head">Presets</div>
+        <div class="setting presets">
+            <div id="presets" class="chips"></div>
+            <form id="preset-form" class="preset-form" hidden>
+                <input id="preset-name" maxlength="30" placeholder="Name, like Night" aria-label="Preset name" required />
+                <button type="submit">Save</button>
+            </form>
+        </div>
         <div class="panel-head">Display</div>
         <div class="setting">
             <span>Theme</span>
@@ -81,7 +89,14 @@
                 <button data-set="theme" data-value="light">Light</button>
                 <button data-set="theme" data-value="sepia">Sepia</button>
                 <button data-set="theme" data-value="dark">Dark</button>
+                <button data-set="theme" data-value="black">Black</button>
+                <button data-set="theme" data-value="custom">Custom</button>
             </div>
+        </div>
+        <div class="setting custom-colors" id="custom-colors" hidden>
+            <label>Page <input type="color" data-color="customBg" /></label>
+            <label>Text <input type="color" data-color="customFg" /></label>
+            <label>Links <input type="color" data-color="customLink" /></label>
         </div>
         <div class="setting" data-for="epub">
             <span>Text size</span>
@@ -100,6 +115,14 @@
             </div>
         </div>
         <div class="setting" data-for="epub">
+            <span>Letter spacing</span>
+            <div class="seg">
+                <button data-step="letterSpacing" data-value="-1" aria-label="Letters closer together">−</button>
+                <output data-show="letterSpacing" data-suffix="%">0%</output>
+                <button data-step="letterSpacing" data-value="1" aria-label="Letters further apart">+</button>
+            </div>
+        </div>
+        <div class="setting" data-for="epub">
             <span>Font</span>
             <div class="seg">
                 <button data-set="family" data-value="publisher">Book</button>
@@ -108,11 +131,46 @@
                 <button data-set="family" data-value="dyslexic">Readable</button>
             </div>
         </div>
+        <div class="setting own-fonts" data-for="epub">
+            <div id="own-fonts" class="chips"></div>
+            <label class="chip chip-add" title="TTF, OTF, WOFF or WOFF2">+ Your own font<input type="file" id="font-input" accept=".ttf,.otf,.woff,.woff2" hidden /></label>
+        </div>
+        <div class="setting" data-for="epub">
+            <span>Alignment</span>
+            <div class="seg">
+                <button data-set="align" data-value="book">Book</button>
+                <button data-set="align" data-value="left">Left</button>
+                <button data-set="align" data-value="justify">Justified</button>
+            </div>
+        </div>
+        <div class="setting" data-for="epub">
+            <span>Paragraphs</span>
+            <div class="seg">
+                <button data-set="paragraphs" data-value="book">Book</button>
+                <button data-set="paragraphs" data-value="indented">Indented</button>
+                <button data-set="paragraphs" data-value="spaced">Spaced</button>
+            </div>
+        </div>
+        <div class="setting" data-for="epub">
+            <span>Side margins</span>
+            <div class="seg">
+                <button data-step="margin" data-value="-3" aria-label="Narrower margins">−</button>
+                <output data-show="margin" data-suffix="%">0%</output>
+                <button data-step="margin" data-value="3" aria-label="Wider margins">+</button>
+            </div>
+        </div>
         <div class="setting" data-for="epub">
             <span>Layout</span>
             <div class="seg">
                 <button data-set="flow" data-value="paginated">Pages</button>
                 <button data-set="flow" data-value="scrolled-doc">Scroll</button>
+            </div>
+        </div>
+        <div class="setting" data-for="epub" id="columns-setting">
+            <span>Wide screens</span>
+            <div class="seg">
+                <button data-set="columns" data-value="auto">Two pages</button>
+                <button data-set="columns" data-value="one">One page</button>
             </div>
         </div>
         <div class="setting" data-for="pdf">
@@ -151,11 +209,31 @@
                 <button data-set="cbzDir" data-value="rtl">Manga</button>
             </div>
         </div>
+        <div class="panel-head">Comfort</div>
+        <div class="setting">
+            <span>Tap to turn pages</span>
+            <div class="seg">
+                <button data-set="tapZones" data-value="off">Off</button>
+                <button data-set="tapZones" data-value="sides" title="Left side goes back, right side goes on">Sides</button>
+                <button data-set="tapZones" data-value="onehand" title="Everywhere goes on, except the left edge">One hand</button>
+            </div>
+        </div>
+        <p class="setting-note" id="tap-note" hidden></p>
+        <div class="setting">
+            <span>Reading ruler</span>
+            <div class="seg">
+                <button data-set="ruler" data-value="off">Off</button>
+                <button data-set="ruler" data-value="small">Small</button>
+                <button data-set="ruler" data-value="medium">Medium</button>
+                <button data-set="ruler" data-value="large">Large</button>
+            </div>
+        </div>
     </aside>
 
     <main class="reader-stage">
         <button class="page-zone prev" id="prev" aria-label="Previous page"><span>‹</span></button>
         <div id="viewer" class="viewer"></div>
+        <div class="ruler" id="ruler" hidden><button type="button" class="ruler-grip" id="ruler-grip" aria-label="Move the reading ruler. Use the up and down arrow keys.">⇕</button></div>
         <button class="page-zone next" id="next" aria-label="Next page"><span>›</span></button>
         <div class="loading" id="loading">Opening book…</div>
     </main>
@@ -215,6 +293,7 @@
 
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/reader-shell.js" asp-append-version="true"></script>
+    <script src="~/js/reader-look.js" asp-append-version="true"></script>
     <script src="~/js/speakers.js" asp-append-version="true"></script>
     <script src="~/js/voices.js" asp-append-version="true"></script>
     <script src="~/js/listen.js" asp-append-version="true"></script>

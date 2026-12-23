@@ -21,14 +21,15 @@
 <body>
     <header class="topbar">
         <div class="container topbar-inner">
-            <a class="brand" asp-area="" asp-page="/Index">
+            <a class="brand" href="/">
                 <span class="brand-mark" aria-hidden="true">❦</span> Folio
             </a>
             @if (User.Identity?.IsAuthenticated == true)
             {
                 var nav = ViewData["Nav"] as string;
                 <nav class="main-nav">
-                    <a class="@(nav == "library" ? "active" : "")" href="/">Library</a>
+                    <a class="@(nav == "home" ? "active" : "")" href="/">Home</a>
+                    <a class="@(nav == "library" ? "active" : "")" href="/library">Library</a>
                     <a class="@(nav == "shelves" ? "active" : "")" href="/shelves">Shelves</a>
                     <a class="@(nav == "notes" ? "active" : "")" href="/notes">Notes</a>
                     <a class="@(nav == "stats" ? "active" : "")" href="/stats">Stats</a>

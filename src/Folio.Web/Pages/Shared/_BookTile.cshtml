@@ -1,0 +1,16 @@
+@* A book's cover, title and progress, for series, author and home pages. *@
+@model Folio.Web.Services.BookDto
+@{ var inv = System.Globalization.CultureInfo.InvariantCulture; }
+<a class="book-cover" href="/read/@Model.Id" title="Read @Model.Title">
+    @if (Model.HasCover) { <img loading="lazy" src="/api/books/@Model.Id/cover?size=small" alt="Cover of @Model.Title" /> }
+    else
+    {
+        <div class="cover-placeholder" data-pdf-cover="@(Model.Format == BookFormat.Pdf ? Model.Id : null)"><span>@Model.Title</span><small>@Model.Authors</small></div>
+    }
+    @if (Model.Status == ReadStatus.Finished) { <span class="done-badge" title="Finished">✓</span> }
+    else if (Model.Percent > 0) { <div class="progress-line on-cover"><span style="width:@((Model.Percent * 100).ToString("0.#", inv))%"></span></div> }
+</a>
+<a class="book-meta" href="/books/@Model.Id">
+    <div class="book-title" title="@Model.Title">@Model.Title</div>
+    <div class="book-author">@(Model.Authors ?? "Unknown author")</div>
+</a>

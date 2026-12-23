@@ -1,0 +1,54 @@
+@page "/authors"
+@model AuthorsModel
+@{
+    ViewData["Title"] = Model.One?.Name ?? "Authors";
+    ViewData["Nav"] = "library";
+}
+
+@if (Model.One is { } author)
+{
+    var groups = author.Books.GroupBy(b => string.IsNullOrWhiteSpace(b.Series) ? null : SeriesService.KeyOf(b.Series)).OrderBy(g => g.Key is null).ThenBy(g => g.Key).ToList();
+    <nav class="crumbs"><a href="/authors">Authors</a> /</nav>
+    <h1 class="h3 m-0">@author.Name</h1>
+    <p class="text-muted">@author.Books.Count @(author.Books.Count == 1 ? "book" : "books"), @author.Finished read</p>
+    @foreach (var g in groups)
+    {
+        <section class="mb-4">
+            <h2 class="h6 section-label">
+                @if (g.Key is not null) { <a class="quiet-link" href="@SeriesModel.Link(g.First().Series!)">@g.First().Series →</a> }
+                else { @(groups.Count > 1 ? "Other books" : "Books") }
+            </h2>
+            <div class="book-grid">
+                @foreach (var b in g)
+                {
+                    <article class="book" data-id="@b.Id">
+                        @if (b.SeriesIndex is { } n && g.Key is not null) { <span class="series-number">#@n.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)</span> }
+                        <partial name="_BookTile" model="b" />
+                    </article>
+                }
+            </div>
+        </section>
+    }
+}
+else
+{
+    <partial name="_LibraryTabs" model='"authors"' />
+    <div class="library-toolbar">
+        <h1 class="h3 m-0">Authors <span class="count">@Model.All.Count</span></h1>
+        <input type="search" class="form-control author-filter" id="author-filter" placeholder="Filter authors" aria-label="Filter authors" />
+    </div>
+    <div class="author-list">
+        @foreach (var a in Model.All)
+        {
+            <a class="author-card" href="@AuthorsModel.Link(a.Name)" data-name="@a.Name.ToLowerInvariant()">
+                <div class="author-covers">@foreach (var b in a.Books.Where(b => b.HasCover).Take(3)) { <img loading="lazy" src="/api/books/@b.Id/cover?size=small" alt="" /> }</div>
+                <div><div class="book-title">@a.Name</div><div class="small text-muted">@a.Books.Count @(a.Books.Count == 1 ? "book" : "books")@(a.Finished > 0 ? $", {a.Finished} read" : "")</div></div>
+            </a>
+        }
+    </div>
+}
+
+@section Scripts {
+    <script src="~/js/series.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
+}

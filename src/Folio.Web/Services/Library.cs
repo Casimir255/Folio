@@ -9,7 +9,7 @@ public record BookDto(
     string? Publisher, string? Language, string? Series, double? SeriesIndex, string? Isbn, int? PublishedYear,
     int? Rating, int? PageCount, long FileSize, bool HasCover, DateTimeOffset AddedAt,
     double Percent, DateTimeOffset? LastReadAt, IReadOnlyList<string> Tags, IReadOnlyList<Guid> ShelfIds,
-    bool Shared = false, bool Mine = true, string? SharedBy = null)
+    bool Shared = false, bool Mine = true, string? SharedBy = null, bool InFolder = false)
 {
     public ReadStatus Status => Percent >= 0.99 ? ReadStatus.Finished : LastReadAt is null ? ReadStatus.Unread : ReadStatus.Reading;
     public string SeriesLabel => Series is null ? "" : SeriesIndex is { } i ? $"{Series} #{i:0.##}" : Series;
@@ -37,7 +37,8 @@ public class Library(ApplicationDbContext db)
             b.Tags.OrderBy(t => t.Name).Select(t => t.Name).ToList(),
             b.Shelves.Where(s => s.Shelf!.OwnerId == userId && !s.Excluded).Select(s => s.ShelfId).ToList(),
             b.Shared, b.OwnerId == userId,
-            b.OwnerId == userId ? null : db.Users.Where(u => u.Id == b.OwnerId).Select(u => u.UserName).FirstOrDefault()));
+            b.OwnerId == userId ? null : db.Users.Where(u => u.Id == b.OwnerId).Select(u => u.UserName).FirstOrDefault(),
+            b.LinkedPath != null));
 
     public Task<BookDto?> GetAsync(string userId, Guid id) => Query(userId, id).AsSplitQuery().FirstOrDefaultAsync();
 

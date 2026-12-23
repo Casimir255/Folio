@@ -28,6 +28,9 @@ public static class JobKinds
     /// <summary>Everything the local models make for a book, in one go: names, speakers, moods, voices, summaries, glossary.</summary>
     public const string Prepare = "prepare";
 
+    /// <summary>Look through a library folder for new, changed and missing books. Input is the folder's id.</summary>
+    public const string ScanFolder = "scan-folder";
+
     public static string Describe(string kind) => kind switch
     {
         Index => "Index for search",
@@ -39,6 +42,7 @@ public static class JobKinds
         Embed => "Index for search by meaning",
         FindNames => "Find the people in a book",
         Prepare => "Prepare a book",
+        ScanFolder => "Look through a library folder",
         _ => kind,
     };
 }
