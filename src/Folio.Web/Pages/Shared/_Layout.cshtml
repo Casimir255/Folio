@@ -64,7 +64,11 @@
         @RenderBody()
     </main>
 
-    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    @if (path.StartsWith("/Identity", StringComparison.OrdinalIgnoreCase))
+    {
+        @* Only the sign-in and account forms use jQuery (for their field checks), so the other pages don't load it. *@
+        <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    }
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
     @if (path.Contains("/Manage/EnableAuthenticator", StringComparison.OrdinalIgnoreCase))

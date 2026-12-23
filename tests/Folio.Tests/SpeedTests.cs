@@ -207,4 +207,38 @@ public class SpeedTests
         (await client.DeleteAsync($"/api/books/{book}")).EnsureSuccessStatusCode();
         Assert.Empty(Directory.GetFiles(Path.Combine(factory.DataPath, "covers"), "*", SearchOption.AllDirectories));
     }
+
+    [Fact]
+    public async Task Reading_positions_are_worked_out_once_and_shared()
+    {
+        using var factory = new FolioFactory();
+        var client = await JobTests.SignedIn(factory, "reader@example.com");
+        var book = await JobTests.Add(client, JobTests.Novel("One.", "Two."), "one.epub");
+
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync($"/api/books/{book}/locations")).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/books/{book}/locations", new[] { "<script>" })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"/api/books/{Guid.NewGuid()}/locations", new[] { "epubcfi(/6/2!/4/2/1:0)" })).StatusCode);
+
+        var first = new[] { "epubcfi(/6/2!/4/2/1:0)", "epubcfi(/6/4!/4/2/1:0)" };
+        (await client.PutAsJsonAsync($"/api/books/{book}/locations", first)).EnsureSuccessStatusCode();
+        // A second device's copy doesn't replace the first.
+        (await client.PutAsJsonAsync($"/api/books/{book}/locations", new[] { "epubcfi(/6/8!/4/2/1:0)" })).EnsureSuccessStatusCode();
+        Assert.Equal(first, await client.GetFromJsonAsync<string[]>($"/api/books/{book}/locations"));
+    }
+
+    [Fact]
+    public async Task Comic_pages_come_in_order_from_the_remembered_list()
+    {
+        using var factory = new FolioFactory();
+        var client = await JobTests.SignedIn(factory, "reader@example.com");
+        var form = new MultipartFormDataContent { { new ByteArrayContent(TestFiles.Cbz(12)), "files", "comic.cbz" } };
+        var id = (await (await client.PostAsync("/api/books", form)).Content.ReadFromJsonAsync<JsonElement>())[0].GetProperty("bookId").GetGuid();
+
+        Assert.Equal(12, (await client.GetFromJsonAsync<JsonElement>($"/api/books/{id}/pages")).GetProperty("count").GetInt32());
+        var pages = new List<byte[]>();
+        for (var n = 1; n <= 12; n++) pages.Add(await client.GetByteArrayAsync($"/api/books/{id}/pages/{n}"));
+        // Asked again, out of order, each page is the same picture.
+        foreach (var n in new[] { 12, 1, 7 }) Assert.Equal(pages[n - 1], await client.GetByteArrayAsync($"/api/books/{id}/pages/{n}"));
+        Assert.Equal(System.Net.HttpStatusCode.NotFound, (await client.GetAsync($"/api/books/{id}/pages/13")).StatusCode);
+    }
 }

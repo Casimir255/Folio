@@ -1,8 +1,11 @@
 // PDFs have no embedded cover, so draw page 1 in the browser and save it as the cover, once.
-import * as pdfjs from '/lib/pdfjs/pdf.min.mjs';
-pdfjs.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.mjs';
-
+// The PDF library is 350 KB (plus its 1.4 MB worker), so it is only fetched when a PDF here still needs a cover.
 const targets = [...document.querySelectorAll('[data-pdf-cover]')].filter(el => el.dataset.pdfCover);
+let pdfjs = null;
+if (targets.length) {
+    pdfjs = await import('/lib/pdfjs/pdf.min.mjs');
+    pdfjs.GlobalWorkerOptions.workerSrc = '/lib/pdfjs/pdf.worker.min.mjs';
+}
 for (const el of targets) {
     const id = el.dataset.pdfCover;
     try {
