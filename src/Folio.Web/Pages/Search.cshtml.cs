@@ -19,7 +19,7 @@ public class SearchModel(SearchIndex index, Library library, AiSettings ai, ITex
     {
         if (string.IsNullOrWhiteSpace(Q)) return;
         var userId = User.UserId();
-        TitleMatches = await library.ListAsync(userId, Q);
+        TitleMatches = await library.ListAsync(userId, Q, descriptions: false);
         Results = await LibraryEndpoints.FullTextAsync(userId, Q, index, library);
         try
         {

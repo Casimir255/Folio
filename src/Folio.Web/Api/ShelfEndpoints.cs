@@ -38,14 +38,8 @@ public static class ShelfEndpoints
         // What the rule editor offers while you type.
         api.MapGet("/choices", async (ClaimsPrincipal user, Library library) =>
         {
-            var books = await library.ListAsync(user.UserId());
-            static List<string> Names(IEnumerable<string> names) => names.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-            return Results.Ok(new
-            {
-                tags = Names(books.SelectMany(b => b.Tags)),
-                authors = Names(books.SelectMany(b => b.Authors?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [])),
-                series = Names(books.Where(b => b.Series is not null).Select(b => b.Series!)),
-            });
+            var (authors, series) = await library.NamesAsync(user.UserId());
+            return Results.Ok(new { tags = (await library.TagsAsync(user.UserId())).Select(t => t.Name), authors, series });
         });
         api.MapPatch("/{id:guid}", UpdateAsync);
         api.MapDelete("/{id:guid}", DeleteAsync);
@@ -92,7 +86,7 @@ public static class ShelfEndpoints
     {
         var (rules, error) = ShelfRules.Clean(body);
         if (rules is null) return Results.BadRequest(new { error });
-        var all = await library.ListAsync(user.UserId());
+        var all = await library.ListAsync(user.UserId(), descriptions: false);
         var match = await smart.MatchAsync(rules, all, ct);
         var books = Library.Sort(all.Where(b => match.BookIds.Contains(b.Id)), LibrarySort.Author).Take(40)
             .Select(b => new ShelfPreviewBook(b.Id, b.Title, b.Authors, BookcaseModel.Color(b), BookcaseModel.Width(b), BookcaseModel.Height(b))).ToList();
@@ -178,7 +172,10 @@ public static class ShelfEndpoints
 /// <summary>Shelf queries shared by the API and pages.</summary>
 public class ShelfQueries(ApplicationDbContext db, Library library, SmartShelves smart)
 {
-    /// <summary>All the reader's shelves. Pass the library when it's already loaded; smart shelves are worked out from it.</summary>
+    /// <summary>
+    /// All the reader's shelves. Pass the library when it's already loaded; smart shelves are worked out from it.
+    /// Pass just one book to learn which smart shelves that book is on: their BookIds then hold that book or nothing.
+    /// </summary>
     public Task<List<ShelfDto>> ListAsync(string userId, IReadOnlyCollection<BookDto>? books = null) =>
         LoadAsync(userId, db.Shelves.Where(s => s.OwnerId == userId), books);
 
@@ -199,7 +196,7 @@ public class ShelfQueries(ApplicationDbContext db, Library library, SmartShelves
             var dto = new ShelfDto(s.Id, s.Name, s.Description, s.Wood, s.Decor, s.Sort, s.Position, byHand);
             if (ShelfRules.FromJson(s.RulesJson) is { } rules)
             {
-                books ??= await library.ListAsync(userId);
+                books ??= await library.ListAsync(userId, descriptions: false);
                 var removed = s.Books.Where(b => b.Excluded).Select(b => b.BookId).ToHashSet();
                 var match = await smart.MatchAsync(rules, books);
                 dto = dto with
@@ -227,8 +224,9 @@ public class ShelfQueries(ApplicationDbContext db, Library library, SmartShelves
         // A book that's no longer shared can still be taken off.
         var ids = on ? visible : visible.Union(shelf.Books.Select(b => b.BookId).Where(bookIds.Contains)).ToList();
         if (ids.Count == 0) return null;
+        // Only these books need checking against the rules, not the whole library.
         var found = ShelfRules.FromJson(shelf.RulesJson) is { } rules
-            ? (await smart.MatchAsync(rules, await library.ListAsync(userId))).BookIds : [];
+            ? (await smart.MatchAsync(rules, await library.ByIdsAsync(userId, ids, descriptions: false))).BookIds : [];
 
         var position = shelf.Books.Count == 0 ? 0 : shelf.Books.Max(x => x.Position) + 1;
         var changed = 0;

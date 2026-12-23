@@ -310,13 +310,15 @@ public static class JobEndpoints
     {
         var c = await ai.GetAsync();
         if (!c.EmbedReady || string.IsNullOrWhiteSpace(q)) return (c.EmbedReady, 0, []);
-        var books = (await library.ListAsync(userId)).Where(b => b.Format != BookFormat.Cbz).ToDictionary(b => b.Id);
+        // Which books may be found is a list of ids; only the books that are found get loaded.
+        var allowed = await library.VisibleIdsAsync(userId, except: BookFormat.Cbz, ct);
         var have = await index.EmbeddedAsync(c.EmbedModelName, ct);
-        var missing = books.Keys.Where(id => !have.Contains(id)).ToList();
+        var missing = allowed.Where(id => !have.Contains(id)).ToList();
         foreach (var id in missing.Take(200)) await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Low);
         var vector = await embedder.EmbedAsync(q.Length > 500 ? q[..500] : q, true, ct);
-        var hits = await index.SearchAsync(c.EmbedModelName, vector, books.Keys, take, ct);
-        return (true, missing.Count, hits.Select(h => new MeaningResult(books[h.BookId], Math.Round(h.Score, 3), h.Snippet, h.Href, h.Chapter)).ToList());
+        var hits = await index.SearchAsync(c.EmbedModelName, vector, allowed, take, ct);
+        var books = (await library.ByIdsAsync(userId, [.. hits.Select(h => h.BookId)])).ToDictionary(b => b.Id);
+        return (true, missing.Count, hits.Where(h => books.ContainsKey(h.BookId)).Select(h => new MeaningResult(books[h.BookId], Math.Round(h.Score, 3), h.Snippet, h.Href, h.Chapter)).ToList());
     }
 
     public static void MapLibraryAiApi(this IEndpointRouteBuilder app)
@@ -330,8 +332,8 @@ public static class JobEndpoints
         });
         api.MapGet("/books/{id:guid}/similar", async (Guid id, int? take, ClaimsPrincipal user, AiSettings ai, VectorIndex index, Library library, JobQueue queue, CancellationToken ct) =>
         {
-            var books = (await library.ListAsync(user.UserId())).ToDictionary(b => b.Id);
-            if (!books.ContainsKey(id)) return Results.NotFound();
+            var allowed = await library.VisibleIdsAsync(user.UserId(), ct: ct);
+            if (!allowed.Contains(id)) return Results.NotFound();
             var c = await ai.GetAsync();
             if (!c.EmbedReady) return Results.Ok(new { ready = false, results = Array.Empty<object>() });
             if (!(await index.EmbeddedAsync(c.EmbedModelName, ct)).Contains(id))
@@ -339,8 +341,9 @@ public static class JobEndpoints
                 await queue.EnqueueAsync(JobKinds.Embed, id, priority: JobQueue.Normal);
                 return Results.Ok(new { ready = true, pending = true, results = Array.Empty<object>() });
             }
-            var similar = await index.SimilarAsync(c.EmbedModelName, id, books.Keys, Math.Clamp(take ?? 8, 1, 30), ct);
-            return Results.Ok(new { ready = true, pending = false, results = similar.Select(s => new { book = books[s.BookId], score = Math.Round(s.Score, 3) }) });
+            var similar = await index.SimilarAsync(c.EmbedModelName, id, allowed, Math.Clamp(take ?? 8, 1, 30), ct);
+            var books = (await library.ByIdsAsync(user.UserId(), [.. similar.Select(s => s.BookId)])).ToDictionary(b => b.Id);
+            return Results.Ok(new { ready = true, pending = false, results = similar.Where(s => books.ContainsKey(s.BookId)).Select(s => new { book = books[s.BookId], score = Math.Round(s.Score, 3) }) });
         });
     }
 

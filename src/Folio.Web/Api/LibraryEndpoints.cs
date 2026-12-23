@@ -85,11 +85,13 @@ public static class LibraryEndpoints
         });
     }
 
-    public static async Task<List<SearchResultBook>> FullTextAsync(string userId, string q, SearchIndex index, Library library)
+    /// <summary>Books with the words in their text, best first. Pass the library when the page has it loaded already.</summary>
+    public static async Task<List<SearchResultBook>> FullTextAsync(string userId, string q, SearchIndex index, Library library, IReadOnlyCollection<BookDto>? all = null)
     {
         var hits = await index.SearchAsync(userId, q, 200);
         if (hits.Count == 0) return [];
-        var books = (await library.ListAsync(userId)).ToDictionary(b => b.Id);
+        // Only the books that were found are loaded.
+        var books = (all ?? await library.ByIdsAsync(userId, [.. hits.Select(h => h.BookId).Distinct()])).ToDictionary(b => b.Id);
         return hits.GroupBy(h => h.BookId)
             .Where(g => books.ContainsKey(g.Key))
             .Select(g => new SearchResultBook(books[g.Key], g.Take(5).ToList()))

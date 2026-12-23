@@ -15,7 +15,7 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
     public async Task OnGetAsync()
     {
         var userId = User.UserId();
-        var books = await library.ListAsync(userId);
+        var books = await library.ListAsync(userId, descriptions: false);
         Total = books.Count;
         MyShelves = (await shelves.ListAsync(userId, books)).Select(s => (s, ShelfQueries.BooksOn(s, books))).ToList();
         Reading = Library.Sort(books.Where(b => b.Status == ReadStatus.Reading), LibrarySort.Recent).ToList();
