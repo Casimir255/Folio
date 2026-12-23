@@ -724,3 +724,13 @@ a.shelf-name:hover { color: var(--accent); }
 .home-choices button { width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; }
 .home-choices button:hover { background: #eee8dc; }
 .home-choices li:first-child [data-move="-1"], .home-choices li:last-child [data-move="1"] { visibility: hidden; }
+
+/* ---------- library folders (admin) ---------- */
+.folder { padding: .9rem 0; border-top: 1px solid #f0ece3; }
+.folder:first-child { border-top: 0; padding-top: .25rem; }
+.folder-head { display: flex; flex-wrap: wrap; gap: .1rem .75rem; align-items: baseline; }
+.folder-name { overflow-wrap: anywhere; }
+.folder-doing { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-form { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: flex-end; font-size: .88rem; }
+.folder-form .folder-path { flex: 1 1 260px; }
+.folder-form .folder-shared { flex-basis: 100%; margin: 0; }

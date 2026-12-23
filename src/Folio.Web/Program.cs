@@ -93,6 +93,10 @@ builder.Services.AddHttpClient<DictionaryClient>(c =>
     c.Timeout = TimeSpan.FromSeconds(10);
 });
 builder.Services.AddScoped<BookImportService>();
+builder.Services.AddScoped<LibraryFolders>();
+builder.Services.AddScoped<IJobHandler, ScanFolderJob>();
+builder.Services.AddSingleton<FolderWatcher>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<FolderWatcher>());
 builder.Services.AddScoped<Library>();
 builder.Services.AddScoped<ShelfQueries>();
 builder.Services.AddScoped<ReaderFonts>();
@@ -152,6 +156,7 @@ app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
 app.MapInviteLinks();
 app.MapFolioApi();
 app.MapAdminApi();
+app.MapFolderApi();
 app.MapGet("/healthz", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 
 app.Run();
