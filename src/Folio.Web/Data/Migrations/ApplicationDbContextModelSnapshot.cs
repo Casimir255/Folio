@@ -165,6 +165,9 @@ namespace Folio.Web.Data.Migrations
                     b.Property<string>("Language")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("LinkedPath")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -381,6 +384,41 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("DismissedTags");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.FolderFile", b =>
+                {
+                    b.Property<int>("FolderId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Path")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("BookId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Changed")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("MissingSince")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Note")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("FolderId", "Path");
+
+                    b.HasIndex("BookId");
+
+                    b.ToTable("FolderFiles");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.Invite", b =>
                 {
                     b.Property<Guid>("Id")
@@ -476,6 +514,37 @@ namespace Folio.Web.Data.Migrations
                     b.HasIndex("Status", "Priority", "Id");
 
                     b.ToTable("Jobs");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.LibraryFolder", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Problem")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ScannedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Shared")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OwnerId");
+
+                    b.ToTable("LibraryFolders");
                 });
 
             modelBuilder.Entity("Folio.Web.Domain.ReaderFont", b =>
@@ -655,6 +724,9 @@ namespace Folio.Web.Data.Migrations
             modelBuilder.Entity("Folio.Web.Domain.UserPreference", b =>
                 {
                     b.Property<string>("UserId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HomeJson")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ListenJson")
@@ -945,6 +1017,33 @@ namespace Folio.Web.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Book");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.FolderFile", b =>
+                {
+                    b.HasOne("Folio.Web.Domain.Book", "Book")
+                        .WithMany()
+                        .HasForeignKey("BookId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Folio.Web.Domain.LibraryFolder", "Folder")
+                        .WithMany()
+                        .HasForeignKey("FolderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Book");
+
+                    b.Navigation("Folder");
+                });
+
+            modelBuilder.Entity("Folio.Web.Domain.LibraryFolder", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Folio.Web.Domain.ReadingDay", b =>

@@ -17,7 +17,6 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
 
     public List<BookDto> Books { get; private set; } = [];
     public int Total { get; private set; }
-    public BookDto? ContinueReading { get; private set; }
     public List<(string Name, int Count)> Tags { get; private set; } = [];
     public List<ShelfDto> AllShelves { get; private set; } = [];
     public bool ShelfView => View == "shelf";
@@ -29,7 +28,6 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
         Total = all.Count;
         Books = await library.ListAsync(userId, Q, Tag, Status, Sort, mine: Owner switch { "mine" => true, "family" => false, _ => null });
         HasShared = all.Any(b => !b.Mine);
-        ContinueReading = all.Where(b => b.Status == ReadStatus.Reading).OrderByDescending(b => b.LastReadAt).FirstOrDefault();
         Tags = await library.TagsAsync(userId);
         AllShelves = await shelves.ListManualAsync(userId);
     }
@@ -48,6 +46,6 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
         };
         var parts = q.Where(kv => !string.IsNullOrEmpty(kv.Value)).Select(kv => $"{kv.Key}={Uri.EscapeDataString(kv.Value!)}");
         var s = string.Join('&', parts);
-        return s.Length == 0 ? "/" : "/?" + s;
+        return s.Length == 0 ? "/library" : "/library?" + s;
     }
 }

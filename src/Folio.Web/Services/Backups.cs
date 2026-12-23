@@ -150,7 +150,7 @@ public class LibraryExporter(ApplicationDbContext db, BookStorage storage)
             var fileNames = new Dictionary<Guid, string>();
             foreach (var b in books)
             {
-                var path = storage.BookPath(b.Id, b.Format);
+                var path = storage.BookPath(b);
                 if (!File.Exists(path)) continue;
                 var name = UniqueName(names, $"{SafeName(b.Authors?.Split(',')[0] ?? "Unknown")} - {SafeName(b.Title)}", "." + b.Format.ToString().ToLowerInvariant());
                 fileNames[b.Id] = "books/" + name;

@@ -1,0 +1,58 @@
+@page
+@inject Microsoft.AspNetCore.Identity.UserManager<Microsoft.AspNetCore.Identity.IdentityUser> Users
+@{
+    ViewData["Title"] = "Library folders";
+    ViewData["Nav"] = "admin";
+    var me = Users.GetUserId(User);
+    var people = Users.Users.OrderBy(u => u.Email).Select(u => new { u.Id, u.Email }).ToList();
+}
+
+<partial name="_AdminNav" model='"folders"' />
+
+<section class="admin-card">
+    <h2 class="h5">Library folders</h2>
+    <p class="small text-muted">Books in these folders show up in Folio by themselves, subfolders included, and new ones are added as they arrive. Folio only reads the files: it never moves, changes or deletes them. Folders made by Calibre work too, with the details and covers you see there.</p>
+    <div id="folders"><p class="small text-muted mb-0">Loading…</p></div>
+</section>
+
+<section class="admin-card">
+    <h2 class="h5">Add a folder</h2>
+    <form id="folder-form" class="folder-form">
+        <label class="folder-path">Folder on the server<input class="form-control form-control-sm" name="path" placeholder="/books" required maxlength="1000" spellcheck="false" autocomplete="off" autocapitalize="off" /></label>
+        <label>Goes in the library of<select class="form-select form-select-sm" name="ownerId">
+            @foreach (var p in people) { <option value="@p.Id" selected="@(p.Id == me)">@p.Email</option> }
+        </select></label>
+        <button class="btn btn-sm btn-primary">Add folder</button>
+        <label class="form-check folder-shared"><input class="form-check-input" type="checkbox" name="shared" /> <span class="form-check-label">Everyone on this server can read these books</span></label>
+    </form>
+    <p class="small mt-2 mb-0" id="folder-state" role="status"></p>
+    <p class="small text-muted mt-2 mb-0">With Docker, first give Folio the folder in <code>docker-compose.yml</code>, for example <code>- /path/to/books:/books:ro</code>, and enter <code>/books</code> here.</p>
+</section>
+
+<dialog id="folder-remove" class="folio-dialog" aria-labelledby="folder-remove-title">
+    <form method="dialog">
+        <h2 class="h5" id="folder-remove-title">Take this folder off Folio?</h2>
+        <p><strong id="folder-remove-what"></strong></p>
+        <p class="small">Its books leave Folio, along with everyone's place, highlights and notes in them. The files stay where they are. If you only moved the folder, use <strong>Change path</strong> instead, which keeps everything.</p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button class="btn btn-light" value="">Cancel</button>
+            <button class="btn btn-danger" value="yes">Take it off</button>
+        </div>
+    </form>
+</dialog>
+<dialog id="folder-move" class="folio-dialog" aria-labelledby="folder-move-title">
+    <form id="folder-move-form">
+        <h2 class="h5" id="folder-move-title">Where is this folder now?</h2>
+        <p class="small text-muted">Everyone keeps their place and notes. Files are matched by their place inside the folder.</p>
+        <label class="form-label small w-100">Folder on the server<input class="form-control" name="path" required maxlength="1000" spellcheck="false" autocomplete="off" autocapitalize="off" /></label>
+        <p class="small text-danger mb-0" id="folder-move-state" role="alert"></p>
+        <div class="d-flex justify-content-end gap-2 mt-3">
+            <button type="button" class="btn btn-light" data-close>Cancel</button>
+            <button class="btn btn-primary">Save</button>
+        </div>
+    </form>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/admin-folders.js" asp-append-version="true"></script>
+}

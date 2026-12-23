@@ -1,0 +1,81 @@
+@page "/"
+@model HomeModel
+@{
+    ViewData["Title"] = "Home";
+    ViewData["Nav"] = "home";
+    var free = Model.Shelves.Where(s => Model.Choices.All(c => c.Key != HomePage.Shelf + s.Id)).ToList();
+}
+
+@if (Model.Total == 0)
+{
+    <div class="empty">
+        <div class="empty-mark">❦</div>
+        <h1 class="h4">Welcome to Folio</h1>
+        <p class="text-muted">Add some books and this page fills up: what you're reading, what comes next, and books worth another look.</p>
+        <a class="btn btn-primary" href="/library">Go to your library</a>
+    </div>
+}
+else
+{
+    <div class="library-toolbar">
+        <h1 class="h3 m-0">Home</h1>
+        <button class="btn btn-light btn-sm" id="home-edit">Change rows</button>
+    </div>
+    @if (Model.Rows.Count == 0)
+    {
+        <p class="text-muted py-5 text-center">Nothing to show with these rows. Choose others with <strong>Change rows</strong>, or go to your <a href="/library">library</a>.</p>
+    }
+    @foreach (var row in Model.Rows)
+    {
+        <section class="home-row @(row.Key == HomePage.Continue ? "large" : "")" data-row="@row.Key">
+            <header class="home-row-head">
+                <h2 class="h5 m-0">@if (row.Link is not null) { <a class="quiet-link" href="@row.Link">@row.Title <span aria-hidden="true">›</span></a> } else { @row.Title }</h2>
+                @if (row.Hint is not null) { <span class="small text-muted home-hint">@row.Hint</span> }
+                <span class="row-arrows"><button type="button" data-scroll="-1" aria-label="Back in @row.Title">‹</button><button type="button" data-scroll="1" aria-label="On in @row.Title">›</button></span>
+            </header>
+            <div class="home-strip">
+                @foreach (var b in row.Books)
+                {
+                    <article class="book" data-id="@b.Id">
+                        @if (row.Key == HomePage.Next && b.SeriesIndex is not null) { <span class="series-number">@b.SeriesLabel</span> }
+                        <partial name="_BookTile" model="b" />
+                        @if (row.Key == HomePage.Continue) { <div class="small text-muted">@Math.Round(b.Percent * 100)% read</div> }
+                    </article>
+                }
+            </div>
+        </section>
+    }
+}
+
+<dialog id="home-dialog" class="folio-dialog" aria-labelledby="home-dialog-title">
+    <h2 class="h5" id="home-dialog-title">Rows on your home page</h2>
+    <p class="small text-muted">Untick a row to hide it. Rows with no books in them don't show.</p>
+    <ul class="home-choices" id="home-choices">
+        @foreach (var c in Model.Choices)
+        {
+            <li data-key="@c.Key">
+                <label><input type="checkbox" class="form-check-input" checked="@c.On" /> <span>@Model.NameOf(c)</span></label>
+                <button type="button" data-move="-1" aria-label="Move @Model.NameOf(c) up">↑</button>
+                <button type="button" data-move="1" aria-label="Move @Model.NameOf(c) down">↓</button>
+            </li>
+        }
+    </ul>
+    @if (free.Count > 0)
+    {
+        <select class="form-select form-select-sm" id="home-add-shelf" aria-label="Add a shelf as a row">
+            <option value="">Add one of your shelves…</option>
+            @foreach (var s in free) { <option value="@(HomePage.Shelf + s.Id)">@s.Name</option> }
+        </select>
+    }
+    <p class="small text-danger mt-2 mb-0" id="home-error" role="alert" hidden></p>
+    <div class="d-flex justify-content-end gap-2 mt-3">
+        <button type="button" class="btn btn-light" data-close>Cancel</button>
+        <button type="button" class="btn btn-primary" id="home-save">Save</button>
+    </div>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/home.js" asp-append-version="true"></script>
+    <script src="~/js/offline.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/pdf-covers.js" asp-append-version="true"></script>
+}

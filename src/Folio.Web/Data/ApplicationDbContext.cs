@@ -27,6 +27,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ActivityEntry> Activity => Set<ActivityEntry>();
     public DbSet<DismissedDuplicate> DismissedDuplicates => Set<DismissedDuplicate>();
 
+    public DbSet<LibraryFolder> LibraryFolders => Set<LibraryFolder>();
+    public DbSet<FolderFile> FolderFiles => Set<FolderFile>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
@@ -178,6 +181,21 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             x.Property(a => a.What).HasMaxLength(500);
             x.Property(a => a.Ip).HasMaxLength(60);
             x.Property(a => a.At).HasConversion(Ticks);
+        });
+        builder.Entity<LibraryFolder>(x =>
+        {
+            x.Property(f => f.Path).HasMaxLength(1000);
+            x.Property(f => f.ScannedAt).HasConversion(NullableTicks);
+            x.HasOne<Microsoft.AspNetCore.Identity.IdentityUser>().WithMany().HasForeignKey(f => f.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+        builder.Entity<FolderFile>(x =>
+        {
+            x.HasKey(f => new { f.FolderId, f.Path });
+            x.Property(f => f.State).HasConversion<string>().HasMaxLength(12);
+            x.Property(f => f.MissingSince).HasConversion(NullableTicks);
+            x.HasOne(f => f.Folder).WithMany().HasForeignKey(f => f.FolderId).OnDelete(DeleteBehavior.Cascade);
+            // A book removed in Folio leaves its row behind, so the next look at the folder doesn't add it again.
+            x.HasOne(f => f.Book).WithMany().HasForeignKey(f => f.BookId).OnDelete(DeleteBehavior.SetNull);
         });
         builder.Entity<DismissedDuplicate>(x => { x.HasKey(d => new { d.OwnerId, d.Key }); x.Property(d => d.Key).HasMaxLength(600); });
     }

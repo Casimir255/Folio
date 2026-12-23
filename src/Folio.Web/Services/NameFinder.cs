@@ -243,7 +243,7 @@ public class FindNamesJob(ApplicationDbContext db, INameFinder finder, BookStora
         if (book.Format != BookFormat.Epub) return "Only EPUB books.";
         await finder.EnsureAsync((f, text) => context.ReportAsync(f * 0.3, text), ct);
         var paras = new List<string>();
-        await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book.Id, book.Format)).WithCancellation(ct)) paras.AddRange(c.Paragraphs);
+        await foreach (var c in EpubHandler.ReadParagraphsAsync(storage.BookPath(book)).WithCancellation(ct)) paras.AddRange(c.Paragraphs);
         await context.ReportAsync(0.3, "Finding the people in the book");
         var names = await finder.FindAsync(paras, f => context.ReportAsync(0.3 + f * 0.7, "Finding the people in the book"), ct);
         await db.BookInsights.Where(i => i.BookId == book.Id && i.Kind == Kind_).ExecuteDeleteAsync(ct);

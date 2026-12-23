@@ -1,4 +1,4 @@
-@page
+@page "/library"
 @model IndexModel
 @using Folio.Web.Pages.Shared
 @{
@@ -9,25 +9,6 @@
 }
 
 <div id="dropzone" class="dropzone-overlay" hidden><div>Drop books to add them</div></div>
-
-@if (Model.ContinueReading is { } current && Model.Q is null && Model.Status is null && Model.Tag is null)
-{
-    <section class="mb-4">
-        <a class="continue-card" href="/read/@current.Id">
-            <div class="continue-cover">
-                @if (current.HasCover) { <img src="/api/books/@current.Id/cover" alt="" /> }
-                else { <div class="cover-placeholder small">@current.Title</div> }
-            </div>
-            <div class="continue-body">
-                <div class="eyebrow">Continue reading</div>
-                <div class="continue-title">@current.Title</div>
-                <div class="text-muted">@current.Authors</div>
-                <div class="progress-line mt-2"><span style="width:@Pct(current.Percent)"></span></div>
-                <div class="small text-muted mt-1">@((int)Math.Round(current.Percent * 100))% read</div>
-            </div>
-        </a>
-    </section>
-}
 
 <partial name="_LibraryTabs" model='"books"' />
 <div class="library-toolbar">
@@ -159,7 +140,7 @@ else
                         <li><a class="dropdown-item" href="/api/books/@book.Id/file">Download</a></li>
                         @if (book.Mine)
                         {
-                            <li><button class="dropdown-item text-danger" data-delete="@book.Id" data-title="@book.Title">Remove from library</button></li>
+                            <li><button class="dropdown-item text-danger" data-delete="@book.Id" data-title="@book.Title" data-in-folder="@(book.InFolder ? "true" : null)">Remove from library</button></li>
                         }
                     </ul>
                 </div>

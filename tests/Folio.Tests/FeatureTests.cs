@@ -361,7 +361,7 @@ public class FeatureTests
         var shelf = (await (await client.PostAsJsonAsync("/api/shelves", new { name = "Shelf A" })).Content.ReadFromJsonAsync<ShelfDto>(Json))!;
         await client.PutAsync($"/api/shelves/{shelf.Id}/books/{book.Id}", null);
 
-        foreach (var url in new[] { "/", "/?view=shelf&sort=Author", "/shelves", $"/shelves/{shelf.Id}", $"/books/{book.Id}", "/notes", "/search?q=quiet", $"/read/{book.Id}", "/stats", "/duplicates", "/admin", "/Identity/Account/Manage/TwoFactorAuthentication" })
+        foreach (var url in new[] { "/", "/library", "/library?view=shelf&sort=Author", "/shelves", $"/shelves/{shelf.Id}", $"/books/{book.Id}", "/notes", "/search?q=quiet", $"/read/{book.Id}", "/stats", "/duplicates", "/admin", "/Identity/Account/Manage/TwoFactorAuthentication" })
         {
             var res = await web.GetAsync(url);
             Assert.True(res.IsSuccessStatusCode, $"{url} answered {(int)res.StatusCode}");

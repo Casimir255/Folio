@@ -153,7 +153,7 @@ public partial class RestoreService(IOptions<FolioOptions> options, IServiceScop
     {
         using var scope = scopes.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<BookStorage>();
-        var books = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Books.Select(b => new { b.Id, b.Format }).ToListAsync();
-        return books.Count(b => !File.Exists(storage.BookPath(b.Id, b.Format)));
+        var books = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Books.AsNoTracking().ToListAsync();
+        return books.Count(b => !File.Exists(storage.BookPath(b)));
     }
 }

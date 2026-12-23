@@ -135,7 +135,7 @@ public static class BookEndpoints
     {
         var book = await Visible(db, user, id);
         if (book is null) return Results.NotFound();
-        var path = storage.BookPath(id, book.Format);
+        var path = storage.BookPath(book);
         if (!File.Exists(path)) return Results.NotFound();
         return Results.File(path, formats.For(book.Format).ContentType, book.FileName, enableRangeProcessing: true);
     }
@@ -181,7 +181,8 @@ public static class BookEndpoints
     {
         var book = await Visible(db, user, id);
         if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
-        using var zip = ZipFile.OpenRead(storage.BookPath(id, book.Format));
+        if (!File.Exists(storage.BookPath(book))) return Results.NotFound();
+        using var zip = ZipFile.OpenRead(storage.BookPath(book));
         return Results.Ok(new { count = CbzHandler.Pages(zip).Count });
     }
 
@@ -190,7 +191,8 @@ public static class BookEndpoints
     {
         var book = await Visible(db, user, id);
         if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
-        using var zip = ZipFile.OpenRead(storage.BookPath(id, book.Format));
+        if (!File.Exists(storage.BookPath(book))) return Results.NotFound();
+        using var zip = ZipFile.OpenRead(storage.BookPath(book));
         var pages = CbzHandler.Pages(zip);
         if (n < 1 || n > pages.Count) return Results.NotFound();
         var entry = pages[n - 1];

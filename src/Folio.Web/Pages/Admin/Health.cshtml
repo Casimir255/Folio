@@ -30,7 +30,7 @@
     <p class="small text-muted mt-2">
         @(Model.BackupHours > 0 ? $"The database is backed up automatically every {Model.BackupHours} hours into the backups folder." : "Automatic backups are off.")
         <a href="/admin/settings#backups">Change how often</a>.
-        The full backup is one zip with the database, every book file and every cover. Keep a copy somewhere other than this server.
+        The full backup is one zip with the database, every uploaded book and every cover. Books in <a href="/admin/folders">library folders</a> stay in their folders and aren't in it. Keep a copy somewhere other than this server.
     </p>
     @if (Model.Backups.Count == 0)
     {
