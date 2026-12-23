@@ -17,6 +17,8 @@ public class UserPreference
     public string? ListenJson { get; set; }
     /// <summary>Reading looks as JSON: saved presets, and the settings used last, which a new device starts with.</summary>
     public string? ReaderJson { get; set; }
+    /// <summary>The home page's rows as JSON, in order, with the hidden ones marked.</summary>
+    public string? HomeJson { get; set; }
     /// <summary>Room for this person's books in MB, set by an admin. 0 is no limit; null follows the limit for everyone.</summary>
     public int? StorageLimitMb { get; set; }
 }

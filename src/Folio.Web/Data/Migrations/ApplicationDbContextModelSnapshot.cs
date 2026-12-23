@@ -657,6 +657,9 @@ namespace Folio.Web.Data.Migrations
                     b.Property<string>("UserId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("HomeJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ListenJson")
                         .HasColumnType("TEXT");
 

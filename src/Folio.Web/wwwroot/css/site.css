@@ -75,13 +75,6 @@ a { color: var(--accent); }
 .progress-line span { display: block; height: 100%; background: var(--accent); }
 .progress-line.on-cover { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 0; background: rgba(0,0,0,.35); }
 
-.continue-card { display: flex; gap: 1rem; align-items: center; background: var(--card); border-radius: 10px; padding: 1rem; text-decoration: none; color: inherit; box-shadow: 0 1px 3px rgba(0,0,0,.06); max-width: 520px; }
-.continue-card:hover { color: inherit; box-shadow: 0 4px 14px rgba(0,0,0,.08); }
-.continue-cover { width: 64px; aspect-ratio: 2/3; border-radius: 4px; overflow: hidden; flex-shrink: 0; background: #e5e1d8; }
-.continue-cover img { width: 100%; height: 100%; object-fit: cover; }
-.continue-body { flex: 1; min-width: 0; }
-.continue-title { font-family: Georgia, serif; font-size: 1.15rem; }
-.eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: .7rem; color: var(--accent); font-weight: 600; }
 
 .upload-status { background: var(--card); border-left: 3px solid var(--accent); padding: .75rem 1rem; border-radius: 4px; margin-bottom: 1.5rem; }
 
@@ -113,7 +106,10 @@ main h1 { font-family: Georgia, serif; }
 .top-search input:focus { outline: 2px solid #e8a87c; background: rgba(255,255,255,.16); }
 .topbar-nav .dropdown-toggle { color: #d1d5db !important; text-decoration: none; }
 @media (max-width: 720px) {
-    .topbar-inner { height: auto; flex-wrap: wrap; padding: .5rem 0; gap: .5rem 1rem; }
+    .topbar-inner { height: auto; flex-wrap: wrap; padding-block: .5rem; gap: .5rem 1rem; }
+    .main-nav { order: 4; flex-basis: 100%; min-width: 0; margin-inline: -.6rem; overflow-x: auto; scrollbar-width: none; }
+    .main-nav a { padding-inline: .6rem; white-space: nowrap; }
+    .topbar-nav { margin-left: auto; }
     .top-search { order: 5; max-width: none; flex-basis: 100%; }
 }
 .crumbs { font-size: .85rem; margin-bottom: .5rem; color: var(--muted); }
@@ -705,3 +701,26 @@ a.shelf-name:hover { color: var(--accent); }
 .author-covers img { width: 38px; height: 57px; object-fit: cover; border-radius: 3px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
 .author-covers img + img { margin-left: -20px; }
 .author-filter { max-width: 240px; }
+
+/* home page */
+.home-row { margin-bottom: 1.9rem; }
+.home-row-head { display: flex; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+.home-row-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-arrows { margin-left: auto; display: flex; gap: .25rem; flex-shrink: 0; }
+.row-arrows[hidden] { display: none; }
+.row-arrows button { width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--ink); font-size: 1.3rem; line-height: 1; }
+.row-arrows button:hover:not(:disabled) { background: #e8e3d8; }
+.row-arrows button:disabled { opacity: .3; }
+.home-strip { display: flex; gap: 1.1rem; overflow-x: auto; scroll-snap-type: x proximity; padding: 10px 6px 12px; margin: -10px -6px 0; scrollbar-width: thin; }
+.home-strip .book { flex: 0 0 132px; scroll-snap-align: start; scroll-margin-left: 6px; min-width: 0; }
+.home-strip .book-meta { padding-right: 0; }
+.home-row.large .home-strip .book { flex-basis: 168px; }
+.home-strip .series-number { max-width: calc(100% + 6px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 600px) { .home-hint, .row-arrows { display: none; } .home-strip .book { flex-basis: 112px; } .home-row.large .home-strip .book { flex-basis: 140px; } }
+.home-choices { list-style: none; margin: 0 0 .75rem; padding: 0; }
+.home-choices li { display: flex; align-items: center; gap: .25rem; padding: .3rem 0; border-bottom: 1px solid #eee8dc; }
+.home-choices label { flex: 1; min-width: 0; display: flex; gap: .5rem; align-items: center; }
+.home-choices span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-choices button { width: 34px; height: 34px; border: 0; border-radius: 6px; background: transparent; }
+.home-choices button:hover { background: #eee8dc; }
+.home-choices li:first-child [data-move="-1"], .home-choices li:last-child [data-move="1"] { visibility: hidden; }

@@ -75,7 +75,7 @@ public class SeriesService(ApplicationDbContext db, Library library, OpenLibrary
         return await GetAsync(userId, name);
     }
 
-    private static List<(string Name, List<BookDto> Books)> Group(IEnumerable<BookDto> books) =>
+    public static List<(string Name, List<BookDto> Books)> Group(IEnumerable<BookDto> books) =>
         books.Where(b => !string.IsNullOrWhiteSpace(b.Series)).GroupBy(b => KeyOf(b.Series!))
             // The spelling most of the books use.
             .Select(g => (g.GroupBy(b => b.Series!.Trim()).OrderByDescending(n => n.Count()).First().Key, InOrder(g).ToList())).ToList();

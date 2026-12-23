@@ -85,7 +85,7 @@
         const res = await folio.api(`/api/books/${btn.dataset.delete}`, { method: 'DELETE' });
         if (!res.ok) { alert('Could not remove the book.'); return; }
         if (btn.closest('.book')) btn.closest('.book').remove();
-        else location.href = '/';
+        else location.href = '/library';
     });
 
     // ---- select several books and edit them together ----
