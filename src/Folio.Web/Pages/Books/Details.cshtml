@@ -33,7 +33,8 @@
             <h1 class="details-title">@b.Title</h1>
             <div class="details-author">
                 @if (b.Authors is null) { <text>Unknown author</text> }
-                @foreach (var (a, i) in SeriesService.AuthorsOf(b).Select((a, i) => (a, i))) { <text>@(i > 0 ? ", " : "")</text><a class="quiet-link" href="@AuthorsModel.Link(a)">@a</a> }
+                @{ var authors = SeriesService.AuthorsOf(b); }
+                @for (var i = 0; i < authors.Count; i++) { <a class="quiet-link" href="@AuthorsModel.Link(authors[i])">@authors[i]</a>@(i < authors.Count - 1 ? ", " : "") }
             </div>
             @if (b.Series is not null) { <div class="details-series"><a href="@SeriesModel.Link(b.Series)">@b.SeriesLabel</a></div> }
             <div class="stars @(b.Mine ? "" : "readonly")" data-rating="@(b.Rating ?? 0)" role="radiogroup" aria-label="Rating">
