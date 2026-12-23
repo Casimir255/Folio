@@ -1,6 +1,8 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using Folio.Web.Data;
+using Folio.Web.Domain;
+using Folio.Web.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -66,5 +68,75 @@ public class SpeedTests
         Assert.Equal(0, after.Stray);
         Assert.Equal(1, (await client.GetFromJsonAsync<JsonElement>("/api/search?q=lighthouse")).GetArrayLength());
         Assert.True((await client.GetFromJsonAsync<JsonElement>($"/api/books/{two}/search?q=lighthouse")).GetArrayLength() > 0);
+    }
+
+    [Fact]
+    public async Task Packed_passages_rank_books_as_the_full_vectors_do()
+    {
+        using var factory = new FolioFactory();
+        _ = factory.CreateClient();
+        var index = factory.Services.GetRequiredService<VectorIndex>();
+        var random = new Random(7);
+        float[] Unit(float[]? near = null, float pull = 0)
+        {
+            var v = new float[384];
+            for (var i = 0; i < v.Length; i++) v[i] = (float)(random.NextDouble() - 0.5) + (near is null ? 0 : near[i] * pull);
+            return Vectors.Normalize(v);
+        }
+        var query = Unit();
+        var exact = new Dictionary<Guid, (double Score, string? Snippet)>();
+        Guid Book(ApplicationDbContext db, int n)
+        {
+            var book = new Book { OwnerId = "u", Title = $"Book {n}", FileName = $"{n}.epub", Sha256 = n.ToString("x64") };
+            db.Books.Add(book);
+            // Some books lean toward the query, so the scores spread out as real ones do.
+            var whole = Unit(query, n % 5 * 0.4f);
+            db.BookVectors.Add(new BookVector { BookId = book.Id, Ordinal = -1, Model = "m", Vector = Vectors.ToBytes(whole) });
+            var best = (Score: (double)Vectors.Dot(query, whole) * 0.9f, Snippet: (string?)null);
+            for (var i = 0; i < 40; i++)
+            {
+                var v = Unit(query, (n + i) % 7 * 0.3f);
+                db.BookVectors.Add(new BookVector { BookId = book.Id, Ordinal = i, Model = "m", Vector = Vectors.ToBytes(v), Snippet = $"book {n} passage {i}", Href = $"c{i}.xhtml", Chapter = $"Chapter {i}" });
+                if (Vectors.Dot(query, v) > best.Score) best = (Vectors.Dot(query, v), $"book {n} passage {i}");
+            }
+            exact[book.Id] = best;
+            return book.Id;
+        }
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            for (var n = 0; n < 30; n++) Book(db, n);
+            await db.SaveChangesAsync();
+        }
+
+        async Task CheckAsync()
+        {
+            var hits = await index.SearchAsync("m", query, exact.Keys, 10, default);
+            var want = exact.OrderByDescending(e => e.Value.Score).Take(10).ToList();
+            Assert.Equal(want.Select(e => e.Key), hits.Select(h => h.BookId));
+            for (var i = 0; i < hits.Count; i++)
+            {
+                Assert.Equal(want[i].Value.Score, hits[i].Score, 0.002);
+                Assert.Equal(want[i].Value.Snippet, hits[i].Snippet);
+            }
+        }
+        await CheckAsync();
+        Assert.Equal(30, (await index.EmbeddedAsync("m", default)).Count);
+
+        // A book read later joins without the rest being loaded again, and answers kept for the old library are let go.
+        var before = await index.BooksAsync("m", default);
+        Guid added;
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            added = Book(db, 104);
+            await db.SaveChangesAsync();
+        }
+        await index.RefreshAsync("m", added, default);
+        var after = await index.BooksAsync("m", default);
+        Assert.NotSame(before, after);
+        Assert.Equal(31, after.Count);
+        Assert.Same(before.Values.First(), after[before.Keys.First()]);
+        await CheckAsync();
     }
 }
