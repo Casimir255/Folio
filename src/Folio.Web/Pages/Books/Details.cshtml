@@ -7,7 +7,7 @@
     var inv = System.Globalization.CultureInfo.InvariantCulture;
 }
 
-<nav class="crumbs"><a href="/">Library</a> /</nav>
+<nav class="crumbs"><a href="/library">Library</a> /</nav>
 
 <div class="details" data-book="@b.Id" data-format="@b.Format" data-mine="@(b.Mine ? "true" : "false")">
     <div class="details-cover">
@@ -31,11 +31,20 @@
     <div class="details-body">
         <div class="view-mode">
             <h1 class="details-title">@b.Title</h1>
-            <div class="details-author">@(b.Authors ?? "Unknown author")</div>
-            @if (b.Series is not null) { <div class="details-series"><a href="/?q=@Uri.EscapeDataString(b.Series)&sort=Series">@b.SeriesLabel</a></div> }
+            <div class="details-author">
+                @if (b.Authors is null) { <text>Unknown author</text> }
+                @{ var authors = SeriesService.AuthorsOf(b); }
+                @for (var i = 0; i < authors.Count; i++) { <a class="quiet-link" href="@AuthorsModel.Link(authors[i])">@authors[i]</a>@(i < authors.Count - 1 ? ", " : "") }
+            </div>
+            @if (b.Series is not null) { <div class="details-series"><a href="@SeriesModel.Link(b.Series)">@b.SeriesLabel</a></div> }
             <div class="stars @(b.Mine ? "" : "readonly")" data-rating="@(b.Rating ?? 0)" role="radiogroup" aria-label="Rating">
                 @for (var i = 1; i <= 5; i++) { <button type="button" data-star="@i" aria-label="@i star@(i > 1 ? "s" : "")" class="@(i <= (b.Rating ?? 0) ? "on" : "")">★</button> }
             </div>
+            @if (Model.FileGone)
+            {
+                <p class="notice" id="file-gone"><strong>This book's file can't be found.</strong>
+                    @(b.InFolder ? "It was moved or deleted in its library folder, or the folder's disk isn't connected. Your place and notes are kept, and it works again once the file is back." : "It's missing from Folio's storage. An admin can put it back from a full backup.")</p>
+            }
             <dl class="facts">
                 @if (b.PublishedYear is not null) { <dt>Published</dt><dd>@b.PublishedYear</dd> }
                 @if (b.Publisher is not null) { <dt>Publisher</dt><dd>@b.Publisher</dd> }
@@ -50,7 +59,7 @@
                 <div class="d-flex flex-wrap gap-2 mt-3">
                     <button class="btn btn-light btn-sm" data-edit>Edit details</button>
                     <button class="btn btn-light btn-sm" data-lookup>Find details and cover online</button>
-                    <button class="btn btn-light btn-sm text-danger" data-delete="@b.Id" data-title="@b.Title">Remove from library</button>
+                    <button class="btn btn-light btn-sm text-danger" data-delete="@b.Id" data-title="@b.Title" data-in-folder="@(b.InFolder ? "true" : null)">Remove from library</button>
                 </div>
                 <label class="form-check form-switch mt-3">
                     <input class="form-check-input" type="checkbox" id="share-toggle" checked="@b.Shared" />
@@ -100,7 +109,7 @@
         <section class="mt-4">
             <h2 class="h6 section-label">Tags</h2>
             <div class="tags" id="tags">
-                @foreach (var t in b.Tags) { <span class="tag" data-tag="@t"><a href="/?tag=@Uri.EscapeDataString(t)">@t</a><button aria-label="Remove tag @t">×</button></span> }
+                @foreach (var t in b.Tags) { <span class="tag" data-tag="@t"><a href="/library?tag=@Uri.EscapeDataString(t)">@t</a><button aria-label="Remove tag @t">×</button></span> }
                 <input id="tag-input" list="tag-list" placeholder="Add a tag…" maxlength="60" />
                 <datalist id="tag-list">@foreach (var t in Model.AllTags) { <option value="@t"></option> }</datalist>
             </div>

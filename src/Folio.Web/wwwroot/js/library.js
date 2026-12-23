@@ -81,11 +81,12 @@
     document.addEventListener('click', async e => {
         const btn = e.target.closest('[data-delete]');
         if (!btn) return;
-        if (!confirm(`Remove "${btn.dataset.title}" from your library? The file, its notes and highlights will be deleted.`)) return;
+        const what = btn.dataset.inFolder ? 'Its notes and highlights will be deleted. The file stays in its folder.' : 'The file, its notes and highlights will be deleted.';
+        if (!confirm(`Remove "${btn.dataset.title}" from your library? ${what}`)) return;
         const res = await folio.api(`/api/books/${btn.dataset.delete}`, { method: 'DELETE' });
         if (!res.ok) { alert('Could not remove the book.'); return; }
         if (btn.closest('.book')) btn.closest('.book').remove();
-        else location.href = '/';
+        else location.href = '/library';
     });
 
     // ---- select several books and edit them together ----
@@ -144,7 +145,7 @@
             tagForm.reset();
             tagDialog.showModal();
         } else if (action === 'delete') {
-            if (confirm(`Remove ${selected.size} books from your library? Their files and notes will be deleted. Books shared by others are skipped.`)) run('delete');
+            if (confirm(`Remove ${selected.size} books from your library? Their files and notes will be deleted (files in library folders stay). Books shared by others are skipped.`)) run('delete');
         } else if (action === 'offline') {
             window.folioOffline?.saveMany([...selected]).then(() => setMode(false));
         } else {

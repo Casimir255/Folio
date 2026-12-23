@@ -69,27 +69,7 @@ public class BookImportService(
                 return new(fileName, ImportStatus.Rejected, Error: ex.Message);
             }
 
-            var book = new Book
-            {
-                OwnerId = userId,
-                Format = handler.Format,
-                Title = meta.Title,
-                SortTitle = Text.SortTitle(meta.Title),
-                Series = meta.Series,
-                SeriesIndex = meta.SeriesIndex,
-                Isbn = meta.Isbn,
-                PublishedYear = meta.PublishedYear,
-                PageCount = meta.PageCount,
-                Authors = meta.Authors,
-                Description = meta.Description,
-                Publisher = meta.Publisher,
-                Language = meta.Language,
-                FileName = fileName,
-                FileSize = size,
-                Sha256 = hash,
-                CoverContentType = meta.Cover is null ? null : meta.CoverContentType ?? "image/jpeg",
-            };
-
+            var book = NewBook(userId, handler.Format, meta, fileName, size, hash);
             await storage.SaveBookAsync(book.Id, book.Format, temp, ct);
             if (meta.Cover is not null)
                 await storage.SaveCoverAsync(book.Id, meta.Cover, ct);
@@ -115,4 +95,25 @@ public class BookImportService(
             if (File.Exists(temp)) File.Delete(temp);
         }
     }
+
+    public static Book NewBook(string userId, BookFormat format, BookMetadata meta, string fileName, long size, string hash) => new()
+    {
+        OwnerId = userId,
+        Format = format,
+        Title = meta.Title,
+        SortTitle = Text.SortTitle(meta.Title),
+        Series = meta.Series,
+        SeriesIndex = meta.SeriesIndex,
+        Isbn = meta.Isbn,
+        PublishedYear = meta.PublishedYear,
+        PageCount = meta.PageCount,
+        Authors = meta.Authors,
+        Description = meta.Description,
+        Publisher = meta.Publisher,
+        Language = meta.Language,
+        FileName = Text.Truncate(fileName, 260)!,
+        FileSize = size,
+        Sha256 = hash,
+        CoverContentType = meta.Cover is null ? null : meta.CoverContentType ?? "image/jpeg",
+    };
 }

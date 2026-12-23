@@ -9,7 +9,7 @@ public static class SettingsEndpoints
 {
     /// <summary>What to change; anything left out stays as it is.</summary>
     public record SettingsInput(bool? AllowRegistration, int? MaxUploadMb, int? BackupHours, int? BackupKeep, int? TtsCacheMb, int? TtsConcurrent,
-        int? StorageLimitMb, bool? AdminTwoFactor);
+        int? StorageLimitMb, bool? AdminTwoFactor, int? FolderScanMinutes = null);
 
     /// <summary>The mail server. Leave Password out to keep the saved one; send "" to remove it.</summary>
     public record SmtpInput(string? Host, int? Port, string? Username, string? Password, string? From);
@@ -40,6 +40,7 @@ public static class SettingsEndpoints
             backupKeep = await settings.NumberAsync(NumberSetting.BackupKeep),
             ttsCacheMb = await settings.NumberAsync(NumberSetting.TtsCacheMb),
             ttsConcurrent = await settings.NumberAsync(NumberSetting.TtsConcurrent),
+            folderScanMinutes = await settings.NumberAsync(NumberSetting.FolderScanMinutes),
             storageLimitMb = await settings.NumberAsync(NumberSetting.StorageLimitMb),
             adminTwoFactor = await settings.FlagAsync(ServerSettings.AdminTwoFactorKey),
             emailConfigured = smtp.Configured,
@@ -57,6 +58,7 @@ public static class SettingsEndpoints
             (NumberSetting.BackupKeep, body.BackupKeep, "Backups to keep"),
             (NumberSetting.TtsCacheMb, body.TtsCacheMb, "Space for saved audio"),
             (NumberSetting.TtsConcurrent, body.TtsConcurrent, "Passages voiced at once"),
+            (NumberSetting.FolderScanMinutes, body.FolderScanMinutes, "Minutes between looks at library folders"),
             (NumberSetting.StorageLimitMb, body.StorageLimitMb, "Room for each person's books"),
         ];
         // Check everything first, so a mistake in one doesn't save half of them.
