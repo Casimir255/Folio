@@ -107,6 +107,9 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = (long)folio.
 // Pages and API answers are mostly text and shrink a lot (the library page about twenty times).
 // Fine over HTTPS here: the one secret in a page, the antiforgery token, is encrypted afresh for every response.
 builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
+// The quickest setting barely shrinks a page (415 KB for a 1,000-book library); this one gets it to about 150 KB for a few milliseconds more.
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
 
 builder.Services.AddRazorPages(o =>
 {
