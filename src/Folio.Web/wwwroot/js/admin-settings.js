@@ -1,7 +1,6 @@
 // Server admin → Settings: narration, backups, uploads and email. Number boxes save as they change.
 (() => {
-    const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const err = async res => (await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`;
+    const { json, err } = folio;
 
     // ---- number boxes: <input data-setting="name"> ----
     const boxes = [...document.querySelectorAll('[data-setting]')];

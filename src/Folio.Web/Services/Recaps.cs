@@ -46,7 +46,7 @@ public class RecapService(ApplicationDbContext db, ITextGenerator ai, AiSettings
         try
         {
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT Chapter, Href, Content FROM BookText WHERE BookId = $id ORDER BY rowid";
+            cmd.CommandText = $"SELECT Chapter, Href, Content FROM BookText WHERE {SearchIndex.RowsOfBook} ORDER BY rowid";
             var p = cmd.CreateParameter(); p.ParameterName = "$id"; p.Value = bookId.ToString(); cmd.Parameters.Add(p);
             await using var reader = await cmd.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct)) rows.Add((reader.GetString(0), reader.GetString(1), reader.GetString(2)));

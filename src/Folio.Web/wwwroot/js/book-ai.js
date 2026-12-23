@@ -2,7 +2,7 @@
 (() => {
     const bookId = document.querySelector('.details')?.dataset.book;
     if (!bookId) return;
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
 
     async function moreLikeThis() {
         const section = document.getElementById('more-like'), row = document.getElementById('more-like-row');
@@ -22,7 +22,7 @@
         row.replaceChildren(...hits.map(r => {
             const a = el('a', 'more-like-book'); a.href = `/books/${r.book.id}`; a.title = `${r.book.title}${r.book.authors ? ` by ${r.book.authors}` : ''}`;
             const cover = el('span', 'more-like-cover');
-            if (r.book.hasCover) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = `/api/books/${r.book.id}/cover`; cover.append(img); }
+            if (r.book.hasCover) { const img = el('img'); img.loading = 'lazy'; img.alt = ''; img.src = `/api/books/${r.book.id}/cover?size=small`; cover.append(img); }
             else cover.append(el('span', null, r.book.title));
             a.append(cover, el('span', 'more-like-title', r.book.title), el('span', 'more-like-author', r.book.authors ?? ''));
             return a;

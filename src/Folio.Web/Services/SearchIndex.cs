@@ -14,6 +14,12 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
 {
     private const int MaxChars = 200_000; // per section; keeps very long chapters from bloating the index
 
+    /// <summary>
+    /// SQL that picks one book's rows of BookText (the book's id is $id). BookTextRows says which rows those are;
+    /// asking BookText itself "WHERE BookId = ..." reads the text of the whole library.
+    /// </summary>
+    public const string RowsOfBook = "BookText.rowid IN (SELECT RowId FROM BookTextRows WHERE BookId = $id)";
+
     public async Task IndexAsync(Book book, CancellationToken ct = default)
     {
         var handler = formats.For(book.Format);
@@ -24,7 +30,7 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
         try
         {
             await using var tx = await conn.BeginTransactionAsync(ct);
-            await Exec(conn, tx, "DELETE FROM BookText WHERE BookId = $id", ("$id", book.Id.ToString()));
+            await RemoveRowsAsync(conn, tx, book.Id);
 
             await foreach (var section in handler.ReadTextAsync(path).WithCancellation(ct))
             {
@@ -32,6 +38,7 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
                 await Exec(conn, tx,
                     "INSERT INTO BookText (Content, Chapter, Href, BookId, OwnerId) VALUES ($c, $ch, $h, $id, $o)",
                     ("$c", text), ("$ch", section.Chapter), ("$h", section.Href), ("$id", book.Id.ToString()), ("$o", book.OwnerId));
+                await Exec(conn, tx, "INSERT INTO BookTextRows (RowId, BookId) VALUES (last_insert_rowid(), $id)", ("$id", book.Id.ToString()));
             }
             await tx.CommitAsync(ct);
         }
@@ -46,7 +53,24 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
 
     public async Task RemoveAsync(Guid bookId)
     {
-        await db.Database.ExecuteSqlAsync($"DELETE FROM BookText WHERE BookId = {bookId.ToString()}");
+        var conn = db.Database.GetDbConnection();
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await using var tx = await conn.BeginTransactionAsync();
+            await RemoveRowsAsync(conn, tx, bookId);
+            await tx.CommitAsync();
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static async Task RemoveRowsAsync(DbConnection conn, DbTransaction tx, Guid bookId)
+    {
+        await Exec(conn, tx, $"DELETE FROM BookText WHERE {RowsOfBook}", ("$id", bookId.ToString()));
+        await Exec(conn, tx, "DELETE FROM BookTextRows WHERE BookId = $id", ("$id", bookId.ToString()));
     }
 
     public async Task<List<SearchHit>> SearchAsync(string ownerId, string query, int limit = 60, Guid? bookId = null)
@@ -59,17 +83,17 @@ public class SearchIndex(ApplicationDbContext db, FormatRegistry formats, BookSt
         try
         {
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = """
+            cmd.CommandText = $"""
                 SELECT BookText.BookId, BookText.Chapter, BookText.Href, snippet(BookText, 0, char(2), char(3), '…', 24)
                 FROM BookText
                 JOIN Books ON Books.Id = upper(BookText.BookId)
-                WHERE BookText MATCH $q AND (Books.OwnerId = $o OR Books.Shared = 1) AND ($b IS NULL OR BookText.BookId = $b)
+                WHERE BookText MATCH $q AND (Books.OwnerId = $o OR Books.Shared = 1) AND ($id IS NULL OR {RowsOfBook})
                 ORDER BY rank
                 LIMIT $limit
                 """;
             Add(cmd, "$q", match);
             Add(cmd, "$o", ownerId);
-            Add(cmd, "$b", bookId?.ToString());
+            Add(cmd, "$id", bookId?.ToString());
             Add(cmd, "$limit", limit);
 
             var hits = new List<SearchHit>();

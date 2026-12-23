@@ -1,7 +1,7 @@
 // Bookcase behaviour: spine colours from covers, a details card on click, and drag and drop
 // (reorder within a shelf, or drop onto another shelf to add the book there).
 (() => {
-    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const { esc } = folio;
 
     // ---- spine colours from cover images ----
     const colorKey = 'folio.spineColors.v1';
@@ -40,7 +40,7 @@
             saveColors();
             document.querySelectorAll(`.spine[data-id="${id}"]`).forEach(sp => applyColor(sp, c));
         };
-        img.src = `/api/books/${id}/cover`;
+        img.src = `/api/books/${id}/cover?size=small`;
     }
 
     const observer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
@@ -73,7 +73,7 @@
         card = document.createElement('div');
         card.className = 'book-card';
         card.innerHTML = `
-            <div class="book-card-cover">${d.hasCover === '1' ? `<img src="/api/books/${d.id}/cover" alt="">` : `<div class="cover-placeholder small">${esc(d.title)}</div>`}</div>
+            <div class="book-card-cover">${d.hasCover === '1' ? `<img src="/api/books/${d.id}/cover?size=small" alt="">` : `<div class="cover-placeholder small">${esc(d.title)}</div>`}</div>
             <div class="book-card-body">
                 <div class="book-card-title">${esc(d.title)}</div>
                 <div class="text-muted small">${esc(d.authors || 'Unknown author')}</div>

@@ -106,16 +106,63 @@ public record MeaningHit(Guid BookId, double Score, string? Snippet, string? Hre
 
 /// <summary>
 /// Vectors for every book (and for passages inside it), kept in memory for quick search by meaning
-/// and "More like this". Reloaded after books are embedded.
+/// and "More like this". A book's own vector is kept whole. Its passages (up to 80 a book) are kept as one
+/// byte per number instead of four, without their text: about 31 KB a book instead of some 170 KB. The text of a
+/// passage is fetched from the database only for the few results shown.
 /// </summary>
 public class VectorIndex(IServiceScopeFactory scopes)
 {
-    private record Entry(float[] Book, List<(float[] V, string Snippet, string Href, string Chapter)> Passages);
+    /// <summary>A book's passages packed together: passage i is Bytes[i*Dim .. (i+1)*Dim], each number divided by Scales[i].</summary>
+    private sealed record Entry(float[] Book, int Dim, sbyte[] Bytes, float[] Scales, long[] RowIds)
+    {
+        public static Entry From(float[] book, IReadOnlyList<(long RowId, float[] V)> passages)
+        {
+            var dim = book.Length;
+            var kept = passages.Where(p => p.V.Length == dim).ToList();
+            var bytes = new sbyte[kept.Count * dim];
+            var scales = new float[kept.Count];
+            for (var i = 0; i < kept.Count; i++)
+            {
+                var v = kept[i].V;
+                var max = 0f;
+                foreach (var x in v) max = Math.Max(max, Math.Abs(x));
+                var scale = max > 0 ? 127f / max : 1f;
+                for (var k = 0; k < dim; k++) bytes[i * dim + k] = (sbyte)MathF.Round(v[k] * scale);
+                scales[i] = scale;
+            }
+            return new Entry(book, dim, bytes, scales, [.. kept.Select(p => p.RowId)]);
+        }
+
+        /// <summary>The passage closest to the query: its place in the book and how close it is, or (-1, lowest) when there are none.</summary>
+        public (int At, float Score) Best(float[] query)
+        {
+            var best = (At: -1, Score: float.MinValue);
+            if (query.Length != Dim) return best;
+            for (var i = 0; i < Scales.Length; i++)
+            {
+                var row = Bytes.AsSpan(i * Dim, Dim);
+                float sum = 0;
+                for (var k = 0; k < row.Length; k++) sum += query[k] * row[k];
+                var score = sum / Scales[i];
+                if (score > best.Score) best = (i, score);
+            }
+            return best;
+        }
+    }
+
     private Dictionary<Guid, Entry>? _entries;
     private string? _model;
     private readonly SemaphoreSlim _load = new(1, 1);
 
     public void Invalidate() => _entries = null;
+
+    private static async Task<Entry?> ReadBookAsync(ApplicationDbContext db, string model, Guid bookId, CancellationToken ct)
+    {
+        var rows = await db.BookVectors.AsNoTracking().Where(v => v.Model == model && v.BookId == bookId)
+            .OrderBy(v => v.Ordinal).Select(v => new { v.Id, v.Ordinal, v.Vector }).ToListAsync(ct);
+        var book = rows.FirstOrDefault(r => r.Ordinal < 0);
+        return book is null ? null : Entry.From(Vectors.FromBytes(book.Vector), [.. rows.Where(r => r.Ordinal >= 0).Select(r => (r.Id, Vectors.FromBytes(r.Vector)))]);
+    }
 
     private async Task<Dictionary<Guid, Entry>> EntriesAsync(string model, CancellationToken ct)
     {
@@ -126,17 +173,32 @@ public class VectorIndex(IServiceScopeFactory scopes)
             if (_entries is { } again && _model == model) return again;
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var rows = await db.BookVectors.AsNoTracking().Where(v => v.Model == model).ToListAsync(ct);
+            // One book at a time, so the full-size vectors of the whole library are never in memory together.
             var map = new Dictionary<Guid, Entry>();
-            foreach (var g in rows.GroupBy(r => r.BookId))
-            {
-                var book = g.FirstOrDefault(r => r.Ordinal < 0);
-                if (book is null) continue;
-                map[g.Key] = new Entry(Vectors.FromBytes(book.Vector),
-                    g.Where(r => r.Ordinal >= 0).Select(r => (Vectors.FromBytes(r.Vector), r.Snippet ?? "", r.Href ?? "", r.Chapter ?? "")).ToList());
-            }
+            foreach (var id in await db.BookVectors.Where(v => v.Model == model && v.Ordinal < 0).Select(v => v.BookId).Distinct().ToListAsync(ct))
+                if (await ReadBookAsync(db, model, id, ct) is { } entry) map[id] = entry;
             _entries = map; _model = model;
             return map;
+        }
+        finally { _load.Release(); }
+    }
+
+    /// <summary>
+    /// Takes in one book that was just read (or read again), leaving the rest as it is. The books then live in a
+    /// new dictionary, so answers kept for the library as it was (see <see cref="BooksAsync"/>) are dropped.
+    /// </summary>
+    public async Task RefreshAsync(string model, Guid bookId, CancellationToken ct)
+    {
+        await _load.WaitAsync(ct);
+        try
+        {
+            // Nothing loaded yet (or another model): the next question loads everything anyway.
+            if (_entries is not { } current || _model != model) { _entries = null; return; }
+            using var scope = scopes.CreateScope();
+            var entry = await ReadBookAsync(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>(), model, bookId, ct);
+            var next = new Dictionary<Guid, Entry>(current);
+            if (entry is null) next.Remove(bookId); else next[bookId] = entry;
+            _entries = next;
         }
         finally { _load.Release(); }
     }
@@ -146,20 +208,30 @@ public class VectorIndex(IServiceScopeFactory scopes)
     /// <summary>Books whose passages are closest in meaning to the query, best passage first.</summary>
     public async Task<List<MeaningHit>> SearchAsync(string model, float[] query, ICollection<Guid> allowed, int take, CancellationToken ct)
     {
-        var hits = new List<MeaningHit>();
+        var found = new List<(Guid BookId, double Score, long? RowId)>();
         foreach (var (id, e) in await EntriesAsync(model, ct))
         {
             if (!allowed.Contains(id)) continue;
             // The book's score is its best passage, nudged by how well the whole book matches.
-            var best = (Score: Vectors.Dot(query, e.Book) * 0.9f, Snippet: (string?)null, Href: (string?)null, Chapter: (string?)null);
-            foreach (var p in e.Passages)
-            {
-                var s = Vectors.Dot(query, p.V);
-                if (s > best.Score) best = (s, p.Snippet, p.Href, p.Chapter);
-            }
-            hits.Add(new MeaningHit(id, best.Score, best.Snippet, best.Href, best.Chapter));
+            var whole = Vectors.Dot(query, e.Book) * 0.9f;
+            var (at, score) = e.Best(query);
+            found.Add(at >= 0 && score > whole ? (id, score, e.RowIds[at]) : (id, whole, null));
         }
-        return hits.OrderByDescending(h => h.Score).Take(take).ToList();
+        var top = found.OrderByDescending(h => h.Score).Take(take).ToList();
+
+        // The words of the winning passages, for the results shown.
+        var rowIds = top.Where(h => h.RowId is not null).Select(h => h.RowId!.Value).ToList();
+        var texts = new Dictionary<long, (string? Snippet, string? Href, string? Chapter)>();
+        if (rowIds.Count > 0)
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            foreach (var r in await db.BookVectors.AsNoTracking().Where(v => rowIds.Contains(v.Id)).Select(v => new { v.Id, v.Snippet, v.Href, v.Chapter }).ToListAsync(ct))
+                texts[r.Id] = (r.Snippet, r.Href, r.Chapter);
+        }
+        return [.. top.Select(h => h.RowId is { } row && texts.TryGetValue(row, out var t)
+            ? new MeaningHit(h.BookId, h.Score, t.Snippet ?? "", t.Href ?? "", t.Chapter ?? "")
+            : new MeaningHit(h.BookId, h.Score, null, null, null))];
     }
 
     /// <summary>Books most like this one, by their whole-book vectors.</summary>
@@ -202,7 +274,7 @@ public partial class EmbedJob(ApplicationDbContext db, ITextEmbedder embedder, A
         try
         {
             await using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT Chapter, Href, Content FROM BookText WHERE BookId = $id ORDER BY rowid";
+            cmd.CommandText = $"SELECT Chapter, Href, Content FROM BookText WHERE {SearchIndex.RowsOfBook} ORDER BY rowid";
             var p = cmd.CreateParameter(); p.ParameterName = "$id"; p.Value = book.Id.ToString(); cmd.Parameters.Add(p);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) sections.Add((r.GetString(0), r.GetString(1), r.GetString(2)));
@@ -254,7 +326,7 @@ public partial class EmbedJob(ApplicationDbContext db, ITextEmbedder embedder, A
         await db.BookVectors.Where(v => v.BookId == book.Id).ExecuteDeleteAsync(ct);
         db.BookVectors.AddRange(rows);
         await db.SaveChangesAsync(ct);
-        index.Invalidate();
+        await index.RefreshAsync(model, book.Id, ct);
         return $"{passages.Count} passages";
     }
 }

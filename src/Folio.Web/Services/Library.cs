@@ -22,9 +22,14 @@ public enum LibrarySort { Added, Title, Author, Series, Recent, Progress, Rating
 /// <summary>Library queries shared by the API and the pages.</summary>
 public class Library(ApplicationDbContext db)
 {
-    public IQueryable<BookDto> Query(string userId, Guid? id = null) =>
-        db.Books.Where(b => (b.OwnerId == userId || b.Shared) && (id == null || b.Id == id)).Select(b => new BookDto(
-            b.Id, b.Format, b.Title, b.SortTitle, b.Authors, b.Description, b.Publisher, b.Language,
+    /// <summary>
+    /// The books a reader can see, as the pages and the API show them.
+    /// </summary>
+    /// <param name="ids">Only these books, when given.</param>
+    /// <param name="descriptions">False leaves the blurbs (up to 8,000 characters a book) in the database, for pages that don't show them.</param>
+    public IQueryable<BookDto> Query(string userId, Guid? id = null, IReadOnlyCollection<Guid>? ids = null, bool descriptions = true) =>
+        db.Books.Where(b => (b.OwnerId == userId || b.Shared) && (id == null || b.Id == id) && (ids == null || ids.Contains(b.Id))).Select(b => new BookDto(
+            b.Id, b.Format, b.Title, b.SortTitle, b.Authors, descriptions ? b.Description : null, b.Publisher, b.Language,
             b.Series, b.SeriesIndex, b.Isbn, b.PublishedYear, b.Rating, b.PageCount, b.FileSize,
             b.CoverContentType != null, b.AddedAt,
             b.Progress.Where(p => p.UserId == userId).Select(p => p.Percent).FirstOrDefault(),
@@ -37,11 +42,23 @@ public class Library(ApplicationDbContext db)
 
     public Task<BookDto?> GetAsync(string userId, Guid id) => Query(userId, id).AsSplitQuery().FirstOrDefaultAsync();
 
+    /// <summary>Just these books (the ones the reader can see), for a page that shows a few: search results, one shelf's changes.</summary>
+    public async Task<List<BookDto>> ByIdsAsync(string userId, IReadOnlyCollection<Guid> ids, bool descriptions = true) =>
+        ids.Count == 0 ? [] : await Query(userId, ids: ids, descriptions: descriptions).AsSplitQuery().ToListAsync();
+
+    /// <summary>The ids of the books a reader can see, without loading the books. <paramref name="except"/> leaves one format out.</summary>
+    public async Task<HashSet<Guid>> VisibleIdsAsync(string userId, BookFormat? except = null, CancellationToken ct = default) =>
+        (await db.Books.Where(b => (b.OwnerId == userId || b.Shared) && (except == null || b.Format != except)).Select(b => b.Id).ToListAsync(ct)).ToHashSet();
+
     public async Task<List<BookDto>> ListAsync(string userId, string? q = null, string? tag = null, ReadStatus? status = null,
+        LibrarySort sort = LibrarySort.Added, bool descending = false, bool? mine = null, bool descriptions = true) =>
+        Filter(await Query(userId, descriptions: descriptions).AsSplitQuery().ToListAsync(), q, tag, status, sort, descending, mine);
+
+    /// <summary>Narrows and sorts books that are already loaded, so a page that needs the library twice loads it once.</summary>
+    public static List<BookDto> Filter(IEnumerable<BookDto> books, string? q = null, string? tag = null, ReadStatus? status = null,
         LibrarySort sort = LibrarySort.Added, bool descending = false, bool? mine = null)
     {
-        var books = await Query(userId).AsSplitQuery().ToListAsync();
-        IEnumerable<BookDto> result = books;
+        var result = books;
         if (mine is { } m) result = result.Where(b => b.Mine == m);
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -81,6 +98,15 @@ public class Library(ApplicationDbContext db)
         var first = authors.Split(',')[0].Trim();
         var parts = first.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return parts.Length <= 1 ? first : $"{parts[^1]} {string.Join(' ', parts[..^1])}";
+    }
+
+    /// <summary>Every author and series among the books a reader can see, for the boxes that suggest them while typing.</summary>
+    public async Task<(List<string> Authors, List<string> Series)> NamesAsync(string userId)
+    {
+        var rows = await db.Books.Where(b => b.OwnerId == userId || b.Shared).Select(b => new { b.Authors, b.Series }).Distinct().ToListAsync();
+        static List<string> Names(IEnumerable<string> names) => names.Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        return (Names(rows.SelectMany(r => r.Authors?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [])),
+            Names(rows.Where(r => r.Series is not null).Select(r => r.Series!)));
     }
 
     public async Task<List<(string Name, int Count)>> TagsAsync(string userId) =>

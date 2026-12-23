@@ -30,6 +30,7 @@ builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Ad
 builder.Services.AddDataProtection().PersistKeysToFileSystem(Directory.CreateDirectory(Path.Combine(dataPath, "keys")));
 builder.Services.AddFolioAuth();
 builder.Services.AddScoped<RegistrationGate>();
+builder.Services.AddSingleton<SettingsCache>();
 builder.Services.AddScoped<ServerSettings>();
 builder.Services.AddSingleton<ActivityLog>();
 builder.Services.AddScoped<InviteService>();
@@ -42,6 +43,7 @@ builder.Services.AddScoped<LibraryExporter>();
 builder.Services.AddScoped<LibraryTools>();
 builder.Services.AddHostedService<AutomaticBackupService>();
 builder.Services.AddSingleton<BookStorage>();
+builder.Services.AddSingleton<CoverThumbs>();
 builder.Services.AddSingleton<IFormatHandler, EpubHandler>();
 builder.Services.AddSingleton<IFormatHandler, PdfHandler>();
 builder.Services.AddSingleton<IFormatHandler, CbzHandler>();
@@ -55,7 +57,6 @@ builder.Services.AddScoped<IJobHandler, IndexJob>();
 builder.Services.AddScoped<IJobHandler, SummarizeJob>();
 builder.Services.AddScoped<IJobHandler, RecapJob>();
 builder.Services.AddScoped<IJobHandler, DownloadModelJob>();
-builder.Services.AddScoped<IJobHandler, ListenAiJob>();
 builder.Services.AddScoped<IJobHandler, PrepareJob>();
 builder.Services.AddScoped<ListenAiService>();
 builder.Services.AddScoped<StoryService>();
@@ -106,8 +107,15 @@ builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<NarrationService>();
 builder.Services.AddHttpClient<KokoroClient>(c => c.Timeout = TimeSpan.FromMinutes(3));
 
-builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
-builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = (long)folio.MaxUploadMb * 1024 * 1024 * 20);
+builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = FolioOptions.RequestLimit(folio.MaxUploadMb));
+builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = FolioOptions.RequestLimit(folio.MaxUploadMb));
+
+// Pages and API answers are mostly text and shrink a lot (the library page about twenty times).
+// Fine over HTTPS here: the one secret in a page, the antiforgery token, is encrypted afresh for every response.
+builder.Services.AddResponseCompression(o => o.EnableForHttps = true);
+// The quickest setting barely shrinks a page (415 KB for a 1,000-book library); this one gets it to about 150 KB for a few milliseconds more.
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
+builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.GzipCompressionProviderOptions>(o => o.Level = System.IO.Compression.CompressionLevel.Optimal);
 
 builder.Services.AddRazorPages(o =>
 {
@@ -134,6 +142,7 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseForwardedHeaders();
+app.UseResponseCompression();
 if (app.Environment.IsDevelopment())
 {
     app.UseMigrationsEndPoint();

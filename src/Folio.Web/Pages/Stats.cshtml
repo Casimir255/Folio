@@ -103,7 +103,7 @@
             @foreach (var b in s.Finished)
             {
                 <a class="finished-book" href="/books/@b.Id" title="@b.Title@(b.Authors is null ? "" : " · " + b.Authors)">
-                    @if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover" alt="" /> }
+                    @if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover?size=small" alt="" /> }
                     else { <span class="finished-blank">@b.Title</span> }
                     <small>@b.FinishedAt.ToString("MMM d", inv)</small>
                 </a>

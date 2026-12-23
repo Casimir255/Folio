@@ -27,7 +27,7 @@
             {
                 <label class="dup-book">
                     <input type="radio" name="keep-@g.Key.GetHashCode()" value="@b.Id" checked="@(i == 0)" />
-                    <span class="picker-cover dup-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover" alt="" /> }</span>
+                    <span class="picker-cover dup-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover?size=small" alt="" /> }</span>
                     <span class="dup-info">
                         <strong>@b.Title</strong><br />
                         <span class="small">@b.Authors</span><br />

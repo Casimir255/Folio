@@ -6,6 +6,35 @@
     ViewData["Nav"] = "library";
     var inv = System.Globalization.CultureInfo.InvariantCulture;
     string Pct(double p) => (p * 100).ToString("0.#", inv) + "%";
+
+    // One book in the grid.
+    void Card(BookDto book)
+    {
+            <article class="book" data-id="@book.Id" data-mine="@(book.Mine ? "1" : "0")" data-status="@book.Status" data-title="@book.Title" data-shelves="@string.Join(' ', book.ShelfIds)" data-in-folder="@(book.InFolder ? "true" : null)">
+                <span class="select-tick" aria-hidden="true"></span>
+                <a class="book-cover" href="/read/@book.Id" title="Read @book.Title">
+                    @if (book.HasCover) { <img loading="lazy" src="/api/books/@book.Id/cover?size=small" alt="Cover of @book.Title" /> }
+                    else
+                    {
+                        <div class="cover-placeholder" data-pdf-cover="@(book.Format == BookFormat.Pdf ? book.Id : null)">
+                            <span>@book.Title</span><small>@book.Authors</small>
+                        </div>
+                    }
+                    @if (book.Format != BookFormat.Epub) { <span class="format-badge">@book.Format.ToString().ToUpperInvariant()</span> }
+                    @if (book.Shared) { <span class="shared-badge" title="@(book.Mine ? "You share this with everyone on this server" : $"Shared by {book.SharedBy}")">@(book.Mine ? "Shared" : "Family")</span> }
+                    @if (book.Percent > 0) { <div class="progress-line on-cover"><span style="width:@Pct(book.Percent)"></span></div> }
+                </a>
+                <a class="book-meta" href="/books/@book.Id">
+                    <div class="book-title" title="@book.Title">@book.Title</div>
+                    <div class="book-author">@(book.Authors ?? "Unknown author")</div>
+                    @if (book.Series is not null) { <div class="book-series">@book.SeriesLabel</div> }
+                </a>
+                @* The menu itself is made from the template below when the button is first pressed (library.js). *@
+                <div class="dropdown book-menu">
+                    <button class="btn btn-sm btn-light" data-book-menu data-bs-auto-close="outside" aria-haspopup="true" aria-expanded="false" aria-label="More actions">⋯</button>
+                </div>
+            </article>
+    }
 }
 
 <div id="dropzone" class="dropzone-overlay" hidden><div>Drop books to add them</div></div>
@@ -96,58 +125,42 @@ else if (Model.ShelfView)
 }
 else
 {
+    @* The first screens of books are in the page; the rest wait in a template and are added as the reader scrolls (library.js). *@
     <div class="book-grid">
-        @foreach (var book in Model.Books)
-        {
-            <article class="book" data-id="@book.Id" data-mine="@(book.Mine ? "1" : "0")" data-status="@book.Status">
-                <span class="select-tick" aria-hidden="true"></span>
-                <a class="book-cover" href="/read/@book.Id" title="Read @book.Title">
-                    @if (book.HasCover) { <img loading="lazy" src="/api/books/@book.Id/cover" alt="Cover of @book.Title" /> }
-                    else
-                    {
-                        <div class="cover-placeholder" data-pdf-cover="@(book.Format == BookFormat.Pdf ? book.Id : null)">
-                            <span>@book.Title</span><small>@book.Authors</small>
-                        </div>
-                    }
-                    @if (book.Format != BookFormat.Epub) { <span class="format-badge">@book.Format.ToString().ToUpperInvariant()</span> }
-                    @if (book.Shared) { <span class="shared-badge" title="@(book.Mine ? "You share this with everyone on this server" : $"Shared by {book.SharedBy}")">@(book.Mine ? "Shared" : "Family")</span> }
-                    @if (book.Percent > 0) { <div class="progress-line on-cover"><span style="width:@Pct(book.Percent)"></span></div> }
-                </a>
-                <a class="book-meta" href="/books/@book.Id">
-                    <div class="book-title" title="@book.Title">@book.Title</div>
-                    <div class="book-author">@(book.Authors ?? "Unknown author")</div>
-                    @if (book.Series is not null) { <div class="book-series">@book.SeriesLabel</div> }
-                </a>
-                <div class="dropdown book-menu">
-                    <button class="btn btn-sm btn-light" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-label="More actions">⋯</button>
-                    <ul class="dropdown-menu dropdown-menu-end">
-                        <li><a class="dropdown-item" href="/books/@book.Id">Details and notes</a></li>
-                        @if (Model.AllShelves.Count > 0)
-                        {
-                            <li><hr class="dropdown-divider"></li>
-                            <li><h6 class="dropdown-header">On shelves</h6></li>
-                            @foreach (var s in Model.AllShelves)
-                            {
-                                <li>
-                                    <label class="dropdown-item d-flex gap-2">
-                                        <input type="checkbox" class="form-check-input" data-shelf-toggle="@s.Id" data-book="@book.Id" checked="@book.ShelfIds.Contains(s.Id)" />
-                                        @s.Name
-                                    </label>
-                                </li>
-                            }
-                        }
-                        <li><hr class="dropdown-divider"></li>
-                        <li><a class="dropdown-item" href="/api/books/@book.Id/file">Download</a></li>
-                        @if (book.Mine)
-                        {
-                            <li><button class="dropdown-item text-danger" data-delete="@book.Id" data-title="@book.Title" data-in-folder="@(book.InFolder ? "true" : null)">Remove from library</button></li>
-                        }
-                    </ul>
-                </div>
-            </article>
-        }
+        @foreach (var book in Model.Books.Take(IndexModel.FirstBatch)) { Card(book); }
     </div>
+    @if (Model.Books.Count > IndexModel.FirstBatch)
+    {
+        <template id="more-books">
+            @foreach (var book in Model.Books.Skip(IndexModel.FirstBatch)) { Card(book); }
+        </template>
+        <div id="more-books-sentinel" aria-hidden="true"></div>
+    }
 }
+
+@* One menu for every book. Each card used to carry its own copy with every shelf in it, most of the page's weight. *@
+<template id="book-menu-template">
+    <ul class="dropdown-menu dropdown-menu-end">
+        <li><a class="dropdown-item" data-menu="details">Details and notes</a></li>
+        @if (Model.AllShelves.Count > 0)
+        {
+            <li><hr class="dropdown-divider"></li>
+            <li><h6 class="dropdown-header">On shelves</h6></li>
+            @foreach (var s in Model.AllShelves)
+            {
+                <li>
+                    <label class="dropdown-item d-flex gap-2">
+                        <input type="checkbox" class="form-check-input" data-shelf-toggle="@s.Id" />
+                        @s.Name
+                    </label>
+                </li>
+            }
+        }
+        <li><hr class="dropdown-divider"></li>
+        <li><a class="dropdown-item" data-menu="download">Download</a></li>
+        <li data-menu="mine"><button class="dropdown-item text-danger" data-menu="delete">Remove from library</button></li>
+    </ul>
+</template>
 
 <div class="bulk-bar" id="bulk-bar" hidden>
     <span class="bulk-count" id="bulk-count">0 selected</span>

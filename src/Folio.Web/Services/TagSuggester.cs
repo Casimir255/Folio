@@ -26,7 +26,7 @@ public class TagSuggester(ApplicationDbContext db, Library library, AiSettings a
         var none = new Dictionary<Guid, List<TagSuggestion>>();
         if (!config.EmbedReady) return new(false, 0, none);
         var model = config.EmbedModelName;
-        var mine = await library.ListAsync(userId, mine: true);
+        var mine = await library.ListAsync(userId, mine: true, descriptions: false);
         var waiting = await vectors.QueueMissingAsync(model, only is null ? mine : mine.Where(b => b.Id == only), ct);
         var all = await index.BooksAsync(model, ct);
         var books = mine.Where(b => all.ContainsKey(b.Id)).ToList();

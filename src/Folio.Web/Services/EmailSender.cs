@@ -41,13 +41,13 @@ public class EmailSender(IServiceScopeFactory scopes, ILogger<EmailSender> logge
         }
 
         var message = new MimeMessage();
-        message.From.Add(MailboxAddress.Parse(smtp.From));
+        message.From.Add(MailboxAddress.Parse(smtp.From!));
         message.To.Add(MailboxAddress.Parse(email));
         message.Subject = subject;
         message.Body = new BodyBuilder { HtmlBody = htmlMessage }.ToMessageBody();
 
         using var client = new SmtpClient { Timeout = 20_000 };
-        await client.ConnectAsync(smtp.Host, smtp.Port, smtp.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable);
+        await client.ConnectAsync(smtp.Host!, smtp.Port, smtp.Port == 465 ? SecureSocketOptions.SslOnConnect : SecureSocketOptions.StartTlsWhenAvailable);
         if (!string.IsNullOrEmpty(smtp.Username)) await client.AuthenticateAsync(smtp.Username, smtp.Password ?? "");
         await client.SendAsync(new MailKit.SendRequest(message));
         await client.DisconnectAsync(true);

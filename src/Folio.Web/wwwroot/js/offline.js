@@ -15,7 +15,7 @@ window.folioOffline = (() => {
         const book = await res.json();
         const books = await caches.open(BOOKS), statics = await caches.open(STATIC);
         const urls = [`/api/books/${id}/file`, `/api/books/${id}/progress`, `/api/books/${id}/annotations`, `/read/${id}`, `/books/${id}`];
-        if (book.hasCover) urls.push(`/api/books/${id}/cover`);
+        if (book.hasCover) urls.push(`/api/books/${id}/cover`, `/api/books/${id}/cover?size=small`);
         if (book.format === 'Cbz') {
             const count = (await (await folio.api(`/api/books/${id}/pages`)).json()).count;
             urls.push(`/api/books/${id}/pages`);
@@ -79,6 +79,7 @@ window.folioOffline = (() => {
     // Mark saved books in the library grid.
     const saved = list();
     document.querySelectorAll('.book[data-id]').forEach(b => { if (saved[b.dataset.id]) b.classList.add('is-offline'); });
+    document.addEventListener('folio:books-added', e => e.detail.forEach(b => { if (list()[b.dataset.id]) b.classList.add('is-offline'); }));
 
     return { save, remove, saveMany, list, supported };
 })();

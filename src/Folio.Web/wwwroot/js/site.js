@@ -1,5 +1,13 @@
 // Shared helpers. Every write to the API carries the antiforgery token from the page.
 window.folio = {
+    /** Text made safe to put inside HTML. */
+    esc: s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+    /** A new element with a class and text. */
+    el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; },
+    /** Options for folio.api that send a value as JSON. */
+    json: (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    /** The reason the server gave for refusing, or its status. */
+    err: async res => (await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`,
     csrf() {
         return document.querySelector('meta[name="csrf-token"]')?.content ?? '';
     },

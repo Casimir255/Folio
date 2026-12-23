@@ -24,9 +24,36 @@ public sealed record NumberSetting(string Key, int Min, int Max, Func<FolioOptio
     public bool Allows(int value) => value >= Min && value <= Max;
 }
 
-/// <summary>Server-wide settings stored in the database, falling back to appsettings.</summary>
-public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> options, IDataProtectionProvider protection, ILogger<ServerSettings> logger)
+/// <summary>
+/// The saved settings, kept in memory so that reading one doesn't cost a database query. Emptied whenever a setting
+/// is saved or the database is swapped (a restore); the next read loads them all again in one query.
+/// </summary>
+public sealed class SettingsCache
 {
+    private readonly Lock _lock = new();
+    private IReadOnlyDictionary<string, string?>? _values;
+    private long _version;
+
+    public (IReadOnlyDictionary<string, string?>? Values, long Version) Read() { lock (_lock) return (_values, _version); }
+
+    /// <summary>Keeps what was just loaded, unless a setting was saved while it was being read.</summary>
+    public void Keep(IReadOnlyDictionary<string, string?> values, long version) { lock (_lock) if (version == _version) _values = values; }
+
+    public void Clear() { lock (_lock) { _values = null; _version++; } }
+}
+
+/// <summary>Server-wide settings stored in the database, falling back to appsettings.</summary>
+public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> options, IDataProtectionProvider protection, ILogger<ServerSettings> logger, SettingsCache cache)
+{
+    private async ValueTask<IReadOnlyDictionary<string, string?>> SavedAsync()
+    {
+        var (values, version) = cache.Read();
+        if (values is not null) return values;
+        values = await db.AppSettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value);
+        cache.Keep(values, version);
+        return values;
+    }
+
     public const string AllowRegistrationKey = "AllowRegistration", AdminTwoFactorKey = "Security.AdminTwoFactor";
     public const string SmtpHostKey = "Smtp.Host", SmtpPortKey = "Smtp.Port", SmtpUsernameKey = "Smtp.Username",
         SmtpPasswordKey = "Smtp.Password", SmtpFromKey = "Smtp.From";
@@ -51,7 +78,7 @@ public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> opti
     /// <summary>The mail server: what was saved on the admin page, or else appsettings.</summary>
     public async Task<SmtpOptions> SmtpAsync()
     {
-        var saved = await db.AppSettings.AsNoTracking().Where(s => s.Key.StartsWith("Smtp.")).ToDictionaryAsync(s => s.Key, s => s.Value);
+        var saved = await SavedAsync();
         var o = options.Value.Smtp;
         if (!saved.TryGetValue(SmtpHostKey, out var host)) return o;
         return new SmtpOptions
@@ -89,8 +116,7 @@ public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> opti
     }
 
     /// <summary>A setting saved from the admin page, or null when it was never set there.</summary>
-    public Task<string?> GetAsync(string key) =>
-        db.AppSettings.Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync();
+    public async Task<string?> GetAsync(string key) => (await SavedAsync()).GetValueOrDefault(key);
 
     /// <summary>Saves a setting; null removes it so the appsettings value applies again.</summary>
     public async Task SetAsync(string key, string? value)
@@ -99,6 +125,7 @@ public class ServerSettings(ApplicationDbContext db, IOptions<FolioOptions> opti
         if (value is null) { if (setting is not null) db.AppSettings.Remove(setting); }
         else if (setting is null) db.AppSettings.Add(new AppSetting { Key = key, Value = value });
         else setting.Value = value;
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        finally { cache.Clear(); }
     }
 }

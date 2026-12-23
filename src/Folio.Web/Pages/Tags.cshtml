@@ -37,7 +37,7 @@ else if (Model.Tags.Count == 0 && Model.Waiting == 0)
             {
                 <label class="idea-book" title="@b.Title@(b.Authors is null ? "" : " by " + b.Authors)">
                     <input type="checkbox" value="@b.Id" checked aria-label="@b.Title" />
-                    <span class="more-like-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover" alt="" /> } else { <span>@b.Title</span> }</span>
+                    <span class="more-like-cover">@if (b.HasCover) { <img loading="lazy" src="/api/books/@b.Id/cover?size=small" alt="" /> } else { <span>@b.Title</span> }</span>
                     <span class="more-like-title">@b.Title</span>
                     <span class="more-like-author">@b.Authors</span>
                 </label>

@@ -18,7 +18,7 @@ public class ShelfModel(Library library, ShelfQueries shelves) : PageModel
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
         var userId = User.UserId();
-        var all = await library.ListAsync(userId);
+        var all = await library.ListAsync(userId, descriptions: false);
         var shelf = await shelves.GetAsync(userId, id, all);
         if (shelf is null) return NotFound();
         Shelf = shelf;

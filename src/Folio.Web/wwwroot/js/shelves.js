@@ -3,7 +3,7 @@
     const form = document.getElementById('shelf-form');
     let editing = null; // shelf id being edited, or null for a new shelf
     let smart = false;  // whether the shelf in the dialog fills itself from rules
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const { el } = folio;
     const asJson = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
     function openDialog(shelf, asSmart = false) {

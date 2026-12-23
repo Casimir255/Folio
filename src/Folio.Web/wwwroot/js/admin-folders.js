@@ -1,9 +1,7 @@
 // Server admin → Library folders: the list with scan progress, adding, moving and taking folders off.
 (() => {
     const $ = id => document.getElementById(id);
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const json = (method, body) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const err = async res => (await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`;
+    const { el, json, err } = folio;
     const when = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     const count = (n, one, many = one + 's') => `${n.toLocaleString()} ${n === 1 ? one : many}`;
     const say = (text, bad = false) => { $('folder-state').textContent = text; $('folder-state').classList.toggle('text-danger', bad); };

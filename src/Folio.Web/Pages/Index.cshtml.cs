@@ -20,13 +20,16 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
     public List<(string Name, int Count)> Tags { get; private set; } = [];
     public List<ShelfDto> AllShelves { get; private set; } = [];
     public bool ShelfView => View == "shelf";
+    /// <summary>How many books the grid draws at once; the rest are added as the reader scrolls.</summary>
+    public const int FirstBatch = 60;
 
     public async Task OnGetAsync()
     {
         var userId = User.UserId();
-        var all = await library.ListAsync(userId);
+        // The library once, without the blurbs this page doesn't show; what's on screen is picked from it.
+        var all = await library.ListAsync(userId, descriptions: false);
         Total = all.Count;
-        Books = await library.ListAsync(userId, Q, Tag, Status, Sort, mine: Owner switch { "mine" => true, "family" => false, _ => null });
+        Books = Library.Filter(all, Q, Tag, Status, Sort, mine: Owner switch { "mine" => true, "family" => false, _ => null });
         HasShared = all.Any(b => !b.Mine);
         Tags = await library.TagsAsync(userId);
         AllShelves = await shelves.ListManualAsync(userId);

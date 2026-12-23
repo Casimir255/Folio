@@ -5,6 +5,7 @@ using Folio.Web.Data;
 using Folio.Web.Domain;
 using Folio.Web.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Folio.Web.Api;
 
@@ -37,6 +38,8 @@ public static class BookEndpoints
         api.MapPut("/{id:guid}/cover", PutCoverAsync);
         api.MapGet("/{id:guid}/pages", PageCountAsync);
         api.MapGet("/{id:guid}/pages/{n:int}", PageAsync);
+        api.MapGet("/{id:guid}/locations", GetLocationsAsync);
+        api.MapPut("/{id:guid}/locations", PutLocationsAsync);
         api.MapGet("/{id:guid}/progress", GetProgressAsync);
         api.MapPut("/{id:guid}/progress", PutProgressAsync);
         api.MapGet("/{id:guid}/search", async (Guid id, string q, ClaimsPrincipal user, SearchIndex index) =>
@@ -65,7 +68,7 @@ public static class BookEndpoints
             return Results.BadRequest(new { error = "Send the files as multipart/form-data." });
 
         // Several books can come in one request; each file is checked against the limit on its own as it is imported.
-        var limit = await settings.NumberAsync(NumberSetting.MaxUploadMb) * 1024L * 1024L * 20;
+        var limit = FolioOptions.RequestLimit(await settings.NumberAsync(NumberSetting.MaxUploadMb));
         if (request.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body) body.MaxRequestBodySize = limit;
         var form = await request.ReadFormAsync(new FormOptions { MultipartBodyLengthLimit = limit }, ct);
         if (form.Files.Count == 0)
@@ -140,12 +143,15 @@ public static class BookEndpoints
         return Results.File(path, formats.For(book.Format).ContentType, book.FileName, enableRangeProcessing: true);
     }
 
-    private static async Task<IResult> CoverAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
+    /// <summary>The book's cover. size=small gives a JPEG at most 400 px wide, for shelves, grids and lists.</summary>
+    private static async Task<IResult> CoverAsync(Guid id, string? size, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, CoverThumbs thumbs, HttpContext http, CancellationToken ct)
     {
         var userId = user.UserId();
-        var type = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared)).Select(b => b.CoverContentType).FirstOrDefaultAsync();
+        var type = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared)).Select(b => b.CoverContentType).FirstOrDefaultAsync(ct);
         var path = storage.CoverPath(id);
         if (type is null || !File.Exists(path)) return Results.NotFound();
+        // A picture that can't be made smaller is sent as it is.
+        if (size == "small" && await thumbs.SmallAsync(id, ct) is { } small) (path, type) = (small, "image/jpeg");
         http.Response.Headers.CacheControl = "private, max-age=300";
         return Results.File(path, type, lastModified: File.GetLastWriteTimeUtc(path), enableRangeProcessing: false);
     }
@@ -177,29 +183,78 @@ public static class BookEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> PageCountAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage)
+    /// <summary>
+    /// A comic's page images in reading order, by name. Sorting a big archive's entries for every page shown is
+    /// wasted work, so the order is remembered for as long as the file stays the same.
+    /// </summary>
+    private static string[] PageNames(IMemoryCache cache, Guid id, string path, ZipArchive zip)
+    {
+        var file = new FileInfo(path);
+        return cache.GetOrCreate($"cbz-pages:{id}:{file.Length}:{file.LastWriteTimeUtc.Ticks}", e =>
+        {
+            e.SlidingExpiration = TimeSpan.FromMinutes(30);
+            return CbzHandler.Pages(zip).Select(p => p.FullName).ToArray();
+        })!;
+    }
+
+    private static async Task<IResult> PageCountAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, IMemoryCache cache)
     {
         var book = await Visible(db, user, id);
         if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
-        if (!File.Exists(storage.BookPath(book))) return Results.NotFound();
-        using var zip = ZipFile.OpenRead(storage.BookPath(book));
-        return Results.Ok(new { count = CbzHandler.Pages(zip).Count });
+        var path = storage.BookPath(book);
+        if (!File.Exists(path)) return Results.NotFound();
+        using var zip = ZipFile.OpenRead(path);
+        return Results.Ok(new { count = PageNames(cache, id, path, zip).Length });
     }
 
     /// <summary>One page image of a comic, numbered from 1.</summary>
-    private static async Task<IResult> PageAsync(Guid id, int n, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, HttpContext http)
+    private static async Task<IResult> PageAsync(Guid id, int n, ClaimsPrincipal user, ApplicationDbContext db, BookStorage storage, IMemoryCache cache, HttpContext http)
     {
         var book = await Visible(db, user, id);
         if (book is null || book.Format != BookFormat.Cbz) return Results.NotFound();
-        if (!File.Exists(storage.BookPath(book))) return Results.NotFound();
-        using var zip = ZipFile.OpenRead(storage.BookPath(book));
-        var pages = CbzHandler.Pages(zip);
-        if (n < 1 || n > pages.Count) return Results.NotFound();
-        var entry = pages[n - 1];
-        using var ms = new MemoryStream();
+        var path = storage.BookPath(book);
+        if (!File.Exists(path)) return Results.NotFound();
+        using var zip = ZipFile.OpenRead(path);
+        var pages = PageNames(cache, id, path, zip);
+        if (n < 1 || n > pages.Length || zip.GetEntry(pages[n - 1]) is not { } entry) return Results.NotFound();
+        using var ms = new MemoryStream((int)Math.Min(entry.Length, int.MaxValue / 2));
         await using (var s = entry.Open()) await s.CopyToAsync(ms);
         http.Response.Headers.CacheControl = "private, max-age=86400";
         return Results.Bytes(ms.ToArray(), CbzHandler.ImageContentType(entry.FullName));
+    }
+
+    private const string LocationsKind = "locations";
+    /// <summary>The reader splits a book every so many characters to tell how far along a spot is; the positions depend on that number.</summary>
+    private const string LocationsKey = "1200";
+
+    /// <summary>
+    /// An EPUB's reading positions, which the page slider and percentages need. Working them out means reading the whole
+    /// book in the browser, so the first device to open a book does it and saves them here for every other device and reader.
+    /// </summary>
+    private static async Task<IResult> GetLocationsAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db, HttpContext http)
+    {
+        var userId = user.UserId();
+        var json = await db.BookInsights.Where(i => i.BookId == id && i.Kind == LocationsKind && i.Key == LocationsKey && (i.Book!.OwnerId == userId || i.Book.Shared))
+            .Select(i => i.Json).FirstOrDefaultAsync();
+        if (json is null) return Results.NotFound();
+        http.Response.Headers.CacheControl = "private, max-age=86400";
+        return Results.Text(json, "application/json");
+    }
+
+    private static async Task<IResult> PutLocationsAsync(Guid id, List<string> body, ClaimsPrincipal user, ApplicationDbContext db)
+    {
+        var book = await Visible(db, user, id);
+        if (book is null || book.Format != BookFormat.Epub) return Results.NotFound();
+        if (body.Count is 0 or > 50_000 || body.Any(l => l is null || l.Length > 400 || !l.StartsWith("epubcfi(", StringComparison.Ordinal) || !l.EndsWith(')')))
+            return Results.BadRequest(new { error = "Those aren't reading positions." });
+        // The first one saved stays: the positions are the same whoever works them out.
+        if (!await db.BookInsights.AnyAsync(i => i.BookId == id && i.Kind == LocationsKind && i.Key == LocationsKey))
+        {
+            db.BookInsights.Add(new BookInsight { BookId = id, Kind = LocationsKind, Key = LocationsKey, Json = System.Text.Json.JsonSerializer.Serialize(body), Model = "reader" });
+            try { await db.SaveChangesAsync(); }
+            catch (DbUpdateException) { } // another device saved them at the same moment
+        }
+        return Results.NoContent();
     }
 
     private static async Task<IResult> GetProgressAsync(Guid id, ClaimsPrincipal user, ApplicationDbContext db)

@@ -539,11 +539,22 @@
 
             // Locations give real percentages; cache them because they take a moment on long books.
             (async () => {
-                const cached = localStorage.getItem(locationsKey);
-                if (cached) book.locations.load(cached);
+                // This device's copy first, then the server's (worked out once by whichever device opened the
+                // book first), and only then read the whole book here.
+                const keep = saved => { try { localStorage.setItem(locationsKey, saved); } catch { } };
+                let saved = localStorage.getItem(locationsKey);
+                if (!saved) {
+                    try {
+                        const res = await folio.api(`/api/books/${bookId}/locations`);
+                        if (res.ok) { saved = await res.text(); keep(saved); }
+                    } catch { }
+                }
+                if (saved) book.locations.load(saved);
                 else {
                     await book.locations.generate(1200);
-                    try { localStorage.setItem(locationsKey, book.locations.save()); } catch { }
+                    saved = book.locations.save();
+                    keep(saved);
+                    folio.api(`/api/books/${bookId}/locations`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: saved }).catch(() => { });
                 }
                 FolioReader.scrubberReady();
                 if (lastLoc) onRelocated(lastLoc);

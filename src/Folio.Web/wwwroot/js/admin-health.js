@@ -1,8 +1,7 @@
 // Server admin → Health: what's working, disk space, backups and restoring, recent problems.
 (() => {
     const $ = id => document.getElementById(id);
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const err = async res => (await res.json().catch(() => ({}))).error ?? `Server answered ${res.status}`;
+    const { el, err } = folio;
     const size = b => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`;
     const when = iso => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     const STATE = { ok: ['Working', 'job-done'], problem: ['Problem', 'job-failed'], waiting: ['Waiting', 'job-queued'], off: ['Off', 'job-canceled'] };

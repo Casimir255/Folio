@@ -26,7 +26,8 @@ public class DetailsModel(Library library, ShelfQueries shelves, ApplicationDbCo
         if (book is null) return NotFound();
         Book = book;
         FileGone = !System.IO.File.Exists(storage.BookPath(await db.Books.AsNoTracking().FirstAsync(b => b.Id == id)));
-        var everyShelf = await shelves.ListAsync(userId);
+        // Smart shelves are checked against this book alone; the rest of the library isn't needed here.
+        var everyShelf = await shelves.ListAsync(userId, [book]);
         AllShelves = everyShelf.Where(s => s.Rules is null).ToList();
         SmartShelves = everyShelf.Where(s => s.Rules is not null && s.BookIds.Contains(id)).ToList();
         Annotations = (await db.Annotations.Where(a => a.BookId == id && a.UserId == userId)
