@@ -13,9 +13,12 @@ window.FolioReader = (() => {
     const settingsKey = 'folio.reader.settings';
     const settings = Object.assign({
         theme: 'light', fontSize: 100, flow: 'paginated', family: 'publisher', lineHeight: '1.6',
+        margin: 0, align: 'book', paragraphs: 'book', letterSpacing: 0, columns: 'auto',
+        customBg: '#fdf6e3', customFg: '#333333', customLink: '#9b4a1d',
+        tapZones: 'off', ruler: 'off',
         pdfFit: 'page', pdfZoom: 100, cbzFit: 'height', cbzSpread: 'single', cbzDir: 'ltr',
     }, JSON.parse(localStorage.getItem(settingsKey) || '{}'));
-    const limits = { fontSize: [60, 220], pdfZoom: [50, 300] };
+    const limits = { fontSize: [60, 220], pdfZoom: [50, 300], margin: [0, 30], letterSpacing: [0, 15] };
 
     let adapter;
     let current = { location: null, percent: 0, chapter: null, excerpt: null };
@@ -48,28 +51,37 @@ window.FolioReader = (() => {
     }));
 
     // ---- settings ----
-    document.querySelectorAll('[data-for]').forEach(el => { el.hidden = el.dataset.for !== format; });
+    document.querySelectorAll('[data-for]').forEach(el => { el.hidden = !el.dataset.for.split(' ').includes(format); });
 
+    const settingListeners = [];
     function reflectSettings() {
         body.className = body.className.replace(/theme-\w+/, `theme-${settings.theme}`);
+        body.style.setProperty('--custom-bg', settings.customBg);
+        body.style.setProperty('--custom-fg', settings.customFg);
+        body.style.setProperty('--custom-accent', settings.customLink);
+        body.style.setProperty('--side-margin', `${settings.margin}%`);
         document.querySelectorAll('[data-set]').forEach(b => b.classList.toggle('active', String(settings[b.dataset.set]) === b.dataset.value));
         document.querySelectorAll('[data-show]').forEach(o => { o.textContent = settings[o.dataset.show] + (o.dataset.suffix || ''); });
+        settingListeners.forEach(fn => fn(settings));
+    }
+    /** Changes one or more settings, keeps them on this device and lays the page out again. */
+    function change(patch) {
+        const keys = Object.keys(patch).filter(k => k in settings && settings[k] !== patch[k]);
+        if (!keys.length) return;
+        for (const k of keys) settings[k] = patch[k];
+        localStorage.setItem(settingsKey, JSON.stringify(settings));
+        reflectSettings();
+        // Pages or scroll is the one change that needs the book opened again, so it goes for all of them.
+        adapter?.applySettings(settings, keys.includes('flow') ? 'flow' : keys.length === 1 ? keys[0] : 'several');
     }
     $('settings-panel').addEventListener('click', e => {
         const b = e.target.closest('button');
         if (!b) return;
-        let key;
-        if (b.dataset.set) {
-            key = b.dataset.set;
-            settings[key] = b.dataset.value;
-        } else if (b.dataset.step) {
-            key = b.dataset.step;
-            const [min, max] = limits[key];
-            settings[key] = Math.min(max, Math.max(min, Number(settings[key]) + Number(b.dataset.value)));
-        } else return;
-        localStorage.setItem(settingsKey, JSON.stringify(settings));
-        reflectSettings();
-        adapter.applySettings(settings, key);
+        if (b.dataset.set) change({ [b.dataset.set]: b.dataset.value });
+        else if (b.dataset.step) {
+            const key = b.dataset.step, [min, max] = limits[key];
+            change({ [key]: Math.min(max, Math.max(min, Number(settings[key]) + Number(b.dataset.value))) });
+        }
     });
 
     // ---- progress ----
@@ -454,6 +466,8 @@ window.FolioReader = (() => {
     // ---- start ----
     async function start(a) {
         adapter = a;
+        // What else has to be known before the first page is drawn (your own fonts, the look saved to your account).
+        await Promise.race([Promise.allSettled(beforeOpen.map(fn => fn())), new Promise(r => setTimeout(r, 3000))]);
         reflectSettings();
         let saved = null;
         try {
@@ -477,13 +491,21 @@ window.FolioReader = (() => {
         resolveReady(adapter);
     }
 
+    const beforeOpen = [];
     let resolveReady, savedAtOpen = null;
     const ready = new Promise(r => { resolveReady = r; });
 
     function scrubberReady() { scrubber.disabled = false; }
 
     return {
-        start, scrubberReady, settings, esc, toast, ready,
+        start, scrubberReady, settings, change, limits, format,
+        isNewDevice: !localStorage.getItem(settingsKey),
+        beforeOpen: fn => beforeOpen.push(fn),
+        onSettings: fn => settingListeners.push(fn),
+        next: () => adapter.next(), prev: () => adapter.prev(),
+        popupOpen: () => !pop.hidden,
+        panelOpen: () => [...document.querySelectorAll('.panel')].some(p => !p.hidden),
+        esc, toast, ready,
         /** Reading progress as it was when the book was opened (before this visit moved it). */
         savedAtOpen: () => savedAtOpen,
         /** Saves a more exact place than the top of the page, e.g. the sentence being read aloud. */

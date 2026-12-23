@@ -21,7 +21,7 @@ public partial class RestoreService(IOptions<FolioOptions> options, IServiceScop
     private static readonly SemaphoreSlim OneAtATime = new(1, 1);
 
     // Exactly the names BookStorage writes, so nothing in a zip can land anywhere else.
-    [GeneratedRegex(@"^(books/[0-9a-f]{32}\.(epub|pdf|cbz)|covers/[0-9a-f]{32})$")]
+    [GeneratedRegex(@"^(books/[0-9a-f]{32}\.(epub|pdf|cbz)|(covers|fonts)/[0-9a-f]{32})$")]
     private static partial Regex StoredFile();
 
     /// <summary>Restores from a file: a database snapshot, or the zip made by "Download full backup".</summary>
@@ -139,7 +139,8 @@ public partial class RestoreService(IOptions<FolioOptions> options, IServiceScop
         {
             var target = Path.Combine(root, entry.FullName);
             // A book file never changes once stored; covers can.
-            if (entry.FullName.StartsWith("books/") && File.Exists(target) && new FileInfo(target).Length == entry.Length) continue;
+            if (!entry.FullName.StartsWith("covers/") && File.Exists(target) && new FileInfo(target).Length == entry.Length) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             entry.ExtractToFile(target + ".part", overwrite: true);
             File.Move(target + ".part", target, overwrite: true);
             count++;
@@ -152,7 +153,7 @@ public partial class RestoreService(IOptions<FolioOptions> options, IServiceScop
     {
         using var scope = scopes.CreateScope();
         var storage = scope.ServiceProvider.GetRequiredService<BookStorage>();
-        var books = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Books.Select(b => new { b.Id, b.Format }).ToListAsync();
-        return books.Count(b => !File.Exists(storage.BookPath(b.Id, b.Format)));
+        var books = await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Books.AsNoTracking().ToListAsync();
+        return books.Count(b => !File.Exists(storage.BookPath(b)));
     }
 }

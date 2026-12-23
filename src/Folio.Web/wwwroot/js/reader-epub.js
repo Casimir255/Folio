@@ -6,7 +6,9 @@
         light: { bg: '#fbfaf7', fg: '#1d1d1f', link: '#2b5fab' },
         sepia: { bg: '#f4ecd8', fg: '#3b2f22', link: '#7a4b1f' },
         dark:  { bg: '#16181c', fg: '#d6d3cc', link: '#8fb4ff' },
+        black: { bg: '#000000', fg: '#b9b6b0', link: '#8fb4ff' },
     };
+    const themeOf = s => s.theme === 'custom' ? { bg: s.customBg, fg: s.customFg, link: s.customLink } : themes[s.theme] ?? themes.light;
     const families = {
         publisher: null,
         serif: 'Georgia, "Iowan Old Style", "Times New Roman", serif',
@@ -40,22 +42,18 @@
             width: '100%', height: '100%',
             flow: settings.flow,
             manager: settings.flow === 'paginated' ? 'default' : 'continuous',
-            spread: 'auto', minSpreadWidth: 1000,
+            spread: settings.columns === 'one' ? 'none' : 'auto', minSpreadWidth: 1000,
             allowScriptedContent: false,
         });
-        for (const [name, t] of Object.entries(themes)) {
-            rendition.themes.register(name, {
-                'html, body': { background: `${t.bg} !important`, color: `${t.fg} !important` },
-                'a, a:link, a:visited': { color: `${t.link} !important` },
-                '::selection': { background: 'rgba(232,168,124,.45)' },
-            });
-        }
         apply(settings);
         rendition.on('relocated', onRelocated);
         rendition.on('keyup', ctx.onKey);
         rendition.on('selected', onSelected);
         rendition.on('click', () => { /* tapping the page closes panels via shell mousedown */ });
         rendition.hooks.content.register(contents => {
+            markText(contents.document);
+            style(contents.document);
+            window.folioLook?.attach(contents);
             // Double-click a word to look it up; also forward mousedown so popups close.
             contents.document.addEventListener('mousedown', () => document.dispatchEvent(new MouseEvent('mousedown')));
             contents.document.addEventListener('dblclick', () => { wordLookup = true; });
@@ -80,17 +78,71 @@
         for (const id of drawn.keys()) drawn.delete(id);
     }
 
+    // Our own style sheet goes into every chapter, after the book's. Setting sizes and fonts on the body alone
+    // loses to books that style each paragraph.
+    const TEXT = 'p, li, dd, dt, blockquote, div, td';
+    /** Marks the running text, so centred lines (titles, "* * *", verse) keep the place the book gave them. */
+    function markText(doc) {
+        for (const el of doc.querySelectorAll(TEXT)) {
+            const cs = doc.defaultView.getComputedStyle(el);
+            if (['start', 'left', 'justify', '-webkit-auto'].includes(cs.textAlign)) el.setAttribute('data-folio-text', '');
+        }
+    }
+    function css(s) {
+        const t = themeOf(s), out = [
+            `html, body { background: ${t.bg} !important; color: ${t.fg} !important; }`,
+            `a, a:link, a:visited { color: ${t.link} !important; }`,
+            '::selection { background: rgba(232,168,124,.45); }',
+            `body, [data-folio-text] { line-height: ${s.lineHeight} !important; }`,
+        ];
+        const own = window.folioLook?.fontFor(s.family);
+        const family = own ? `"${own.family}", Georgia, serif` : families[s.family];
+        if (own) out.push(`@font-face { font-family: "${own.family}"; src: url("${own.url}"); font-display: swap; }`);
+        if (family) out.push(`body, :is(p, div, span, li, dd, dt, td, th, blockquote, a, em, i, strong, b, q, cite, small, h1, h2, h3, h4, h5, h6):not(pre *, code *, svg *) { font-family: ${family} !important; }`);
+        if (s.align !== 'book') out.push(`[data-folio-text] { text-align: ${s.align} !important; ${s.align === 'justify' ? '-webkit-hyphens: auto; hyphens: auto;' : ''} }`);
+        if (s.paragraphs === 'indented') out.push('p[data-folio-text] { margin-top: 0 !important; margin-bottom: 0 !important; text-indent: 1.5em !important; }');
+        if (s.paragraphs === 'spaced') out.push('p[data-folio-text] { margin-top: 0 !important; margin-bottom: .9em !important; text-indent: 0 !important; }');
+        if (Number(s.letterSpacing)) out.push(`[data-folio-text] { letter-spacing: ${s.letterSpacing / 100}em !important; word-spacing: ${s.letterSpacing / 50}em !important; }`);
+        return out.join('\n');
+    }
+    function style(doc) {
+        let el = doc.getElementById('folio-style');
+        if (!el) {
+            el = doc.createElement('style');
+            el.id = 'folio-style';
+            (doc.head ?? doc.documentElement).append(el);
+        }
+        el.textContent = css(settings);
+        // Hyphenation only works when the page says what language it is in.
+        const lang = book.packaging?.metadata?.language;
+        if (lang && !doc.documentElement.lang) doc.documentElement.lang = lang;
+    }
+
+    // Changes the look only: nothing moves, so the page doesn't have to be laid out again.
+    const COLORS = ['theme', 'customBg', 'customFg', 'customLink', 'tapZones', 'ruler'];
+    // The spot to come back to while settings are being tried out. Taking the top of the page anew after every
+    // change would slip back up to a page each time; this one holds until the reader turns the page.
+    let held = null, reopenTimer;
     function apply(s, key) {
-        if (key === 'flow') {
-            createRendition();
-            rendition.display(location || undefined).then(redrawHighlights);
+        if (key) held ??= anchor ?? location;
+        const keep = held;
+        if (['flow', 'columns', 'margin', 'several'].includes(key)) {
+            // Several taps on + in a row open the book again once.
+            clearTimeout(reopenTimer);
+            reopenTimer = setTimeout(async () => {
+                createRendition();
+                try { await rendition.display(keep || undefined); if (keep) await settleAt(keep); } catch (e) { console.warn(e); }
+                redrawHighlights();
+            }, 200);
             return;
         }
-        rendition.themes.select(s.theme);
         rendition.themes.fontSize(`${s.fontSize}%`);
-        const family = families[s.family];
-        rendition.themes.override('font-family', family ?? '', !!family);
-        rendition.themes.override('line-height', s.lineHeight, true);
+        for (const c of rendition.getContents()) style(c.document);
+        // Bigger text or wider lines move everything along: find the spot again.
+        if (key && !COLORS.includes(key) && keep) {
+            for (const c of rendition.getContents()) c.expand?.();
+            settleAt(keep);
+        }
     }
 
     async function settleAt(cfi) {
@@ -116,7 +168,7 @@
         if (!rendition || !anchor) return;
         relayout++;
         clearTimeout(relayoutTimer);
-        const keep = anchor;
+        const keep = held ?? anchor;
         relayoutTimer = setTimeout(async () => {
             try {
                 const at = rendition.currentLocation();
@@ -199,6 +251,7 @@
     }
 
     async function goToSearch(href, q) {
+        held = null;
         const hit = await findInSection(href, q).catch(() => null);
         if (hit) {
             await rendition.display(hit.cfi);
@@ -414,6 +467,7 @@
         async show(item) {
             if (!speech.isVisible(item)) await rendition.display(item.startCfi);
             anchor = item.startCfi;
+            held = null;
             speech.clear();
             try {
                 rendition.annotations.highlight(item.cfi, {}, () => { }, 'speaking', speakingStyle);
@@ -501,13 +555,13 @@
             rendition.on('touchend', e => {
                 if (x0 === null || settings.flow !== 'paginated') return;
                 const dx = e.changedTouches[0].screenX - x0;
-                if (Math.abs(dx) > 50) (dx < 0 ? rendition.next() : rendition.prev());
+                if (Math.abs(dx) > 50) (dx < 0 ? adapter.next() : adapter.prev());
                 x0 = null;
             });
         },
-        goTo: loc => rendition.display(loc),
-        next: () => rendition.next(),
-        prev: () => rendition.prev(),
+        goTo: loc => { held = null; return rendition.display(loc); },
+        next: () => { held = null; return rendition.next(); },
+        prev: () => { held = null; return rendition.prev(); },
         toc: async () => tocItems.map(i => ({ label: i.label, location: i.href, depth: i.depth })),
         applySettings: (s, key) => { settings = s; apply(s, key); },
         percentToLocation: p => book.locations.length() ? book.locations.cfiFromPercentage(p) : null,

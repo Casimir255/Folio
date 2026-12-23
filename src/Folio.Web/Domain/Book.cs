@@ -30,6 +30,8 @@ public class Book
     /// <summary>Original file name as uploaded.</summary>
     public required string FileName { get; set; }
     public long FileSize { get; set; }
+    /// <summary>The full path of the file when the book is read from a library folder; null when Folio stores it.</summary>
+    public string? LinkedPath { get; set; }
 
     /// <summary>SHA-256 of the file, used to skip duplicate uploads.</summary>
     public required string Sha256 { get; set; }

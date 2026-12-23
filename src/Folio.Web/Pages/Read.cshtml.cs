@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Pages;
 
-public class ReadModel(ApplicationDbContext db, AiSettings ai, JobQueue jobs) : PageModel
+public class ReadModel(ApplicationDbContext db, AiSettings ai, JobQueue jobs, BookStorage storage) : PageModel
 {
     public Guid BookId { get; private set; }
     public string Title { get; private set; } = "";
@@ -24,8 +24,10 @@ public class ReadModel(ApplicationDbContext db, AiSettings ai, JobQueue jobs) : 
     {
         var userId = User.UserId();
         var book = await db.Books.Where(b => b.Id == id && (b.OwnerId == userId || b.Shared))
-            .Select(b => new { b.Id, b.Title, b.Authors, b.Format }).FirstOrDefaultAsync();
+            .AsNoTracking().FirstOrDefaultAsync();
         if (book is null) return NotFound();
+        // The book's page says what happened to the file.
+        if (!System.IO.File.Exists(storage.BookPath(book))) return RedirectToPage("/Books/Details", new { id });
         (BookId, Title, Authors, Format) = (book.Id, book.Title, book.Authors, book.Format);
 
         // Someone is reading this book: get its chapter summaries ready in the background, so a

@@ -10,6 +10,9 @@ public record MetadataCandidate(
     public string? CoverUrl => CoverId is { } id ? $"https://covers.openlibrary.org/b/id/{id}-M.jpg" : null;
 }
 
+/// <summary>One book of a series, as Open Library lists it.</summary>
+public record SeriesWork(double Position, string Title, string Key, int? Year, long? CoverId);
+
 /// <summary>Looks up book details and covers on Open Library (free, no key needed).</summary>
 public partial class OpenLibraryClient(HttpClient http, ILogger<OpenLibraryClient> logger)
 {
@@ -45,6 +48,42 @@ public partial class OpenLibraryClient(HttpClient http, ILogger<OpenLibraryClien
                 Subjects: Arr(d, "subject").Take(8).ToList()));
         }
         return list;
+    }
+
+    /// <summary>The numbered books of a series, in order. Empty when Open Library doesn't have the series.</summary>
+    public async Task<List<SeriesWork>> SeriesAsync(string series, string? author, CancellationToken ct)
+    {
+        // A phrase search; quotes and backslashes would end the phrase early.
+        static string Phrase(string s) => '"' + s.Replace('"', ' ').Replace('\\', ' ').Trim() + '"';
+        var q = "series_name:" + Phrase(series) + (string.IsNullOrWhiteSpace(author) ? "" : " author_name:" + Phrase(author));
+        using var res = await http.GetAsync("search.json?limit=100&fields=key,title,first_publish_year,cover_i,series_name,series_position&q=" + Uri.EscapeDataString(q), ct);
+        res.EnsureSuccessStatusCode();
+        using var doc = await JsonDocument.ParseAsync(await res.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+
+        // The search also finds longer names that hold these words, and a book can be in several series:
+        // names and positions are two lists in the same order.
+        var wanted = SeriesNameKey(series);
+        var list = new List<SeriesWork>();
+        foreach (var d in doc.RootElement.GetProperty("docs").EnumerateArray())
+        {
+            var (names, positions) = (Arr(d, "series_name"), Arr(d, "series_position"));
+            var i = names.FindIndex(n => SeriesNameKey(n) == wanted);
+            if (i < 0 || i >= positions.Count || Text.Number(positions[i]) is not { } position || position is < 0 or > 10_000) continue;
+            if (Str(d, "title") is not { } title || Str(d, "key") is not { } key || !WorkKey().IsMatch(key)) continue;
+            list.Add(new SeriesWork(position, title, key, Int(d, "first_publish_year"),
+                d.TryGetProperty("cover_i", out var c) && c.TryGetInt64(out var cid) ? cid : null));
+        }
+        // The same book is sometimes listed twice: keep the one with a cover.
+        return list.GroupBy(w => w.Position).Select(g => g.OrderBy(w => w.CoverId is null).First()).OrderBy(w => w.Position).ToList();
+    }
+
+    /// <summary>"The Expanse", "Expanse" and "The Expanse series" are the same series.</summary>
+    private static string SeriesNameKey(string name)
+    {
+        var words = new string(name.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : ' ').ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (words.Count > 1 && words[0] is ("the" or "a" or "an")) words.RemoveAt(0);
+        if (words.Count > 1 && words[^1] is ("series" or "trilogy" or "saga")) words.RemoveAt(words.Count - 1);
+        return string.Join(' ', words);
     }
 
     /// <summary>The work's description, or null. The key must look like /works/OL123W.</summary>

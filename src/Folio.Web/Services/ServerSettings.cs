@@ -15,6 +15,7 @@ public sealed record NumberSetting(string Key, int Min, int Max, Func<FolioOptio
         BackupKeep = new("Backups.Keep", 1, 365, o => o.Backups.Keep),
         TtsCacheMb = new("Tts.CacheMb", 16, 1024 * 1024, o => o.Tts.CacheMb),
         TtsConcurrent = new("Tts.MaxConcurrent", 1, 16, o => o.Tts.MaxConcurrent),
+        FolderScanMinutes = new("Folders.ScanMinutes", 0, 7 * 24 * 60, _ => 60),
         StorageLimitMb = new("Storage.LimitMb", 0, 100 * 1024 * 1024, _ => 0),
         AiThreads = new("Ai.Threads", 0, 256, o => o.Ai.Threads),
         // Under 50 changes nothing (a line needs at least an even chance to be placed at all).
