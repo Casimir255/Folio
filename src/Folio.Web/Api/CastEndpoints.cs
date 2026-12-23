@@ -53,7 +53,7 @@ public static class CastEndpoints
             if (problem is not null) return problem;
 
             var cast = await db.BookCasts.FirstOrDefaultAsync(c => c.UserId == userId && c.BookId == id);
-            if (cast is null) db.BookCasts.Add(cast = new BookCast { UserId = userId, BookId = id, Json = body });
+            if (cast is null) db.BookCasts.Add(cast = new BookCast { UserId = userId, BookId = id, Json = body! });
             cast.Json = body!;
             cast.UpdatedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();

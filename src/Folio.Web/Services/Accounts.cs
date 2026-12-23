@@ -14,9 +14,11 @@ public static class Roles
 public class FolioUserManager(
     IUserStore<IdentityUser> store, IOptions<IdentityOptions> options, IPasswordHasher<IdentityUser> hasher,
     IEnumerable<IUserValidator<IdentityUser>> userValidators, IEnumerable<IPasswordValidator<IdentityUser>> passwordValidators,
-    ILookupNormalizer normalizer, IdentityErrorDescriber errors, IServiceProvider services, ILogger<UserManager<IdentityUser>> logger)
-    : UserManager<IdentityUser>(store, options, hasher, userValidators, passwordValidators, normalizer, errors, services, logger)
+    ILookupNormalizer normalizer, IdentityErrorDescriber errors, IServiceProvider provider, ILogger<UserManager<IdentityUser>> logger)
+    : UserManager<IdentityUser>(store, options, hasher, userValidators, passwordValidators, normalizer, errors, provider, logger)
 {
+    private readonly IServiceProvider services = provider;
+
     public override async Task<IdentityResult> CreateAsync(IdentityUser user)
     {
         // Signing up with an invite uses it up, even when two people try the same link at once.

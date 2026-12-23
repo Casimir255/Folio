@@ -62,7 +62,8 @@ public class CoverThumbs(BookStorage storage, ILogger<CoverThumbs> logger)
             // JPEG has no see-through parts: put the picture on white.
             using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque));
             surface.Canvas.Clear(SKColors.White);
-            surface.Canvas.DrawBitmap(small, 0, 0);
+            using var picture = SKImage.FromBitmap(small);
+            surface.Canvas.DrawImage(picture, 0, 0, SKSamplingOptions.Default);
             using var image = surface.Snapshot();
             using var data = image.Encode(SKEncodedImageFormat.Jpeg, Quality);
             return data?.ToArray();
