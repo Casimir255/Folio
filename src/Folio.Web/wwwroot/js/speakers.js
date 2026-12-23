@@ -2,6 +2,11 @@
 // quote from speech tags ("said Harry", "Hermione asked"), action beats ("Ron frowned. 'No.'") and
 // the back-and-forth of a two-person conversation. Rule-based and deliberately cautious: when it
 // can't tell, the speaker stays unknown and the reader's "dialogue voice" is used.
+//
+// The server has a fuller set of rules (SpeechRules.cs) that the reader uses for EPUBs when it can.
+// This file is still needed: it splits every paragraph into narration and quotes for the reader,
+// it is the only speaker guess for PDFs, and it is the fallback when the server's answer is not
+// there (an offline book). New speaker rules belong on the server, not here.
 window.FolioSpeakers = (() => {
     const VERBS = [
         'said', 'says', 'say', 'asked', 'asks', 'replied', 'replies', 'answered', 'answers', 'shouted', 'shouts', 'whispered',
