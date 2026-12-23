@@ -79,6 +79,7 @@ window.folioOffline = (() => {
     // Mark saved books in the library grid.
     const saved = list();
     document.querySelectorAll('.book[data-id]').forEach(b => { if (saved[b.dataset.id]) b.classList.add('is-offline'); });
+    document.addEventListener('folio:books-added', e => e.detail.forEach(b => { if (list()[b.dataset.id]) b.classList.add('is-offline'); }));
 
     return { save, remove, saveMany, list, supported };
 })();

@@ -21,6 +21,8 @@ public class IndexModel(Library library, ShelfQueries shelves) : PageModel
     public List<(string Name, int Count)> Tags { get; private set; } = [];
     public List<ShelfDto> AllShelves { get; private set; } = [];
     public bool ShelfView => View == "shelf";
+    /// <summary>How many books the grid draws at once; the rest are added as the reader scrolls.</summary>
+    public const int FirstBatch = 60;
 
     public async Task OnGetAsync()
     {

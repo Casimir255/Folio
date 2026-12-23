@@ -1,6 +1,8 @@
 // PDFs have no embedded cover, so draw page 1 in the browser and save it as the cover, once.
 // The PDF library is 350 KB (plus its 1.4 MB worker), so it is only fetched when a PDF here still needs a cover.
-const targets = [...document.querySelectorAll('[data-pdf-cover]')].filter(el => el.dataset.pdfCover);
+// Books further down a long library wait in a template until they are scrolled to; their covers are drawn too.
+const roots = [document, ...[...document.querySelectorAll('template#more-books')].map(t => t.content)];
+const targets = roots.flatMap(r => [...r.querySelectorAll('[data-pdf-cover]')]).filter(el => el.dataset.pdfCover);
 let pdfjs = null;
 if (targets.length) {
     pdfjs = await import('/lib/pdfjs/pdf.min.mjs');

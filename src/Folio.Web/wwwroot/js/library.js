@@ -78,6 +78,29 @@
 
     document.querySelectorAll('.nav-select').forEach(sel => sel.addEventListener('change', () => { location.href = sel.value; }));
 
+    // ---- a book's "more actions" menu, made from the page's one template the first time it is opened ----
+    const menuTemplate = document.getElementById('book-menu-template');
+    document.addEventListener('click', e => {
+        const btn = e.target.closest('[data-book-menu]');
+        if (!btn || !menuTemplate || btn.dataset.bsToggle) return;
+        const card = btn.closest('.book'), id = card.dataset.id;
+        const menu = menuTemplate.content.firstElementChild.cloneNode(true);
+        menu.querySelector('[data-menu="details"]').href = `/books/${id}`;
+        menu.querySelector('[data-menu="download"]').href = `/api/books/${id}/file`;
+        const onShelves = (card.dataset.shelves || '').toLowerCase().split(' ');
+        menu.querySelectorAll('[data-shelf-toggle]').forEach(box => {
+            box.dataset.book = id;
+            box.checked = onShelves.includes(box.dataset.shelfToggle.toLowerCase());
+        });
+        const remove = menu.querySelector('[data-menu="delete"]');
+        if (card.dataset.mine === '1') { remove.dataset.delete = id; remove.dataset.title = card.dataset.title; }
+        else menu.querySelector('[data-menu="mine"]').remove();
+        btn.after(menu);
+        // From here on it is an ordinary Bootstrap dropdown.
+        btn.dataset.bsToggle = 'dropdown';
+        bootstrap.Dropdown.getOrCreateInstance(btn).show();
+    });
+
     document.addEventListener('click', async e => {
         const btn = e.target.closest('[data-delete]');
         if (!btn) return;
@@ -92,6 +115,26 @@
     const grid = document.querySelector('.book-grid');
     const bar = document.getElementById('bulk-bar');
     if (!grid || !bar) return;
+
+    // ---- a long library is drawn a few screens at a time ----
+    const more = document.getElementById('more-books'), sentinel = document.getElementById('more-books-sentinel');
+    function addBooks(howMany) {
+        if (!more) return;
+        const added = [];
+        for (let card = more.content.firstElementChild; card && added.length < howMany; card = more.content.firstElementChild) {
+            grid.append(card);
+            added.push(card);
+        }
+        if (!more.content.firstElementChild) sentinel?.remove();
+        // Other scripts mark the cards they know about (books saved for offline reading).
+        if (added.length) document.dispatchEvent(new CustomEvent('folio:books-added', { detail: added }));
+    }
+    if (more && sentinel) {
+        const near = () => sentinel.isConnected && sentinel.getBoundingClientRect().top < innerHeight + 1500;
+        const fill = () => { while (near()) addBooks(120); };
+        new IntersectionObserver(fill, { rootMargin: '1500px' }).observe(sentinel);
+        addEventListener('scroll', fill, { passive: true });
+    }
     const selected = new Set();
     const count = document.getElementById('bulk-count');
     const refresh = () => { count.textContent = `${selected.size} selected`; };
@@ -105,6 +148,7 @@
     document.getElementById('select-mode')?.addEventListener('click', () => setMode(true));
     document.getElementById('select-cancel').addEventListener('click', () => setMode(false));
     document.getElementById('select-all').addEventListener('click', () => {
+        addBooks(Infinity); // "All" means every book, not only the ones drawn so far
         grid.querySelectorAll('.book').forEach(b => { selected.add(b.dataset.id); b.classList.add('selected'); });
         refresh();
     });
