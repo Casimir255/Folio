@@ -38,6 +38,13 @@ self.addEventListener('fetch', event => {
         return;
     }
 
+    if (/^\/api\/me\/fonts\/[0-9a-f-]{36}$/i.test(url.pathname)) {
+        // Your own reading fonts never change either; keep them so saved books look right offline.
+        event.respondWith(caches.open(BOOKS).then(async cache => await cache.match(req)
+            || fetch(req).then(res => { if (res.ok) cache.put(req, res.clone()); return res; })));
+        return;
+    }
+
     if (isBookData(url)) {
         // Fresh when online; the last saved copy when offline.
         event.respondWith(fetch(req).then(res => {

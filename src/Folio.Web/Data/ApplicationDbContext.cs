@@ -15,6 +15,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<Annotation> Annotations => Set<Annotation>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
+    public DbSet<ReaderFont> ReaderFonts => Set<ReaderFont>();
     public DbSet<ReadingDay> ReadingDays => Set<ReadingDay>();
     public DbSet<BookCast> BookCasts => Set<BookCast>();
     public DbSet<Job> Jobs => Set<Job>();
@@ -103,6 +104,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
 
         builder.Entity<AppSetting>(x => { x.HasKey(s => s.Key); x.Property(s => s.Key).HasMaxLength(100); });
         builder.Entity<UserPreference>(x => x.HasKey(p => p.UserId));
+        builder.Entity<ReaderFont>(x =>
+        {
+            x.HasIndex(f => f.UserId);
+            x.Property(f => f.Name).HasMaxLength(80);
+            x.Property(f => f.ContentType).HasMaxLength(20);
+        });
         builder.Entity<ReadingDay>(x =>
         {
             x.HasKey(d => new { d.UserId, d.Date, d.BookId });

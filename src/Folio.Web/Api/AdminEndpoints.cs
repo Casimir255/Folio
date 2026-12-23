@@ -163,7 +163,7 @@ public static class AdminEndpoints
     }
 }
 
-public class AdminService(ApplicationDbContext db, UserManager<IdentityUser> users, BookStorage storage, SearchIndex search, ServerSettings settings)
+public class AdminService(ApplicationDbContext db, UserManager<IdentityUser> users, BookStorage storage, SearchIndex search, ServerSettings settings, ReaderFonts fonts)
 {
     public async Task<List<AdminUserDto>> UsersAsync()
     {
@@ -194,6 +194,7 @@ public class AdminService(ApplicationDbContext db, UserManager<IdentityUser> use
         await db.ReadingDays.Where(d => d.UserId == id).ExecuteDeleteAsync();
         await db.Shelves.Where(s => s.OwnerId == id).ExecuteDeleteAsync();
         await db.UserPreferences.Where(p => p.UserId == id).ExecuteDeleteAsync();
+        await fonts.RemoveAllAsync(id);
         await db.BookCasts.Where(c => c.UserId == id).ExecuteDeleteAsync();
         await db.DismissedDuplicates.Where(d => d.OwnerId == id).ExecuteDeleteAsync();
         await db.Books.Where(b => b.OwnerId == id).ExecuteDeleteAsync();

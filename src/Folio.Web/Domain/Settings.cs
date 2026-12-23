@@ -15,8 +15,20 @@ public class UserPreference
     public int? YearlyGoal { get; set; }
     /// <summary>Listen-mode defaults as JSON (narrator voice, speed, character voices on, unknown-speaker voice).</summary>
     public string? ListenJson { get; set; }
+    /// <summary>Reading looks as JSON: saved presets, and the settings used last, which a new device starts with.</summary>
+    public string? ReaderJson { get; set; }
     /// <summary>Room for this person's books in MB, set by an admin. 0 is no limit; null follows the limit for everyone.</summary>
     public int? StorageLimitMb { get; set; }
+}
+
+/// <summary>A font someone uploaded for their own reading. The file is in the data folder under "fonts".</summary>
+public class ReaderFont
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public required string UserId { get; set; }
+    public required string Name { get; set; }
+    public required string ContentType { get; set; }
+    public long Size { get; set; }
 }
 
 /// <summary>Time spent reading one book on one day, in the reader's own time zone.</summary>

@@ -478,6 +478,36 @@ namespace Folio.Web.Data.Migrations
                     b.ToTable("Jobs");
                 });
 
+            modelBuilder.Entity("Folio.Web.Domain.ReaderFont", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Size")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ReaderFonts");
+                });
+
             modelBuilder.Entity("Folio.Web.Domain.ReadingDay", b =>
                 {
                     b.Property<string>("UserId")
@@ -610,6 +640,9 @@ namespace Folio.Web.Data.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ListenJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ReaderJson")
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("StorageLimitMb")

@@ -23,6 +23,7 @@ public static class ApiExtensions
         app.MapStatsApi();
         app.MapNarrationApi();
         app.MapCastApi();
+        app.MapReaderApi();
         app.MapJobApi();
         app.MapListenAiApi();
         app.MapStoryApi();

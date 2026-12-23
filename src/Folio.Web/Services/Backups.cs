@@ -85,7 +85,7 @@ public class BackupService(IOptions<FolioOptions> options, ServerSettings settin
             using (var zip = ZipFile.Open(tempZip, ZipArchiveMode.Create))
             {
                 zip.CreateEntryFromFile(tempDb, "folio.db", CompressionLevel.Optimal);
-                foreach (var folder in new[] { "books", "covers" })
+                foreach (var folder in new[] { "books", "covers", "fonts" })
                 {
                     var dir = Path.Combine(DataPath, folder);
                     if (!Directory.Exists(dir)) continue;
@@ -94,7 +94,7 @@ public class BackupService(IOptions<FolioOptions> options, ServerSettings settin
                 }
                 var readme = zip.CreateEntry("RESTORE.txt");
                 await using var w = new StreamWriter(readme.Open());
-                await w.WriteAsync("To restore: stop Folio, put folio.db, books/ and covers/ into the data folder (Folio:DataPath), then start Folio.\nOr sign in to a running Folio as an admin and choose this zip under Server admin, Health and backups, Restore.\n");
+                await w.WriteAsync("To restore: stop Folio, put folio.db, books/, covers/ and fonts/ into the data folder (Folio:DataPath), then start Folio.\nOr sign in to a running Folio as an admin and choose this zip under Server admin, Health and backups, Restore.\n");
             }
             return new FileStream(tempZip, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         }
