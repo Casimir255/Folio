@@ -2,7 +2,7 @@
     const input = document.getElementById('file-input');
     const status = document.getElementById('upload-status');
     const dropzone = document.getElementById('dropzone');
-    const accepted = ['.epub', '.pdf', '.cbz'];
+    const accepted = ['.epub', '.pdf', '.cbz', '.mobi', '.azw', '.azw3'];
     const { esc } = folio;
     const size = b => b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`;
 
@@ -25,7 +25,7 @@
                 bar.style.width = '100%';
                 row.classList.add(result.status === 'Added' ? 'done' : 'failed');
                 state.textContent = result.status === 'Added' ? 'Added' : result.status === 'Duplicate' ? 'Already here' : 'Failed';
-                if (result.error && result.status !== 'Added') row.title = result.error;
+                if (result.error && result.status === 'Rejected') row.insertAdjacentHTML('beforeend', `<span class="why">${esc(result.error)}</span>`);
                 resolve({ fileName: file.name, ...result });
             };
             xhr.onerror = () => { row.classList.add('failed'); state.textContent = 'Failed'; resolve({ fileName: file.name, status: 'Rejected', error: 'Network error' }); };
@@ -39,7 +39,7 @@
         files = [...files].filter(f => accepted.some(ext => f.name.toLowerCase().endsWith(ext)));
         if (!status) return;
         status.hidden = false;
-        if (files.length === 0) { status.innerHTML = '<span class="text-danger">Folio reads EPUB, PDF and CBZ files.</span>'; return; }
+        if (files.length === 0) { status.innerHTML = '<span class="text-danger">Folio reads EPUB, PDF, CBZ and Kindle (MOBI, AZW, AZW3) files.</span>'; return; }
         status.innerHTML = `<strong id="upload-summary">Adding ${files.length} book${files.length > 1 ? 's' : ''}…</strong><ul class="upload-list">${files.map((f, i) =>
             `<li class="upload-row" data-i="${i}"><span class="text-truncate">${esc(f.name)} <span class="text-muted">${size(f.size)}</span></span><span class="bar"><span></span></span><span class="state">Waiting</span></li>`).join('')}</ul>`;
         const rows = status.querySelectorAll('.upload-row');
@@ -55,8 +55,12 @@
         await Promise.all([worker(), worker()]);
         const added = results.filter(r => r.status === 'Added').length;
         const problems = results.filter(r => r.status !== 'Added');
-        document.getElementById('upload-summary').textContent = `${added} added` + (problems.length ? `, ${problems.length} skipped (hover for why)` : '.');
-        if (added > 0) setTimeout(() => location.reload(), problems.length ? 3500 : 900);
+        const summary = document.getElementById('upload-summary');
+        summary.textContent = `${added} added` + (problems.length ? `, ${problems.length} skipped.` : '.');
+        if (added === 0) return;
+        // The reasons stay up until they have been read.
+        if (problems.some(r => r.status === 'Rejected')) summary.insertAdjacentHTML('beforeend', ` <a href="${esc(location.href)}">Show the new book${added > 1 ? 's' : ''}</a>`);
+        else setTimeout(() => location.reload(), problems.length ? 3500 : 900);
     }
 
     input?.addEventListener('change', () => upload(input.files));

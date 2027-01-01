@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <Content Include="Speakers\**\*.t*" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Kindle\harbour*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

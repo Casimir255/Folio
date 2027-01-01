@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Folio.Web.Data;
 using Folio.Web.Domain;
+using Folio.Web.Services.Kindle;
 using Microsoft.EntityFrameworkCore;
 
 namespace Folio.Web.Services;
@@ -9,7 +10,7 @@ public enum ImportStatus { Added, Duplicate, Rejected }
 
 public record ImportResult(string FileName, ImportStatus Status, Guid? BookId = null, string? Title = null, string? Error = null);
 
-/// <summary>Validates an uploaded EPUB, reads its metadata, stores it and adds it to the user's library.</summary>
+/// <summary>Validates an uploaded book, reads its metadata, stores it and adds it to the user's library.</summary>
 public class BookImportService(
     ApplicationDbContext db,
     BookStorage storage,
@@ -29,6 +30,7 @@ public class BookImportService(
         var maxMb = await settings.NumberAsync(NumberSetting.MaxUploadMb);
         var maxBytes = maxMb * 1024L * 1024L;
         var temp = Path.Combine(Path.GetTempPath(), $"folio-{Guid.NewGuid():N}.tmp");
+        var epub = temp + ".epub";
         try
         {
             string hash;
@@ -55,13 +57,19 @@ public class BookImportService(
             if (existing is not null)
                 return new(fileName, ImportStatus.Duplicate, existing.Id, existing.Title, "Already in your library.");
 
-            if (await limits.RefuseAsync(userId, size, ct) is { } full)
-                return new(fileName, ImportStatus.Rejected, Error: full);
-
             BookMetadata meta;
+            var kindle = KindleConverter.IsKindle(fileName);
             try
             {
-                meta = await handler.ReadMetadataAsync(temp, Path.GetFileNameWithoutExtension(fileName));
+                // The EPUB is what Folio keeps. The hash stays the Kindle file's, so adding it again is noticed.
+                if (kindle)
+                {
+                    await KindleConverter.ConvertAsync(temp, epub, ct);
+                    size = new FileInfo(epub).Length;
+                }
+                if (await limits.RefuseAsync(userId, size, ct) is { } full)
+                    return new(fileName, ImportStatus.Rejected, Error: full);
+                meta = await handler.ReadMetadataAsync(kindle ? epub : temp, Path.GetFileNameWithoutExtension(fileName));
             }
             catch (InvalidBookException ex)
             {
@@ -70,7 +78,7 @@ public class BookImportService(
             }
 
             var book = NewBook(userId, handler.Format, meta, fileName, size, hash);
-            await storage.SaveBookAsync(book.Id, book.Format, temp, ct);
+            await storage.SaveBookAsync(book.Id, book.Format, kindle ? epub : temp, ct);
             if (meta.Cover is not null)
                 await storage.SaveCoverAsync(book.Id, meta.Cover, ct);
 
@@ -92,9 +100,14 @@ public class BookImportService(
         }
         finally
         {
-            if (File.Exists(temp)) File.Delete(temp);
+            File.Delete(temp);
+            File.Delete(epub);
         }
     }
+
+    /// <summary>The name a book is downloaded under. A Kindle book comes out as the EPUB it was turned into.</summary>
+    public static string StoredName(string fileName) =>
+        KindleConverter.IsKindle(fileName) ? Text.Truncate(Path.GetFileNameWithoutExtension(fileName), 255) + ".epub" : Text.Truncate(fileName, 260)!;
 
     public static Book NewBook(string userId, BookFormat format, BookMetadata meta, string fileName, long size, string hash) => new()
     {
@@ -111,7 +124,7 @@ public class BookImportService(
         Description = meta.Description,
         Publisher = meta.Publisher,
         Language = meta.Language,
-        FileName = Text.Truncate(fileName, 260)!,
+        FileName = StoredName(fileName),
         FileSize = size,
         Sha256 = hash,
         CoverContentType = meta.Cover is null ? null : meta.CoverContentType ?? "image/jpeg",
