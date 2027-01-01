@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="AngleSharp" Version="1.11.4" />
     <PackageReference Include="LLamaSharp" Version="1.1.2" />
     <PackageReference Include="LLamaSharp.Backend.Cpu" Version="1.1.2" />
     <PackageReference Include="MailKit" Version="5.1.1" />

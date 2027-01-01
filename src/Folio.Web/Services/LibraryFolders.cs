@@ -4,6 +4,7 @@ using System.Xml;
 using System.Xml.Linq;
 using Folio.Web.Data;
 using Folio.Web.Domain;
+using Folio.Web.Services.Kindle;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -17,7 +18,7 @@ public record ScanResult(int Added, int Updated, int Moved, int Missing, int Wai
 
 /// <summary>
 /// Folders on the server whose books show up in Folio. Folio only ever reads them: books are opened where they are, and
-/// removing one in Folio leaves its file alone.
+/// removing one in Folio leaves its file alone. Kindle books are turned into EPUBs, which are kept in Folio's own storage.
 /// </summary>
 public class LibraryFolders(ApplicationDbContext db, BookStorage storage, FormatRegistry formats, JobQueue jobs, SearchIndex search,
     IOptions<FolioOptions> options, ILogger<LibraryFolders> logger)
@@ -95,6 +96,7 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
         try
         {
             files = [.. new DirectoryInfo(folder.Path).EnumerateFiles("*", Walk).Where(f => formats.ForFileName(f.Name) is not null)];
+            files = WithoutExtraKindle(files, f => rows.GetValueOrDefault(Path.GetRelativePath(folder.Path, f.FullName)));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -119,6 +121,12 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
             var row = rows.GetValueOrDefault(path);
             if (row is not null && row.Size == size && row.Changed == changed)
             {
+                // The EPUB made from a Kindle book can be gone, for instance after restoring only the database.
+                if (row is { State: FolderFileState.Book, BookId: { } made } && KindleConverter.IsKindle(path) && !File.Exists(storage.OwnPath(made, BookFormat.Epub)))
+                {
+                    try { await ConvertAsync(made, file.FullName, ct); updated++; }
+                    catch (Exception e) when (e is InvalidBookException or IOException or UnauthorizedAccessException) { logger.LogWarning(e, "Couldn't convert {File} again", file.FullName); }
+                }
                 if (row.MissingSince is null) continue;
                 row.MissingSince = null;
                 await SaveAsync(row, isNew: false);
@@ -201,7 +209,7 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
         if (same is not null)
         {
             row.BookId = same.Id;
-            if (same.LinkedPath != file.FullName && File.Exists(storage.BookPath(same)))
+            if (same.LinkedPath != file.FullName && File.Exists(storage.SourcePath(same)))
             {
                 (row.State, row.Note) = (FolderFileState.Duplicate, $"The same file as “{same.Title}”, which is already in the library.");
                 await SaveAsync(row, isNew);
@@ -209,6 +217,11 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
             }
             // The same book somewhere else: it was moved or renamed, or its stored file was lost. Its notes and places stay.
             await db.FolderFiles.Where(f => f.BookId == same.Id && f.State == FolderFileState.Book && !(f.FolderId == row.FolderId && f.Path == row.Path)).ExecuteDeleteAsync(ct);
+            if (KindleConverter.IsKindle(file.Name) && !File.Exists(storage.OwnPath(same.Id, BookFormat.Epub)))
+            {
+                try { await ConvertAsync(same.Id, file.FullName, ct); }
+                catch (InvalidBookException e) { logger.LogWarning(e, "Couldn't convert {File} again", file.FullName); }
+            }
             await LinkAsync(same.Id, file.FullName);
             (row.State, row.Note) = (FolderFileState.Book, null);
             await SaveAsync(row, isNew);
@@ -217,12 +230,15 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
 
         var handler = formats.ForFileName(file.Name)!;
         BookMetadata meta;
+        var id = Guid.NewGuid();
         try
         {
-            meta = await handler.ReadMetadataAsync(file.FullName, Path.GetFileNameWithoutExtension(file.Name));
+            var path = KindleConverter.IsKindle(file.Name) ? await ConvertAsync(id, file.FullName, ct) : file.FullName;
+            meta = await handler.ReadMetadataAsync(path, Path.GetFileNameWithoutExtension(file.Name));
         }
         catch (InvalidBookException e)
         {
+            storage.Delete(id);
             (row.State, row.BookId, row.Note) = (FolderFileState.Rejected, null, e.Message);
             await SaveAsync(row, isNew);
             return Outcome.Skipped;
@@ -230,6 +246,7 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
 
         var (side, tags) = Sidecar(file, meta);
         var book = BookImportService.NewBook(folder.OwnerId, handler.Format, side, file.Name, file.Length, hash);
+        book.Id = id;
         book.LinkedPath = file.FullName;
         book.Shared = folder.Shared;
         foreach (var t in tags) book.Tags.Add(new BookTag { BookId = book.Id, Name = t });
@@ -259,7 +276,11 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
             // Two books with the same contents can't both be in one library; this one keeps its old fingerprint.
             var taken = await db.Books.AnyAsync(b => b.OwnerId == book!.OwnerId && b.Sha256 == hash, ct);
             int? pages = null;
-            try { pages = (await formats.For(book!.Format).ReadMetadataAsync(file.FullName, book.Title)).PageCount; }
+            try
+            {
+                var path = KindleConverter.IsKindle(file.Name) ? await ConvertAsync(bookId, file.FullName, ct) : file.FullName;
+                pages = (await formats.For(book!.Format).ReadMetadataAsync(path, book.Title)).PageCount;
+            }
             catch (InvalidBookException e) { row.Note = e.Message; }
             await db.Books.Where(b => b.Id == bookId).ExecuteUpdateAsync(s => s
                 .SetProperty(b => b.Sha256, b => taken ? b.Sha256 : hash)
@@ -272,7 +293,34 @@ public class LibraryFolders(ApplicationDbContext db, BookStorage storage, Format
     }
 
     private Task LinkAsync(Guid bookId, string path) => db.Books.Where(b => b.Id == bookId).ExecuteUpdateAsync(s => s
-        .SetProperty(b => b.LinkedPath, path).SetProperty(b => b.FileName, Text.Truncate(Path.GetFileName(path), 260)!));
+        .SetProperty(b => b.LinkedPath, path).SetProperty(b => b.FileName, BookImportService.StoredName(Path.GetFileName(path))));
+
+    /// <summary>Makes the EPUB that a Kindle book is read from, replacing an earlier one only once it is complete.</summary>
+    private async Task<string> ConvertAsync(Guid bookId, string kindlePath, CancellationToken ct)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), $"folio-{Guid.NewGuid():N}.epub");
+        try
+        {
+            await KindleConverter.ConvertAsync(kindlePath, temp, ct);
+            await storage.SaveBookAsync(bookId, BookFormat.Epub, temp, ct);
+            return storage.OwnPath(bookId, BookFormat.Epub);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    /// <summary>
+    /// Calibre often keeps the same book as an EPUB and for Kindle, side by side. One of them is enough: the EPUB, or else
+    /// the newest Kindle format. Files Folio already knows stay, so nobody's place or notes in them go missing,
+    /// and one it couldn't read (a copy-protected AZW, say) doesn't stand in the way of one it can.
+    /// </summary>
+    private static List<FileInfo> WithoutExtraKindle(List<FileInfo> files, Func<FileInfo, FolderFile?> row)
+    {
+        static string Stem(FileInfo f) => Path.Combine(f.DirectoryName!, Path.GetFileNameWithoutExtension(f.Name));
+        static int Rank(FileInfo f) => KindleConverter.IsKindle(f.Name) ? 1 + KindleConverter.Extensions.ToList().FindIndex(e => f.Name.EndsWith(e, StringComparison.OrdinalIgnoreCase)) : 0;
+        static bool Counts(FileInfo f) => KindleConverter.IsKindle(f.Name) || f.Name.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+        var best = files.Where(f => Counts(f) && row(f)?.State != FolderFileState.Rejected).GroupBy(Stem, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.Min(Rank), StringComparer.OrdinalIgnoreCase);
+        return [.. files.Where(f => !KindleConverter.IsKindle(f.Name) || row(f) is not null || Rank(f) == best[Stem(f)])];
+    }
 
     /// <summary>Saves one row, and lets go of it again so a big folder doesn't slow every later save down.</summary>
     private async Task SaveAsync(FolderFile row, bool isNew)

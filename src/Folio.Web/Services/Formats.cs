@@ -1,4 +1,5 @@
 using Folio.Web.Domain;
+using Folio.Web.Services.Kindle;
 
 namespace Folio.Web.Services;
 
@@ -37,12 +38,13 @@ public class FormatRegistry(IEnumerable<IFormatHandler> handlers)
 {
     private readonly List<IFormatHandler> _handlers = handlers.ToList();
 
+    /// <summary>What reads a file with this name. Kindle books are turned into EPUBs first (see <see cref="KindleConverter"/>).</summary>
     public IFormatHandler? ForFileName(string fileName) =>
-        _handlers.FirstOrDefault(h => h.Extensions.Any(e => fileName.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
+        KindleConverter.IsKindle(fileName) ? For(BookFormat.Epub) : _handlers.FirstOrDefault(h => h.Extensions.Any(e => fileName.EndsWith(e, StringComparison.OrdinalIgnoreCase)));
 
     public IFormatHandler For(BookFormat format) => _handlers.First(h => h.Format == format);
 
-    public string SupportedList => string.Join(", ", _handlers.SelectMany(h => h.Extensions));
+    public string SupportedList => string.Join(", ", _handlers.SelectMany(h => h.Extensions).Concat(KindleConverter.Extensions.Reverse()));
 }
 
 internal static class Text

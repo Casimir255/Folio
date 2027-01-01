@@ -13,7 +13,7 @@ Upload your EPUBs, browse them as a cover grid, and read them in the browser. Yo
 - **Library.** Cover grid or bookcase view, sort by recently added, recently read, title, author (by last name), series, progress or rating, and filter by reading status, tag or text.
 - **Series and authors.** Library → Series shows every series with how far you are; a series page has its books in order, what to read next, and dashed covers for the numbers you don't have. "Look for missing books" asks Open Library (only when you press it) for the titles, later books included. Library → Authors groups everything by author. Series come from the book's file or from what you type under Edit details.
 - **Book details.** Edit title, authors, series and number, year, publisher, ISBN, language and description. Star ratings, tags, shelf membership, custom cover upload, and **Find details online** (Open Library) to fill in missing info and covers.
-- **Formats.** EPUB, PDF and CBZ comics. PDFs get a cover drawn from page 1; comics read their ComicInfo.xml (title, series, number, writer).
+- **Formats.** EPUB, PDF, CBZ comics, and Kindle books without copy protection (MOBI, AZW, AZW3). PDFs get a cover drawn from page 1; comics read their ComicInfo.xml (title, series, number, writer).
 - **Reader.** EPUB: pages or scroll, light/sepia/dark, text size, line spacing, fonts, table of contents. PDF: fit page or width, zoom, outline, dark mode. Comics: fit height or width, one or two pages, manga (right-to-left) mode.
 - **Reading your way.** Black and custom colours, side margins, alignment (with hyphenation), paragraph and letter spacing, one or two pages on wide screens, and your own fonts (TTF, OTF, WOFF, WOFF2). Tap the page to turn it (both sides, or one-handed), tap the middle to hide the bars, and use a reading ruler that dims everything but a few lines. Save a look as a preset; presets and fonts are kept in your account, and a new device starts with the look you used last.
 - **Highlights, notes and bookmarks.** Select text for five highlight colours or a note, tap a highlight to change or delete it, bookmark any page, see them all in the reader or on the Notes page, and export as Markdown per book or all at once.
@@ -48,7 +48,7 @@ Upload your EPUBs, browse them as a cover grid, and read them in the browser. Yo
 - **Installable app with offline reading.** Install Folio from the browser on a phone or computer. Mark books "Available offline" and they open without a connection; progress made offline syncs when you're back.
 - **API ready for a mobile app.** Everything is a JSON endpoint, and `/api/auth/login` issues bearer tokens.
 
-MOBI isn't supported yet: there's no maintained .NET reader for it. Convert MOBI files to EPUB first (Calibre's `ebook-convert` does this).
+Kindle books are turned into EPUBs inside Folio, with no other program needed. An uploaded one is kept as the EPUB only, and its download is that EPUB. In a library folder the Kindle file is left alone and the EPUB goes in Folio's own storage; when the same book is there as an EPUB too, or in several Kindle formats, Folio takes the EPUB, or else the newest Kindle one. Copy-protected (DRM) books are refused, and so are KFX, Topaz and Print Replica files.
 
 ## Run it
 
@@ -146,4 +146,4 @@ tests/Folio.Tests  Integration tests (WebApplicationFactory)
 
 1. **Google library import.** Google Play Books has no API to download the files you uploaded there, so the reliable route is a Google Drive folder: connect Drive once (read-only), pick a folder, and Folio imports new EPUBs from it on a schedule. DRM-free books bought on Play can be downloaded as EPUB from the Play Books website and added the same way.
 2. **Android app.** A .NET MAUI app (still C#) that signs in with the bearer-token API, downloads books for offline reading, and plays narration in the background with lock-screen controls (Kokoro from the server, or Android's own voices). Published to Google Play.
-3. **Later ideas.** Accessibility pass, MOBI via optional Calibre conversion, CBR comics, OPDS feed for other reader apps, Send-to-Folio by email.
+3. **Later ideas.** Accessibility pass, CBR comics, OPDS feed for other reader apps, Send-to-Folio by email.

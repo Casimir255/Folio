@@ -475,6 +475,7 @@ a.shelf-name:hover { color: var(--accent); }
 .upload-row.done .bar span { background: #2f7d4f; }
 .upload-row.failed .bar span { background: #b02a37; }
 .upload-row .state { text-align: right; color: var(--muted); }
+.upload-row .why { grid-column: 1 / -1; color: #b02a37; margin-top: -.35rem; }
 @media (max-width: 600px) { .upload-row { grid-template-columns: 1fr 80px; } .upload-row .state { grid-column: 1 / -1; text-align: left; } }
 .book.is-offline .book-cover::after { content: "⤓"; position: absolute; bottom: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; background: rgba(31,42,55,.85); color: #fff; font-size: .8rem; display: flex; align-items: center; justify-content: center; }
 .offline-banner { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1060; background: #e0a43a; color: #2a2118; text-align: center; font-size: .85rem; padding: .35rem; }
